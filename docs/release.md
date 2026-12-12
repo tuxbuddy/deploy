@@ -122,11 +122,36 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 
 ## 供应链（SBOM / 签名 / Helm OCI）
 
-脚本化部分见 [scripts/gen-sbom.sh](../scripts/gen-sbom.sh)、
-[scripts/sign-artifacts.sh](../scripts/sign-artifacts.sh)、
-[scripts/push-helm-oci.sh](../scripts/push-helm-oci.sh)，以及
-`.github/workflows/dist.yaml` 的可选手动流程。其中仍需人工完成的部分
-（离线安装包组装、正式签名密钥管理、registry 凭据）见上述文档与脚本头部注释。
+对应 issue #3 中「CI / 脚本可执行」的部分已落地；离线安装包组装等仍需人工，
+见本节末尾。
+
+### 已脚本化
+
+| 能力 | 脚本 / 流程 | 前置 |
+| --- | --- | --- |
+| SBOM（SPDX / CycloneDX JSON） | [scripts/gen-sbom.sh](../scripts/gen-sbom.sh)，支持镜像 / 目录 / 单二进制 | syft（推荐）或 trivy |
+| 制品签名 / 验签（keyless） | [scripts/sign-artifacts.sh](../scripts/sign-artifacts.sh)，文件 + 镜像，附 sha256 校验和清单 | cosign v2+ |
+| Helm chart OCI 推送 | [scripts/push-helm-oci.sh](../scripts/push-helm-oci.sh)，lint → package → push，版本可参数化 | helm v3.8+ |
+| 一键串联 | `.github/workflows/dist.yaml`（**仅 workflow_dispatch 手动触发**，每步 continue-on-error） | syft / cosign / helm 由 workflow 安装 |
+
+dist.yaml 的签名步骤需要 workflow 带 `id-token: write`（文件里已配好）；
+keyless 验签默认校验签名者身份 `^https://github.com/tuxbuddy/`（可用
+`SIGN_IDENTITY_REGEXP` 覆盖）。ci.yaml 的 `publish-chart` job 在 chart-v* tag
+上内联了同样的 package/push 步骤，push-helm-oci.sh 是其可手动复用的等价物。
+
+### 仍需人工（issue #3 剩余部分）
+
+- **离线安装包组装**：把各组件镜像 / 二进制 + 本清单 + sha256sums + 一键部署
+  脚本打成单个 bundle 并做断网冒烟。现有 `import-images.sh` 只覆盖镜像导入
+  一段；bundle 化打包与断网验证流程尚未脚本化。
+- **正式签名密钥与策略**：keyless 验签依赖 GitHub OIDC 身份串，适合 CI 产出
+  的制品；离线包 / 本地构建产物的签名需要托管 key-pair（KMS / HSM 或受控
+  `cosign generate-key-pair`），并决定信任根的分发方式。当前仓库不含任何
+  签名私钥——这是有意的。
+- **registry 凭据策略**：dist.yaml 用 GITHUB_TOKEN 推 ghcr.io；正式对外发布
+  需要专用 bot 账号 / PAT 与最小权限。
+- **镜像统一基线**（非 root、只读根文件系统评估）：issue #3 第 5 点未在本次
+  范围内，仅 ai-service 运行镜像已是非 root（用户 ai）。
 
 ## 遗留问题
 
