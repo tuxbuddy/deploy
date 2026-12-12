@@ -1,6 +1,6 @@
 # 集群外节点 agent 升级方案（0.1.1 → 0.2.0）
 
-> 注：本文件中内网地址与主机名已脱敏为 <node-ip> / <node-host>；真实名单见本地 hosts/agent-fleet.txt（不入库）。
+> 注：本文件中内网地址与主机名已脱敏为 `<node-ip>` / `<node-host>`；真实名单见本地 hosts/agent-fleet.txt（不入库）。
 
 ## 1. 现状
 
@@ -11,7 +11,7 @@ k3s43 集群内三台节点已随 DaemonSet 升到 **0.2.0**（新二进制名 `
 | 项 | 值 |
 |---|---|
 | 待升级节点 | 19 台，全部 aarch64 / Kylin V10（Halberd 18 台、Tercel 1 台） |
-| 网段 | <seg>（7 台）、<seg>（7 台）、<node-ip>、<node-ip>、<node-ip>（1 台 k8s POD 网段地址） |
+| 网段 | `<seg>`（7 台）、`<seg>`（7 台）、`<node-ip>`、`<node-ip>`、`<node-ip>`（1 台 k8s POD 网段地址） |
 | 现版本 | `agent_version=0.1.1` |
 | 目标版本 | `0.2.0`（`manage-agent -v` 输出 0.2.0） |
 | 产物 | `agent-dist/manage-agent`（ELF aarch64 静态链接，13,208,688 字节） |
@@ -178,19 +178,19 @@ systemctl daemon-reload && systemctl start manage-agent
 
 | 集群（API） | 节点 | 结果 |
 |---|---|---|
-| k3s43（<node-ip>） | 3 | 0.2.0（前一轮已做） |
-| <node-ip> | 4 | 0.2.0，agent_id <node-ip> 不变 |
-| <node-ip> | 6 | 0.2.0 |
-| <node-ip> | 1 | 0.2.0 |
-| <node-ip> | 3 | 0.2.0 |
-| <node-ip> | 4 | 0.2.0 |
-| <node-ip> | 4 | 0.2.0（docker 运行时） |
+| k3s43（`<node-ip>`） | 3 | 0.2.0（前一轮已做） |
+| `<node-ip>` | 4 | 0.2.0，agent_id `<node-ip>` 不变 |
+| `<node-ip>` | 6 | 0.2.0 |
+| `<node-ip>` | 1 | 0.2.0 |
+| `<node-ip>` | 3 | 0.2.0 |
+| `<node-ip>` | 4 | 0.2.0 |
+| `<node-ip>` | 4 | 0.2.0（docker 运行时） |
 
 ### 未完成（3 处，均有明确原因）
 
 | 目标 | 原因 |
 |---|---|
-| `<node-host>` + `<node-host>/60132/60133`（<node-ip> 集群） | 该集群**没有 manage 命名空间、也没有 agent 在跑**；四台节点上无进程/无容器/无单元，控制面最后心跳停在 2026-12-09 06:45。属于既有停摆，不是待升级。 |
+| `<node-host>` + `<node-host>/60132/60133`（`<node-ip>` 集群） | 该集群**没有 manage 命名空间、也没有 agent 在跑**；四台节点上无进程/无容器/无单元，控制面最后心跳停在 2026-12-09 06:45。属于既有停摆，不是待升级。 |
 | `<node-host>` | 它属于 API `<node-ip>:6443` 的集群，该 master 两个候选密码都拒绝，无法下发 DS 重启。 |
 | `<node-host>` | 密码可登录，但公钥装不进去（`ssh` 仍 publickey 拒绝，疑似 sshd 在容器里），无法免密批处理。 |
 
@@ -212,7 +212,7 @@ systemctl daemon-reload && systemctl start manage-agent
 恢复做法：从正常集群（`<node-ip>`）导出现行的 `manage-agent` DaemonSet 与 `manage-agent-config`
 Secret，在 C5 重建 `manage` 命名空间、Secret、DaemonSet（镜像早已导入该集群四节点，digest `354235687c5a7`）。
 
-结果：4 个 Pod 全部 `1/1 Running`，`ocm-agent -v = 0.2.0`，**agent_id <node-ip> 原样保留**，
+结果：4 个 Pod 全部 `1/1 Running`，`ocm-agent -v = 0.2.0`，**agent_id `<node-ip>` 原样保留**，
 socket 为 `/opt/ocm-agent/var/chan.sock`，心跳恢复（13:58）。
 
 ### 仍未覆盖的 2 台
@@ -240,7 +240,7 @@ socket 为 `/opt/ocm-agent/var/chan.sock`，心跳恢复（13:58）。
 **根因：克隆虚拟机共享 machine-id**
 
 `<node-ip>` 的 `/etc/machine-id` = `2d832226fd8941019ef6f9cfa528113d`，正好是控制面 agent 18 的
-`agent_uuid`。这批 VM（.100 / <node-ip> / <node-ip> / <node-ip>…）是同一镜像克隆出来的，**共用一条 agent 记录**，
+`agent_uuid`。这批 VM（.100 / `<node-ip>` / `<node-ip>` / `<node-ip>`…）是同一镜像克隆出来的，**共用一条 agent 记录**，
 hostname 在 `<node-host>  / <node-ip>  / <node-ip>` 之间来回跳。要单独纳管，必须先逐台：
 
 ```bash
@@ -262,7 +262,7 @@ systemd-machine-id-setup
 |---|---|---|
 | `<node-ip>`（smoke-a-m100 / w101–w103） | 4 | 4/4 换新镜像，`0.2.0` |
 | `<node-ip>`（w110–w113） | 4 | 4/4 换新镜像，`0.2.0` |
-| `<node-ip>`（<node-host> / <node-host>） | 2 | 2/2 换新镜像，`0.2.0` |
+| `<node-ip>`（`<node-host>` / `<node-host>`） | 2 | 2/2 换新镜像，`0.2.0` |
 
 **machine-id 冲突确认**：`<node-ip>` 与 `<node-ip>` 九台 VM 的
 `/etc/machine-id` 全都是 `2d832226fd8941019ef6f9cfa528113d`（同一 KVM 快照克隆），
@@ -291,17 +291,17 @@ systemd-machine-id-setup
 | 集群 | 节点数 |
 |---|---|
 | k3s43 | 3 |
-| <node-host> (<node-ip>) | 4 |
-| <node-host> (<node-ip>) | 6 |
-| <node-host> (<node-ip>) | 1 |
-| <node-host> (<node-ip>) | 1 |
-| <node-host> (<node-ip>) | 4 |
-| <node-host> (<node-ip>) | 1 |
-| 冒烟克隆组 (226.<node-ip>) | 1 |
-| ipvlan (<node-ip>) | 1 |
+| `<node-host>` (`<node-ip>`) | 4 |
+| `<node-host>` (`<node-ip>`) | 6 |
+| `<node-host>` (`<node-ip>`) | 1 |
+| `<node-host>` (`<node-ip>`) | 1 |
+| `<node-host>` (`<node-ip>`) | 4 |
+| `<node-host>` (`<node-ip>`) | 1 |
+| 冒烟克隆组 (226.`<node-ip>`) | 1 |
+| ipvlan (`<node-ip>`) | 1 |
 
-**遗留**：`冒烟克隆组` 只有 1 个节点，因为 .100 / <node-ip> / <node-ip> / <node-ip> / <node-ip> / <node-ip> / <node-ip> / <node-ip> / <node-ip> 九台 VM 共用同一
-machine-id、在控制面只占一条记录；`t13-host-a-l1205b`（<node-ip>，agent 0.1.0）不属于本套环境，未归组。
+**遗留**：`冒烟克隆组` 只有 1 个节点，因为 .100 / `<node-ip>` / `<node-ip>` / `<node-ip>` / `<node-ip>` / `<node-ip>` / `<node-ip>` / `<node-ip>` / `<node-ip>` 九台 VM 共用同一
+machine-id、在控制面只占一条记录；`t13-host-a-l1205b`（`<node-ip>`，agent 0.1.0）不属于本套环境，未归组。
 
 
 

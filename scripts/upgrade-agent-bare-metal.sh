@@ -18,7 +18,6 @@ set -euo pipefail
 
 NEW_BIN="${1:-}"
 EXPECT_COMMIT="6cb1752"
-EXPECT_VER="0.2.2-srctags"
 
 die() { echo "✗ $*" >&2; exit 1; }
 
@@ -45,7 +44,11 @@ done
 [ -n "$UNIT" ] || die "未找到 manage-agent.service / ocm-agent.service"
 UNIT_FILE="/etc/systemd/system/$UNIT"
 [ -f "$UNIT_FILE" ] || UNIT_FILE="$(systemctl show -p FragmentPath --value "$UNIT" 2>/dev/null)"
-[ -n "$UNIT_FILE" ] && [ -f "$UNIT_FILE" ] || die "无法定位 $UNIT 的 unit 文件"
+if [ -n "$UNIT_FILE" ] && [ -f "$UNIT_FILE" ]; then
+  :
+else
+  die "无法定位 $UNIT 的 unit 文件"
+fi
 
 EXEC_LINE="$(awk -F'=' '/^ExecStart[[:space:]]*=/{sub(/^[^=]*=/, ""); print; exit}' "$UNIT_FILE")"
 [ -n "$EXEC_LINE" ] || die "无法解析 $UNIT_FILE 的 ExecStart"
@@ -91,7 +94,11 @@ echo "== 5/7 重启服务"
 systemctl daemon-reload
 systemctl restart "$UNIT"
 sleep 3
-systemctl is-active --quiet "$UNIT" && echo "   ✓ 服务运行中" || die "服务启动失败，请检查 journalctl -u $UNIT"
+if systemctl is-active --quiet "$UNIT"; then
+  echo "   ✓ 服务运行中"
+else
+  die "服务启动失败，请检查 journalctl -u $UNIT"
+fi
 
 echo "== 6/7 校验运行版本"
 RUN_VER="$("$CUR_BIN" --version 2>&1 | head -1 || true)"

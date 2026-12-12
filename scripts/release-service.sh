@@ -105,7 +105,7 @@ if [ -z "$POD_IMAGE" ]; then
 fi
 if [ "$POD_IMAGE_COUNT" -gt 1 ]; then
   echo "   ✗ 仍有多个不同 imageID 的 ready Pod（滚动未收敛），拒绝写基线："
-  printf '     %s\n' $POD_IMAGES
+  for img in $POD_IMAGES; do printf '     %s\n' "$img"; done
   exit 1
 fi
 docker save "$IMAGE" | gzip -1 >"$STATE_DIR/service-image.tgz"
