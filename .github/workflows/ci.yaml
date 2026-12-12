@@ -25,6 +25,16 @@ jobs:
       - name: 脚本自测
         run: bash scripts/ci/selftest.sh
 
+  # 发行清单（release.yaml）结构与声明版本校验。CI 只检出本仓，兄弟仓对拍
+  # 自动跳过（结构校验仍生效）；跨仓 tag 防漂移需 --remote + 跨仓权限，见
+  # docs/release.md，暂以本地/手动跑为主。
+  release-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 发行清单校验
+        run: python3 scripts/check-release-consistency.py
+
   # install-agent.sh 多发行版真实安装 E2E：rpm 系（rockylinux 代表
   # OpenCloudOS/CentOS）+ deb 系（ubuntu/debian）。容器无 systemd，用 shim 断言。
   install-agent-compat:

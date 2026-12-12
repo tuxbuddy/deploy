@@ -94,6 +94,14 @@ else
     echo "skip: 无 pyyaml（compose 校验在 CI ubuntu job 覆盖）"
 fi
 
+echo "== release.yaml 发行清单校验（python3 存在才跑）=="
+# 脚本自带 MiniYaml 回退，无 pyyaml 也能跑；兄弟仓缺失时自动降级为结构校验。
+if command -v python3 >/dev/null 2>&1; then
+    expect_ok "发行清单校验" python3 scripts/check-release-consistency.py
+else
+    echo "skip: 无 python3"
+fi
+
 if [ "$FAILURES" -gt 0 ]; then
     echo "== 自测失败：$FAILURES 项 =="
     exit 1
