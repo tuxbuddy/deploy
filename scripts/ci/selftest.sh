@@ -94,6 +94,30 @@ else
     echo "skip: 无 pyyaml（compose 校验在 CI ubuntu job 覆盖）"
 fi
 
+echo "== release.yaml 发行清单校验（python3 存在才跑）=="
+# 脚本自带 MiniYaml 回退，无 pyyaml 也能跑；兄弟仓缺失时自动降级为结构校验。
+if command -v python3 >/dev/null 2>&1; then
+    expect_ok "发行清单校验" python3 scripts/check-release-consistency.py
+else
+    echo "skip: 无 python3"
+fi
+
+echo "== 供应链脚本错误路径（syft/cosign 不强求在场，只测参数与缺工具行为）=="
+expect_fail "gen-sbom 缺来源"        "必须指定 --image"  bash scripts/gen-sbom.sh
+expect_fail "gen-sbom 坏格式"        "--format 只支持"   bash scripts/gen-sbom.sh --dir k8s --output /tmp/x.json --format yaml
+expect_fail "gen-sbom 缺目录"        "目录不存在"        bash scripts/gen-sbom.sh --dir /nonexistent --output /tmp/x.json
+expect_fail "sign-artifacts 缺子命令" "缺少子命令"        bash scripts/sign-artifacts.sh
+expect_fail "sign-artifacts 未知命令" "缺少子命令"        bash scripts/sign-artifacts.sh bogus
+expect_fail "push-helm 非 oci 前缀"  "必须是 oci:// 前缀" bash scripts/push-helm-oci.sh --registry https://bad.example
+expect_fail "push-helm 缺 chart"     "chart 不存在"       bash scripts/push-helm-oci.sh --chart /nonexistent
+# checksums 不依赖 cosign，真实执行路径可直接测
+TMPDIR_SELFTEST="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR_SELFTEST"' EXIT
+echo hi > "$TMPDIR_SELFTEST/a.txt"
+(cd "$TMPDIR_SELFTEST" && bash "$ROOT/scripts/sign-artifacts.sh" checksums a.txt >/dev/null) \
+    && ok "sign-artifacts checksums" || fail "sign-artifacts checksums"
+[ -f "$TMPDIR_SELFTEST/sha256sums.txt" ] && ok "sha256sums.txt 生成" || fail "sha256sums.txt 生成"
+
 if [ "$FAILURES" -gt 0 ]; then
     echo "== 自测失败：$FAILURES 项 =="
     exit 1

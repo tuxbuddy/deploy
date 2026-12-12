@@ -1,0 +1,201 @@
+# TuxBuddy 跨仓库统一发行清单（单一事实源）。
+#
+# 维护规则（详见 docs/release.md）：
+#   - 各组件仓独立发版；本清单在组织级 Release 时汇总一次，变更走 PR 评审。
+#   - scripts/check-release-consistency.py 校验本文件结构，并在本地工作区 /
+#     （可选）远端 tag 上核对各仓实际版本，防漂移。
+#   - `version` 一律声明「当前对外发布的版本」；构建注入型组件（无语义版本）
+#     用 version_kind: rolling 声明滚动标识，不用假 semver 占位。
+schema: release-manifest/v1
+# 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
+release: 0.1.0
+# 最近一次人工核对各仓版本事实的日期（ISO 8601）。
+updated: "2026-12-13"
+
+repos:
+  # ---- 控制面 ----
+  - repo: manage-service
+    role: control-plane
+    description: 控制面 API/网关（Go，oekit + Hertz），管理 agent 注册、心跳、任务下发
+    version_kind: rolling
+    version_source: makefile
+    version_file: Makefile
+    # Makefile: VERSION ?= $(shell git rev-parse --short HEAD)，无语义版本 tag；
+    # 构建时以 git short SHA 注入 github.com/oekit/core/version。
+    image_tag: k3s43
+    image: docker.io/tuxbuddy/manage-service
+    protocol: "TCP agent 协议 0x01 + HTTP /api/v1"
+
+  - repo: manage-agent
+    role: agent
+    description: 主机 agent（Go，cgo + SQLite 静态链接），注册/心跳/任务执行/插件/文件拉取
+    version_kind: semver
+    version_source: makefile
+    version_file: Makefile
+    # Makefile: VERSION ?= 0.1.0，ldflags 注入 internal/version.Version。
+    version: 0.1.0
+    image_tag: k3s43
+    image: docker.io/tuxbuddy/manage-agent
+    protocol: "TCP agent 协议 0x01"
+
+  - repo: manage-frontend
+    role: frontend
+    description: 控制台 SPA（Vue 3 + Vite），nginx 托管
+    version_kind: semver
+    version_source: package_json
+    version_file: package.json
+    version: 0.2.0
+    # 注意：仓内另有 VERSION 文件写着 1.0.3，与 package.json(0.2.0) 和 git tag
+    # v0.2.0 均不一致 —— 属历史遗留漂移，以 package.json 为准，待上游清理。
+    image_tag: k3s43
+    image: docker.io/tuxbuddy/manage-frontend
+    protocol: "消费 manage-service HTTP /api/v1"
+
+  # ---- AI ----
+  - repo: ai-service
+    role: ai
+    description: AI 对话/ReAct 工具编排 + diaglite 诊断网关 + diagagent（Go）
+    version_kind: semver
+    version_source: git_tag
+    git_tag_prefix: v
+    version: 0.1.1
+    # 注意：manage/scripts/release-ai-service.sh 的默认版本戳是
+    # APP_VERSION:-0.1.0+$commit，落后于 git tag v0.1.1 —— 发布时应显式传
+    # APP_VERSION=v0.1.1 对齐，待上游脚本把默认值改为从 tag 推导。
+    image_tag: k3s43
+    image: docker.io/tuxbuddy/ai-service
+    protocol: "MCP（JSON-RPC 2.0）"
+
+  - repo: ai-agent
+    role: ai
+    description: 终端原生 TUI Agent（沙箱执行 / MCP / 技能 / 多子代理，Go）
+    version_kind: semver
+    version_source: version_file
+    version_file: VERSION
+    version: 2.1.0
+    # VERSION 文件与 git tag v2.1.0 一致（三处对齐的正面样例）。
+    protocol: "MCP 客户端（JSON-RPC 2.0）"
+
+  - repo: bianque
+    role: ai
+    description: AI 运维诊断链平台（审批门 / 可恢复链 / 干跑 / 成本核算 / 溯源，Go 单二进制）
+    version_kind: rolling
+    version_source: build_injected
+    # 二进制 version = dev（ldflags 注入），尚无语义版本 tag；
+    # 仓内常量：extapi/mcpserver Version = 0.1.0，API credential.bianque.io/v1。
+    # 独立二进制分发（docker compose quickstart），不经 manage 镜像流水线，
+    # 故无 image/image_tag 声明；纳入正式发行时补录。
+    protocol: "credential.bianque.io/v1 + MCP server"
+
+  # ---- 可观测 ----
+  - repo: system-monitor
+    role: observability
+    description: 深度诊断插件（Rust）：eBPF 事件 / 探针 / 能力矩阵 / MCP 服务
+    version_kind: semver
+    version_source: cargo_workspace
+    version_file: Cargo.toml
+    version: 0.1.0
+    protocol: "bpf-event/v1 + MCP 2025-06-18 + evidence-contract/v1"
+
+  # ---- 部署 / 文档 ----
+  - repo: manage
+    role: docs
+    description: manage 套件部署与文档仓（Docker Compose / systemd / Helm OCI chart / 文档站）
+    version_kind: semver
+    version_source: helm_chart
+    version_file: k8s/manage/Chart.yaml
+    version: 0.3.0
+    # Chart appVersion 目前为 "latest"；组件镜像版本由 values.image.*Tag 决定。
+    image_tag: chart-v0.3.0
+
+  - repo: ai
+    role: docs
+    description: AI Suite 部署与产品站集中仓（ai-service / ai-agent 的安装部署与产品介绍）
+    version_kind: none
+    version_source: none
+
+  - repo: TuxBuddy
+    role: docs
+    description: 组织级介绍与品牌资源（图标 / README / 文档）
+    version_kind: none
+    version_source: none
+
+  - repo: tuxbuddy.github.io
+    role: docs
+    description: GitHub Pages 静态站点（组织落地页）
+    version_kind: none
+    version_source: none
+
+# ---- 跨仓兼容矩阵 ----
+# `current` 是当前双侧实现锁定的契约版本（有代码出处）；
+# `verified_pairs` 记录「实际验证过的组件版本组合」，由组织级发布流程在组合验证
+# 通过后补录（格式见 docs/release.md）。当前尚无登记条目 —— 在首次组织级
+# Release 完成组合验证前，保持为空列表，不编造。
+compatibility:
+  - name: agent_protocol
+    between: [manage-service, manage-agent]
+    description: TCP 二进制帧协议（register/heartbeat/data/cmd/filepull）
+    contract: ProtocolVersion (uint8)
+    current: "0x01"
+    source:
+      - manage-service/internal/protocol/protocol.go
+      - manage-agent/internal/protocol/protocol.go
+    verified_pairs: []
+
+  - name: control_api
+    between: [manage-frontend, manage-service]
+    description: 控制台消费的 REST API（gen/http 路由前缀 /api/v1）
+    contract: HTTP API 版本
+    current: "v1"
+    source:
+      - manage-service/gen/http
+    verified_pairs: []
+
+  - name: task_protocol
+    between: [manage-service, manage-agent]
+    description: 任务下发与回执；幂等键 = (task_id, attempt)，fencing 单调令牌防旧写者覆盖
+    contract: 任务帧幂等语义
+    current: "v1"
+    source:
+      - system-monitor/docs/superpowers/specs/2026-12-12-contract-alignment-design.md
+    verified_pairs: []
+
+  - name: bpf_event_schema
+    between: [system-monitor, manage-agent]
+    description: BPF 事件线格式与共享 kind 命名表；黄金向量双语言（Rust/Go）同跑防漂移
+    contract: SchemaID
+    current: "bpf-event/v1"
+    source:
+      - system-monitor/interop/bpf-schema-go/schema.go
+      - system-monitor/docs/superpowers/specs/2026-12-12-bpf-event-schema.json
+    verified_pairs: []
+
+  - name: mcp_contract
+    between: [system-monitor, ai-agent, ai-service]
+    description: MCP initialize 握手协议版本与 JSON-RPC 传输层
+    contract: MCP protocolVersion / JSONRPCVersion
+    current: "2025-06-18 / 2.0"
+    source:
+      - system-monitor/crates/monitor-app/src/mcp.rs
+      - ai-service/internal/app/mcp/types.go
+      - ai-agent/internal/mcp/types.go
+    verified_pairs: []
+
+  - name: evidence_contract
+    between: [system-monitor, manage-service, ai-service]
+    description: 诊断证据统一表达（evidence_id / resource_id / kind / quality / reason）
+    contract: evidence-contract
+    current: "v1"
+    source:
+      - system-monitor/docs/superpowers/specs/2026-12-12-contract-alignment-design.md
+    verified_pairs: []
+
+  - name: chart_images
+    between: [manage, manage-service, manage-frontend]
+    description: Helm chart 与组件镜像的兼容声明；chart 通过 values.image.*Tag 拉起组件
+    contract: chart version ↔ image tag
+    current: "chart 0.3.0 / image k3s43（滚动）"
+    source:
+      - k8s/manage/Chart.yaml
+      - k8s/manage/values.yaml
+    verified_pairs: []

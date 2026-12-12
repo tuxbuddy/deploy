@@ -62,6 +62,7 @@ export default defineUserConfig({
             '/guide/config',
             '/reference/api-overview',
             '/reference/data-model',
+            '/guide/release',
             '/guide/migration',
             '/guide/legacy-compat',
           ],

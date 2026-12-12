@@ -26,12 +26,11 @@ CONTEXT="${CONTEXT:-k3s43}"
 HOST="${HOST:-http://10.60.226.43:30896}"
 COOLDOWN_SEC="${COOLDOWN_SEC:-300}"
 
-MODE="once"
 DRY_RUN=0
 FORCE=0
 for arg in "$@"; do
   case "$arg" in
-    --once) MODE="once" ;;
+    --once) : ;;  # 兼容 launchd/cron 调用：本脚本本身即单次执行
     --dry-run) DRY_RUN=1 ;;
     --force) FORCE=1 ;;
     --help|-h) sed -n "2,12p" "$0"; exit 0 ;;

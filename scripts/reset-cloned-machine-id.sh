@@ -173,6 +173,8 @@ ssh_run() { # ssh_run <ip> <命令>
     echo "dry-run-placeholder"
     return 0
   fi
+  # $ip 在客户端展开是本意（目标主机名），仅 SC2029 误报
+  # shellcheck disable=SC2029
   ssh "${SSH_OPTS[@]}" "root@$ip" "$@"
 }
 
@@ -274,7 +276,9 @@ stage3_reset() {
   confirm "重建 22 台的 machine-id 并按 k8s 集群重启 agent DaemonSet"
   local g ip master failed=0 b64 newmid
 
-  printf '%s\n' "$GROUPS_TXT" | while IFS= read -r g; do
+  # 用进程替换喂循环（不能用管道）：管道会把 while 放进子 shell，
+  # failed 计数在子 shell 里自增、函数外层永远读到 0，“N 台失败”告警从不触发。
+  while IFS= read -r g; do
     [ -n "$g" ] || continue
     local name cname cid ips
     name=$(g_field "$g" 1)
@@ -307,7 +311,7 @@ stage3_reset() {
       fi
       ssh_run "$master" 'kubectl -n manage rollout restart ds/manage-agent && kubectl -n manage rollout status ds/manage-agent --timeout=240s' 2>&1 | tail -2 | sed 's/^/    /'
     done
-  done
+  done < <(printf '%s\n' "$GROUPS_TXT")
 
   echo
   if [ "$failed" -gt 0 ]; then
@@ -363,10 +367,12 @@ except Exception as e:
         warn "    $ip 未找到对应 agent 记录，跳过 business_level1"
         continue
       fi
-      api PATCH "/api/v1/agents/$aid/asset" \
-        "{\"business_level1\":\"$cname\"}" >/dev/null 2>&1 \
-        && log "    $ip → agent $aid business_level1=$cname" \
-        || warn "    $ip 写 business_level1 失败"
+      if api PATCH "/api/v1/agents/$aid/asset" \
+        "{\"business_level1\":\"$cname\"}" >/dev/null 2>&1; then
+        log "    $ip → agent $aid business_level1=$cname"
+      else
+        warn "    $ip 写 business_level1 失败"
+      fi
     done
   done
 

@@ -1,0 +1,146 @@
+# 供应链发布流程（SBOM / 签名 / Helm OCI chart）——仅手动触发。
+#
+# 为什么不在 push/PR 上跑：
+#   - SBOM/签名针对「要发出去的制品」，push 场景没有稳定制品；
+#   - keyless 签名依赖 OIDC，只在 dispatch 的受信环境有意义；
+#   - 保持主线 CI 零噪音（对应 issue #3 的 CI 可执行部分）。
+#
+# 手动触发后各步独立 continue-on-error：单步缺前置（如未填镜像）不拖垮其余步骤。
+# 仍需人工完成的部分（离线包组装、正式签名密钥、registry 凭据策略）见 docs/release.md。
+name: dist
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "SBOM/签名对象镜像 ref（留空跳过镜像相关步骤，如 ghcr.io/tuxbuddy/manage-service:k3s43）"
+        required: false
+        default: ""
+      chart_version:
+        description: "Helm chart 版本（留空用 Chart.yaml 默认；留空且 chart 推送开启时打包默认版本）"
+        required: false
+        default: ""
+      push_chart:
+        description: "是否推送 chart 到 OCI registry（true/false）"
+        required: false
+        default: "false"
+      sign:
+        description: "是否执行 cosign keyless 签名（true/false）"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write # cosign keyless（Fulcio OIDC）必需
+
+jobs:
+  dist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: 安装 syft
+        continue-on-error: true
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \
+            | sh -s -- --bypass-all-download -b /usr/local/bin v1.57.2
+          syft version
+
+      - uses: azure/setup-helm@v5
+        if: ${{ inputs.push_chart == 'true' }}
+        with:
+          version: latest
+
+      # ---- SBOM ----
+      - name: 镜像 SBOM
+        if: ${{ inputs.image != '' }}
+        continue-on-error: true
+        env:
+          DIST_IMAGE: ${{ inputs.image }}
+        run: |
+          scripts/gen-sbom.sh --image "$DIST_IMAGE" \
+            --output "sbom-image.spdx.json"
+          scripts/gen-sbom.sh --image "$DIST_IMAGE" \
+            --output "sbom-image.cdx.json" --format cyclonedx-json || true
+
+      - name: 仓库制品 SBOM（service-dist / agent-dist 下的二进制）
+        continue-on-error: true
+        run: |
+          set -e
+          for d in service-dist agent-dist ai-dist; do
+            if [ -d "$d" ] && ls "$d"/* >/dev/null 2>&1; then
+              scripts/gen-sbom.sh --dir "$d" --output "sbom-$d.spdx.json"
+            else
+              echo "note: $d 不存在或为空，跳过"
+            fi
+          done
+
+      # ---- 签名（keyless）----
+      - name: cosign keyless 签名（镜像 + SBOM）
+        if: ${{ inputs.sign == 'true' }}
+        continue-on-error: true
+        env:
+          DIST_IMAGE: ${{ inputs.image }}
+        run: |
+          targets=()
+          shopt -s nullglob
+          for f in sbom-*.json; do
+            targets+=("$f")
+          done
+          shopt -u nullglob
+          if [ -n "$DIST_IMAGE" ]; then
+            targets+=("$DIST_IMAGE")
+          fi
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "没有可签名对象，跳过"
+            exit 0
+          fi
+          scripts/sign-artifacts.sh sign "${targets[@]}"
+
+      - name: 校验和清单
+        continue-on-error: true
+        run: |
+          shopt -s nullglob
+          files=()
+          for f in sbom-*.json; do
+            files+=("$f")
+          done
+          shopt -u nullglob
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "没有 SBOM 可登记，跳过"
+            exit 0
+          fi
+          scripts/sign-artifacts.sh checksums "${files[@]}"
+
+      # ---- Helm OCI chart ----
+      - name: 推送 chart 到 OCI registry
+        if: ${{ inputs.push_chart == 'true' }}
+        continue-on-error: true
+        env:
+          HELM_USER: ${{ github.actor }}
+          HELM_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          DIST_CHART_VERSION: ${{ inputs.chart_version }}
+        run: |
+          if [ -n "$DIST_CHART_VERSION" ]; then
+            scripts/push-helm-oci.sh --version "$DIST_CHART_VERSION"
+          else
+            scripts/push-helm-oci.sh
+          fi
+
+      - name: 收集发行工件
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-artifacts
+          path: |
+            sbom-*.json
+            sha256sums.txt
+            *.sig
+            *.cert
+            manage-*.tgz
+          if-no-files-found: ignore

@@ -8,7 +8,7 @@
 # 构建：
 #   docker build --platform linux/arm64 -f Dockerfile.agent \
 #     -t docker.io/tuxbuddy/manage-agent:k3s43 agent-dist
-FROM alpine:3.19
+FROM alpine:3.22
 
 COPY manage-agent /usr/local/bin/manage-agent
 # 过渡兼容：存量集群（43 以外）的 DaemonSet 仍 exec /usr/local/bin/ocm-agent。
