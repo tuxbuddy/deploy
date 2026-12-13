@@ -78,6 +78,10 @@ jobs:
           path: manage-service
       - uses: actions/checkout@v7
         with:
+          repository: tuxbuddy/manage-agent
+          path: manage-agent
+      - uses: actions/checkout@v7
+        with:
           repository: tuxbuddy/ai-service
           path: ai-service
       - uses: actions/checkout@v7

@@ -126,9 +126,10 @@ echo x > "$TMPDIR_RESTORE/manage-data-2099-01-01-000000.tgz"
 # 带 --yes 才能越过非交互守卫，命中时间戳查找错误（守卫在最前，见 restore.sh）
 expect_fail "restore 时间戳不存在"  "备份文件不存在"   \
     bash scripts/restore.sh "$TMPDIR_RESTORE" 2099-01-01-000099 --yes
-# 非交互（stdin 非 tty）拒绝无 --yes 的覆盖恢复；</dev/null 保证本机 tty 下同样走拒绝分支
-expect_fail "restore 非交互拒绝"    "非交互环境拒绝"   \
-    bash -c 'exec bash "$0" "$1" </dev/null' "$ROOT/scripts/restore.sh" "$TMPDIR_RESTORE"
+# 非交互（stdin 非 tty）拒绝无 --yes 的覆盖恢复；</dev/null 保证本机 tty 下同样走拒绝分支；
+# "$0"/"$1" 特意单引号延迟到 bash -c 展开（SC2016 有意为之），注解紧邻命令行以兼容旧版 shellcheck
+# shellcheck disable=SC2016
+expect_fail "restore 非交互拒绝"    "非交互环境拒绝"   bash -c 'exec bash "$0" "$1" </dev/null' "$ROOT/scripts/restore.sh" "$TMPDIR_RESTORE"
 rm -rf "$TMPDIR_RESTORE"
 
 if [ "$FAILURES" -gt 0 ]; then

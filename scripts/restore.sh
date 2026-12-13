@@ -97,12 +97,12 @@ if [ -n "$MYSQL_DUMP" ]; then
     if [ -n "$RUNNING" ]; then
         echo "==> 还原 MySQL（重建 manage 库后导入 dump）"
         # 两步分开：先重建库再导 dump。合并成一条管道时第一条 mysql -e 可能
-        # 提前吞掉 stdin 缓冲，dump 会被截断。变量由容器内 sh 展开，主机侧不展开
+        # 提前吞掉 stdin 缓冲，dump 会被截断。变量由容器内 sh 展开，主机侧不展开；
+        # 单引号必须保留（SC2016 有意为之），禁用注解紧邻命令行以兼容旧版 shellcheck
         # shellcheck disable=SC2016
-        $COMPOSE exec -T mysql sh -c \
-            'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS manage; CREATE DATABASE manage;"'
-        gunzip -c "$MYSQL_DUMP" | $COMPOSE exec -T mysql sh -c \
-            'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" manage'
+        $COMPOSE exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS manage; CREATE DATABASE manage;"'
+        # shellcheck disable=SC2016
+        gunzip -c "$MYSQL_DUMP" | $COMPOSE exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" manage'
     else
         echo "==> 跳过 MySQL 还原（mysql 容器未运行）；dump 保留在 $MYSQL_DUMP" >&2
     fi
