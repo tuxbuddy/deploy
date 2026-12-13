@@ -60,16 +60,41 @@ jobs:
 
   # 全链路 E2E（issue #6）：compose 基线安装 → /health + admin 登录 → agent 真实
   # 注册 + 心跳 → 升级重建 → backup.sh → 清空卷（破坏）→ restore.sh → 存活校验。
-  # 镜像经 GITHUB_TOKEN 登录 ghcr 拉取（package 私有）；升级段用派生子镜像模拟，
-  # 真实 N-1 → 当前版本需 E2E_OLD_SERVICE_IMAGE 指向历史发布 tag（本地/手动跑）。
+  # ghcr 包是私有的且组织包无法经 REST 授予本仓 GITHUB_TOKEN 访问权，因此 CI 里
+  # 从兄弟仓源码自建镜像（与 compose 的 image: 名称一致，compose 直接用本地层）；
+  # 升级段用派生子镜像模拟，真实 N-1 → 当前版本需 E2E_OLD_SERVICE_IMAGE 指向
+  # 历史发布 tag（本地/手动跑；拉取失败自动回退本地镜像为基线并告警）。
   fullchain-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
-      - name: 登录 ghcr（拉取私有镜像）
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        with:
+          path: manage
+      - name: 检出兄弟仓（镜像源码）
+        uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-service
+          path: manage-service
+      - uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/ai-service
+          path: ai-service
+      - uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-frontend
+          path: manage-frontend
+      - name: 从源码构建套件镜像（本地加载，命名与 compose 一致）
+        working-directory: manage
+        run: |
+          set -euo pipefail
+          bash scripts/build-images.sh
+          docker build -q -t ghcr.io/tuxbuddy/ai-service:latest ../ai-service
       - name: 全链路 E2E（安装 → 升级 → 备份 → 恢复 → 校验）
+        working-directory: manage
+        env:
+          E2E_PROJECT: fullchain-ci
+          E2E_WIPE_VOLUME: '1'
         run: bash scripts/ci/fullchain-e2e.sh
 
   lint-chart:

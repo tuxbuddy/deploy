@@ -75,7 +75,7 @@ verify() {
   if [ "$index" != "$EXPECT_INDEX" ]; then
     return 1
   fi
-  if ! curl -fsS --max-time 10 "$HOST/assets/$EXPECT_MARK" 2>/dev/null | grep -q "$EXPECT_MARK_TEXT"; then
+  if ! grep -q "$EXPECT_MARK_TEXT" < <(curl -fsS --max-time 10 "$HOST/assets/$EXPECT_MARK" 2>/dev/null); then
     return 1
   fi
   return 0

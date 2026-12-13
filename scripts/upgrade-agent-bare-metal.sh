@@ -25,7 +25,7 @@ die() { echo "✗ $*" >&2; exit 1; }
 [ -f "$NEW_BIN" ] || die "找不到文件: $NEW_BIN"
 
 echo "== 1/7 校验新二进制"
-file "$NEW_BIN" | grep -q 'ELF 64-bit' || die "不是 ELF 可执行文件"
+grep -q 'ELF 64-bit' < <(file "$NEW_BIN") || die "不是 ELF 可执行文件"
 chmod +x "$NEW_BIN"
 NEW_VER="$("$NEW_BIN" --version 2>&1 | head -1 || true)"
 echo "   新二进制: $NEW_VER"
@@ -37,7 +37,7 @@ esac
 echo "== 2/7 定位现有安装"
 UNIT=""
 for u in manage-agent.service ocm-agent.service; do
-  if [ -f "/etc/systemd/system/$u" ] || systemctl list-unit-files 2>/dev/null | grep -q "^${u}"; then
+  if [ -f "/etc/systemd/system/$u" ] || grep -q "^${u}" < <(systemctl list-unit-files 2>/dev/null); then
     UNIT="$u"; break
   fi
 done
@@ -66,7 +66,7 @@ echo "   当前版本 : $CUR_VER"
 echo "== 3/7 检查 OCM_HOST_ROOT（决定走哪条采集路径）"
 PID="$(systemctl show -p MainPID --value "$UNIT" 2>/dev/null || echo 0)"
 if [ "${PID:-0}" != "0" ] && [ -r "/proc/$PID/environ" ]; then
-  if tr '\0' '\n' < "/proc/$PID/environ" | grep -q '^OCM_HOST_ROOT='; then
+  if grep -q '^OCM_HOST_ROOT=' < <(tr '\0' '\n' < "/proc/$PID/environ"); then
     echo "   ! 该进程设置了 OCM_HOST_ROOT："
     tr '\0' '\n' < "/proc/$PID/environ" | grep '^OCM_HOST_ROOT='
     echo "     → 走 chroot 分支；若它指向的路径不对，裸机修复不会生效，请先确认。"
@@ -78,7 +78,7 @@ else
 fi
 command -v rpm >/dev/null 2>&1 && echo "   ✓ 本机已有 rpm: $(command -v rpm)" || echo "   ! 本机没有 rpm，升级后仍采不到补丁"
 
-if printf '%s' "$CUR_VER" | grep -q "$EXPECT_COMMIT"; then
+if grep -q "$EXPECT_COMMIT" <<<"$CUR_VER"; then
   echo "== 已是指定版本，跳过替换，仅做校验 =="
 else
   echo "== 4/7 备份并替换"

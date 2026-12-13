@@ -63,8 +63,8 @@ TOKEN="$(curl -fsS -X POST "$HOST/api/v1/auth/login" -H "Content-Type: applicati
   | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
 [ -n "$TOKEN" ] || { echo "   ✗ 登录失败"; exit 1; }
 HEALTH="$(curl -fsS -H "Authorization: Bearer $TOKEN" "$HOST/api/v2/ai/health")"
-echo "$HEALTH" | grep -q '"status":"ok"' || { echo "   ✗ health 非 ok: $HEALTH"; exit 1; }
-echo "$HEALTH" | grep -q '"tools_catalog"' || { echo "   ✗ 能力缺少 tools_catalog: $HEALTH"; exit 1; }
+grep -q '"status":"ok"' <<<"$HEALTH" || { echo "   ✗ health 非 ok: $HEALTH"; exit 1; }
+grep -q '"tools_catalog"' <<<"$HEALTH" || { echo "   ✗ 能力缺少 tools_catalog: $HEALTH"; exit 1; }
 LIVE_COMMIT="$(printf '%s' "$HEALTH" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const d=j.data||j;process.stdout.write(String((d.build||{}).commit||""))}catch(e){}})')"
 if [ "$LIVE_COMMIT" != "$commit" ]; then
   echo "   ✗ 线上构建指纹为 \"$LIVE_COMMIT\"，期望 \"$commit\"（可能被别的发布覆盖）"

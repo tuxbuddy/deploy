@@ -90,7 +90,7 @@ if [ "$LIVE" != "$INDEX_JS" ]; then
   exit 1
 fi
 # 标记在 AI 页 chunk 里，不在入口 JS：直接请求该 chunk 才能证明"我们这版代码在线上"。
-if ! curl -fsS "$HOST/assets/$MARK_CHUNK_NAME" | grep -q "$EXPECT_MARK"; then
+if ! grep -q "$EXPECT_MARK" < <(curl -fsS "$HOST/assets/$MARK_CHUNK_NAME"); then
   echo "   ✗ 线上 chunk $MARK_CHUNK_NAME 缺少标记 $EXPECT_MARK"
   exit 1
 fi

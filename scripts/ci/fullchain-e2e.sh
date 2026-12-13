@@ -128,7 +128,14 @@ agent_heartbeat() {
 }
 
 echo "== 1. 全新安装（镜像 ${OLD_IMAGE}）=="
-docker pull "$OLD_IMAGE" >/dev/null
+# ghcr 包私有且 CI 的 GITHUB_TOKEN 未必有访问权：拉取失败时回退本地已加载镜像
+# （CI 从源码自建/本地此前已构建），此时升级段退化为同版本重建，机制仍被验证。
+if ! docker pull "$OLD_IMAGE" >/dev/null 2>&1; then
+    if ! docker image inspect "$OLD_IMAGE" >/dev/null 2>&1; then
+        die "基线镜像 $OLD_IMAGE 拉取失败且本地不存在（可设 E2E_OLD_SERVICE_IMAGE 指向可用镜像）"
+    fi
+    echo "   ! 无法拉取 $OLD_IMAGE（私有包/网络），改用本地镜像作为升级基线（非真实 N-1）"
+fi
 docker tag "$OLD_IMAGE" ghcr.io/tuxbuddy/manage-service:latest
 # shellcheck disable=SC2086
 $C up -d >/dev/null
