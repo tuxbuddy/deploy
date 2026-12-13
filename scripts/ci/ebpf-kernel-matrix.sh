@@ -213,12 +213,24 @@ for _i in $(seq 1 30); do
 	sleep 2
 done
 
-echo "==> 安装 bpftool（失败重试一次；ubuntu 回退 linux-tools）"
-apt-get update > "$ART/apt-update.log" 2>&1 || apt-get update >> "$ART/apt-update.log" 2>&1
-if ! apt-get install -y bpftool > "$ART/apt-bpftool.log" 2>&1; then
+echo "==> 安装 bpftool（镜像 404 竞态 → 3 轮 update+install 重试；ubuntu 回退 linux-tools）"
+# Debian stable point-release 竞态：Packages 索引引用的 .deb 可能已被镜像替换
+# （security.debian.org 404），数分钟内镜像同步即自愈 → update+install 重试，
+# 末轮加 --fix-missing 兜底；ubuntu 无 bpftool 包时回退 linux-tools。
+apt-get update > "$ART/apt-update.log" 2>&1 || true
+BPFTOOL_OK=0
+for _attempt in 1 2 3; do
+	if apt-get install -y bpftool >> "$ART/apt-bpftool.log" 2>&1; then
+		BPFTOOL_OK=1
+		break
+	fi
+	echo "==> bpftool 安装第 ${_attempt} 轮失败，15s 后 update 重试（等镜像同步自愈）"
+	sleep 15
 	apt-get update >> "$ART/apt-update.log" 2>&1 || true
-	apt-get install -y bpftool >> "$ART/apt-bpftool.log" 2>&1 || \
-		apt-get install -y linux-tools-common linux-tools-generic >> "$ART/apt-bpftool.log" 2>&1 || true
+	apt-get install -y --fix-missing bpftool >> "$ART/apt-bpftool.log" 2>&1 && { BPFTOOL_OK=1; break; }
+done
+if [ "$BPFTOOL_OK" != 1 ]; then
+	apt-get install -y linux-tools-common linux-tools-generic >> "$ART/apt-bpftool.log" 2>&1 || true
 fi
 BPFTOOL="$(command -v bpftool || ls /usr/lib/linux-tools/*/bpftool 2>/dev/null | head -1)"
 if [ -z "$BPFTOOL" ]; then
