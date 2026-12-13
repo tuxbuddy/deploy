@@ -19,7 +19,13 @@
 #      就绪等待：直到每个「doctor 判可用且 runner 已实现」的探针都产出终态
 #      事件（started/failed/skipped），或窗口（--probe-window，默认 25s）用尽；
 #   3) kill -9（SIGKILL，刻意不走优雅卸载路径）→ bpftool prog/map 与基线对拍，
-#      断言无残留（残留 id 非空即失败，退出码非零）。
+#      断言无残留（残留 id 非空即失败，退出码非零）；
+#   4) 正确性场景对账（correctness-scenarios.sh，manage-agent #46/#47/#48，
+#      位于兄弟仓检出 plugins/ebpf-sensor/scripts/，随传感器二进制一起 scp 进
+#      VM）：fio 经 apt 安装（装不上降级脚本内置 dd 回退，不判失败）→
+#      PROBE=blockio/vfs/irq 逐场景跑 DURATION=30s 负载 → 分别与
+#      /proc/diskstats、pgmajfault、/proc/softirqs+/proc/interrupts 差值对账
+#      → assertions.txt 记 ok/FAIL CORRECTNESS 行（场景 SKIP 只记不败档）。
 #
 # 判定语义（逐探针对账，不硬编码数量等式——探针集合随上游演进自动适应）：
 #   doctor(enabled)  + started 事件            → PASS-ATTACHED（真 attach）
@@ -33,8 +39,18 @@
 # doctor plan 名做前缀匹配（sched_runqlat ⊂ sched…）。旧档额外要求两个基线
 # 探针 ATTACHED；全量档要求至少 1 个 attach 且无 FAIL。
 #
+# 正确性场景判定（assertions.txt 的 CORRECTNESS 行由主机侧 assert_tier 解析，
+# 与 attach/degraded/fail/note 计数并列进 summary.json 的
+# correctness_ok/correctness_fail）：
+#   ok   CORRECTNESS <probe> … → correctness_ok（含场景 SKIP，不败档）
+#   FAIL CORRECTNESS <probe> … → correctness_fail，档位必败
+#   info/NOTE CORRECTNESS …    → 仅证据（如 fio 装不上降级 dd 回退的说明）
+# 场景脚本退出码：0=全过（SKIP 不计失败）→ok；1=对账 FAIL→FAIL；2=环境错→FAIL。
+#
 # 证据（artifact）：$OUT/evidence/<tier>/ebpf-matrix/ 下 doctor.json / probe.out /
-# bpftool-{prog,map}-{baseline,during,after}.txt / kernel.txt / assertions.txt，
+# bpftool-{prog,map}-{baseline,during,after}.txt / kernel.txt / assertions.txt /
+# correctness-<probe>.txt（场景日志+对账明细）与 correctness/<probe>/（场景
+# OUT_DIR：sensor-*.jsonl、*-reconcile.txt、fio.log 等），
 # 串口启动日志 console.log，汇总 $OUT/evidence/matrix-report.md 与 matrix-result.json。
 # 云镜像缓存在 $OUT/images/（不进 artifact）。
 #
@@ -64,6 +80,10 @@ SELF_TEST=0
 KEEP_VM=0
 SSH_TIMEOUT=1500     # tcg 软件仿真下云镜像首次启动 + cloud-init 可慢至十几分钟
 PROBE_WINDOW=25      # SIGKILL 前的就绪等待窗口（秒）：tcg 下探针加载约慢 10 倍
+CORRECTNESS_DURATION=30  # 正确性场景每场景负载秒数（blockio/irq 为时长型；三场景
+                         # 合计 ≈3 分钟/档，两档 +6 分钟，60m job 上限内余量充足）
+CORRECTNESS_INTERVAL=5   # 正确性场景探针聚合窗口秒（脚本 flush=2×INTERVAL+2=12s）
+SCENARIOS_SCRIPT=""      # correctness-scenarios.sh 路径（--scenarios；缺省兄弟仓检出）
 PORT_BASE=2222
 VM_CPUS=2
 VM_MEM_MB=2048
@@ -76,11 +96,14 @@ die() { echo "[matrix] $*" >&2; exit 1; }
 usage() {
 	cat >&2 <<'EOF'
 用法: scripts/ci/ebpf-kernel-matrix.sh [--tier old|new|both] [--out DIR]
-                    [--bundle DIR | --sensor PATH] [--dry-run] [--self-test]
-                    [--keep-vm] [--ssh-timeout SEC] [--probe-window SEC] [--port-base N]
+                    [--bundle DIR | --sensor PATH] [--scenarios PATH] [--dry-run]
+                    [--self-test] [--keep-vm] [--ssh-timeout SEC]
+                    [--probe-window SEC] [--port-base N]
   --tier          old（Debian 11 / 5.10 降级档）| new（Ubuntu 24.04 / 6.8 全量档）| both（默认）
   --bundle DIR    离线安装包目录（agent/plugins/ebpf_sensor/ebpf_sensor 为传感器来源）
   --sensor PATH   直接指定 ebpf_sensor 二进制（优先于 --bundle）
+  --scenarios PATH  correctness-scenarios.sh（正确性场景脚本；缺省
+                  ../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh）
   --dry-run       只打印执行计划（镜像 URL / QEMU 命令 / VM 内步骤），不下载不启动
   --self-test     用内置夹具验证逐探针判定语义（无需 QEMU/jq 之外的依赖）
   --probe-window  SIGKILL 前的就绪等待窗口秒数（默认 25；TTL 45s 兜底）
@@ -110,6 +133,7 @@ while [ $# -gt 0 ]; do
 		--out)          [ $# -ge 2 ] || die "缺参数值：--out"; OUT_DIR="$2"; shift 2 ;;
 		--bundle)       [ $# -ge 2 ] || die "缺参数值：--bundle"; BUNDLE_DIR="$2"; shift 2 ;;
 		--sensor)       [ $# -ge 2 ] || die "缺参数值：--sensor"; SENSOR_BIN="$2"; shift 2 ;;
+		--scenarios)    [ $# -ge 2 ] || die "缺参数值：--scenarios"; SCENARIOS_SCRIPT="$2"; shift 2 ;;
 		--ssh-timeout)  [ $# -ge 2 ] || die "缺参数值：--ssh-timeout"; SSH_TIMEOUT="$2"; shift 2 ;;
 		--probe-window) [ $# -ge 2 ] || die "缺参数值：--probe-window"; PROBE_WINDOW="$2"; shift 2 ;;
 		--port-base)    [ $# -ge 2 ] || die "缺参数值：--port-base"; PORT_BASE="$2"; shift 2 ;;
@@ -164,6 +188,18 @@ resolve_sensor() {
 	die "找不到 ebpf_sensor 二进制：传 --sensor/--bundle，或先在 manage-agent 仓跑 plugins/ebpf-sensor/build.sh"
 }
 
+# ---- 正确性场景脚本解析（--scenarios > 兄弟仓 manage-agent 检出）----
+# 该脚本在 manage-agent 仓（plugins/ebpf-sensor/scripts/，origin/main ≥ 35c7487），
+# workflow 的 manage-agent 检出未 pin ref（默认分支），本地默认路径同布局。
+resolve_scenarios() {
+	if [ -z "$SCENARIOS_SCRIPT" ]; then
+		SCENARIOS_SCRIPT="$ROOT/../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh"
+	fi
+	if [ ! -f "$SCENARIOS_SCRIPT" ]; then
+		die "找不到 correctness-scenarios.sh：传 --scenarios PATH，或检出兄弟仓 manage-agent（默认分支 ≥ 35c7487 含该脚本）"
+	fi
+}
+
 # ---- QEMU 加速：有 /dev/kvm 用 KVM，否则软件仿真（tcg，慢但可跑）----
 qemu_accel_args() {
 	if [ -c /dev/kvm ] && [ -w /dev/kvm ]; then
@@ -184,7 +220,8 @@ cleanup_qemu() {
 trap cleanup_qemu EXIT
 
 # ---- VM 内脚本（经 ssh 管道送入 `sudo bash -s -- <args>`）----
-# 参数：$1=传感器路径 $2=TTL秒 $3=聚合窗口 $4=档位 $5=就绪窗口秒。
+# 参数：$1=传感器路径 $2=TTL秒 $3=聚合窗口 $4=档位 $5=就绪窗口秒
+#       $6=正确性场景负载秒（CORRECTNESS_DURATION）$7=正确性聚合窗口秒。
 # 全程在同一 ssh 会话内完成：传感器后台进程生命周期保持在会话内，SIGKILL
 # 与 bpftool 对拍同会话执行，避免 logout 的会话清理干扰。
 # probe.status 为 Go encoding/json 输出（map 键按字典序、紧凑无空格）：
@@ -200,6 +237,7 @@ trap cleanup_qemu EXIT
 REMOTE_TEST='
 set -u
 SENSOR="$1"; TTL_S="$2"; INTERVAL="$3"; TIER="$4"; WINDOW="$5"
+COR_DUR="$6"; COR_INT="$7"
 ART=/var/tmp/ebpf-matrix
 mkdir -p "$ART"
 exec 2>"$ART/remote.err"
@@ -349,6 +387,58 @@ if [ -n "$MAP_RES" ]; then
 else
 	note "ok   A4 无残留 map（baseline=${MAP_BASE_N} after=${MAP_AFT_N}）"
 fi
+
+# ---- 正确性场景对账（blockio/vfs/irq，刻意排在 SIGKILL/残留对拍之后）----
+# 位置语义：主验证的 bpftool baseline/during/after 三快照在场景负载之前已
+# 固化，场景期间新起的传感器实例不影响残留判定；场景脚本自带启停与清理
+# （SIGTERM 优雅停 + loop 设备 detach），租约文件对 SIGKILL 的死持有者
+# 按 pid 存活校验自动回收（manage-agent internal/lease），可再次 Acquire。
+# 场景脚本退出码语义：0=全过（SKIP 不计失败）→ ok 行；1=对账 FAIL → FAIL 行；
+# 2=环境错误（缺 python3/传感器等，VM 内不应发生）→ FAIL 行。
+# 翻译出的 ok/FAIL CORRECTNESS 行进 assertions.txt，主机侧 assert_tier 计入
+# correctness_ok/correctness_fail（FAIL 必败档、SKIP 不计）——本会话退出码
+# 只保留 A3/A4 残留语义，正确性判定统一走主机侧，保证 summary.json 完整。
+echo "==> 正确性场景（correctness-scenarios.sh，PROBE=blockio/vfs/irq，各 ${COR_DUR}s 负载）"
+# fio：blockio 场景首选负载；装不上只降级脚本内置 dd 回退（不判失败）。
+FIO_OK=0
+if apt-get install -y fio >> "$ART/apt-fio.log" 2>&1; then
+	FIO_OK=1
+else
+	apt-get update >> "$ART/apt-update.log" 2>&1 || true
+	apt-get install -y --fix-missing fio >> "$ART/apt-fio.log" 2>&1 && FIO_OK=1
+fi
+if [ "$FIO_OK" = 1 ]; then
+	note "info CORRECTNESS prereq fio 已安装（blockio 走 fio-direct 负载）"
+else
+	note "info CORRECTNESS prereq fio 不可用（apt 日志 $ART/apt-fio.log），blockio 降级 dd 回退——不判失败"
+fi
+for CP in blockio vfs irq; do
+	COD="$ART/correctness/$CP"
+	mkdir -p "$COD"
+	COR_LOG="$ART/correctness-$CP.txt"
+	echo "== correctness probe=$CP duration=${COR_DUR}s interval=${COR_INT}s sensor=/usr/local/bin/ebpf_sensor" > "$COR_LOG"
+	SENSOR_BIN=/usr/local/bin/ebpf_sensor PROBE="$CP" DURATION="$COR_DUR" INTERVAL="$COR_INT" \
+		OUT_DIR="$COD" bash /tmp/correctness-scenarios.sh >> "$COR_LOG" 2>&1
+	CRC=$?
+	# 对账明细（脚本只把摘要行打到 stdout，逐项 INFO/WARN/FAIL 在 reconcile 文件里）
+	for f in "$COD"/*-reconcile.txt; do
+		if [ -f "$f" ]; then
+			echo "--- $(basename "$f")" >> "$COR_LOG"
+			cat "$f" >> "$COR_LOG"
+		fi
+	done
+	# PASS/FAIL/WARN/SKIP 计数取脚本尾行「== 结果: PASS=n FAIL=n …」
+	RES="$(grep -o "PASS=[0-9]* FAIL=[0-9]* WARN=[0-9]* SKIP=[0-9]*" "$COR_LOG" | tail -1)"
+	if [ "$CRC" -eq 0 ]; then
+		note "ok   CORRECTNESS $CP ${RES:-PASS=0 FAIL=0 WARN=0 SKIP=0}（明细 correctness-$CP.txt）"
+	elif [ "$CRC" -eq 1 ]; then
+		note "FAIL CORRECTNESS $CP ${RES:-}（对账失败，明细 correctness-$CP.txt）"
+	else
+		ERRMSG="$(grep "ERROR:" "$COR_LOG" | tail -1)"
+		note "FAIL CORRECTNESS $CP 环境错误 rc=${CRC}：${ERRMSG:-见 correctness-$CP.txt}"
+	fi
+done
+
 cat "$ART/assertions.txt"
 exit $RC
 '
@@ -425,6 +515,24 @@ self_test() {
 {"phase":"started","probe":"sched_runqlat","record":"probe.status"}
 {"phase":"skipped","probe":"blockio_latency","reason":"no usable event transport","record":"probe.status"}
 '
+	# F: 正确性场景 FAIL 行 → 探针侧全绿也必 FAIL（assert_tier 解析 CORRECTNESS 行）
+	mk_fixture "correctness-fail" \
+'{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["sched"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+'
+	echo "FAIL CORRECTNESS vfs PASS=0 FAIL=1 WARN=0 SKIP=0（对账失败，明细 correctness-vfs.txt）" \
+		> "$root/correctness-fail/ebpf-matrix/assertions.txt"
+	# G: 正确性场景 SKIP（场景脚本 exit 0 含 SKIP）→ 只计数不败档
+	mk_fixture "correctness-skip" \
+'{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["sched"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+'
+	echo "ok   CORRECTNESS blockio PASS=0 FAIL=0 WARN=0 SKIP=1（明细 correctness-blockio.txt）" \
+		> "$root/correctness-skip/ebpf-matrix/assertions.txt"
 
 	check() { # $1=夹具名 $2=期望档位 $3=期望结果(pass|fail) $4=需包含的断言子串（可空）
 		local rc=0
@@ -454,6 +562,8 @@ self_test() {
 	check "missing-status"  new fail "状态缺失"
 	check "not-implemented" new pass "runner 未接入"
 	check "degrade-bad"     old fail "基线探针未 attach"
+	check "correctness-fail" new fail "FAIL 正确性场景"
+	check "correctness-skip" new pass "ok   CORRECTNESS blockio"
 
 	rm -rf "$root"
 	if [ "$fail" -gt 0 ]; then
@@ -552,12 +662,13 @@ run_tier() {
 	done
 	log "[$tier] ssh 就绪（等了 ${waited}s）"
 
-	# 5) 二进制入 VM + 远端验证（单会话；参数经 bash -s -- 传入）
+	# 5) 二进制 + 场景脚本入 VM + 远端验证（单会话；参数经 bash -s -- 传入）
 	scp "${SSH_OPTS[@]}" -P "$port" "$SENSOR_BIN" "ci@127.0.0.1:/tmp/ebpf_sensor" >/dev/null
-	log "[$tier] 运行 VM 内验证（doctor → probe → 就绪等待 ${PROBE_WINDOW}s → SIGKILL → bpftool 对拍）"
+	scp "${SSH_OPTS[@]}" -P "$port" "$SCENARIOS_SCRIPT" "ci@127.0.0.1:/tmp/correctness-scenarios.sh" >/dev/null
+	log "[$tier] 运行 VM 内验证（doctor → probe → 就绪等待 ${PROBE_WINDOW}s → SIGKILL → bpftool 对拍 → 正确性场景 blockio/vfs/irq）"
 	local tier_rc=0
 	set +e
-	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier $PROBE_WINDOW"
+	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier $PROBE_WINDOW $CORRECTNESS_DURATION $CORRECTNESS_INTERVAL"
 	tier_rc=$?
 	set -e
 
@@ -720,6 +831,19 @@ assert_tier() {
 		ok=0
 	fi
 
+	# 正确性场景对账行（远端 correctness-scenarios.sh 翻译，见文件头判定语义）：
+	# FAIL CORRECTNESS 必败档；ok CORRECTNESS（含场景 SKIP）只计数不败档；
+	# 无 CORRECTNESS 行（自测夹具/旧证据）不生效——grep -c 无匹配输出 0。
+	local n_cor_ok n_cor_fail
+	n_cor_ok="$(grep -cE "^ok +CORRECTNESS " "$art/assertions.txt" 2>/dev/null || true)"
+	n_cor_fail="$(grep -cE "^FAIL CORRECTNESS " "$art/assertions.txt" 2>/dev/null || true)"
+	n_cor_ok="${n_cor_ok:-0}"
+	n_cor_fail="${n_cor_fail:-0}"
+	if [ "$n_cor_fail" -gt 0 ]; then
+		echo "FAIL 正确性场景：${n_cor_fail} 项对账失败（ok=${n_cor_ok}，明细见 correctness-*.txt）" >> "$art/assertions.txt"
+		ok=0
+	fi
+
 	# 档位 summary.json（机器可读证据）
 	{
 		echo "{"
@@ -731,16 +855,18 @@ assert_tier() {
 		echo "  \"degraded\": $n_degraded,"
 		echo "  \"failed\": $n_fail,"
 		echo "  \"noted\": $n_note,"
+		echo "  \"correctness_ok\": $n_cor_ok,"
+		echo "  \"correctness_fail\": $n_cor_fail,"
 		echo "  \"verdict\": \"$(if [ "$ok" = 1 ]; then echo pass; else echo fail; fi)\","
 		echo "  \"probes\": [$probes_json]"
 		echo "}"
 	} > "$art/summary.json"
 
 	if [ "$ok" = 1 ]; then
-		log "[$tier] 主机侧断言通过（attach=$n_attached degraded=$n_degraded fail=$n_fail note=${n_note}）"
+		log "[$tier] 主机侧断言通过（attach=$n_attached degraded=$n_degraded fail=$n_fail note=${n_note} correctness_ok=${n_cor_ok} correctness_fail=${n_cor_fail}）"
 		return 0
 	fi
-	echo "[$tier] 主机侧断言失败（attach=$n_attached degraded=$n_degraded fail=$n_fail note=${n_note}）" >&2
+	echo "[$tier] 主机侧断言失败（attach=$n_attached degraded=$n_degraded fail=$n_fail note=${n_note} correctness_ok=${n_cor_ok} correctness_fail=${n_cor_fail}）" >&2
 	return 1
 }
 
@@ -757,6 +883,12 @@ if [ "$DRY_RUN" = 1 ]; then
 	if ! SENSOR_BIN="$(resolve_sensor 2>/dev/null)"; then
 		SENSOR_BIN="<待运行时解析：--sensor / --bundle / 兄弟仓 plugins/ebpf-sensor/build.sh 产物>"
 	fi
+	if [ -z "$SCENARIOS_SCRIPT" ]; then
+		SCENARIOS_SCRIPT="$ROOT/../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh"
+	fi
+	if [ ! -f "$SCENARIOS_SCRIPT" ]; then
+		SCENARIOS_SCRIPT="<待运行时解析：--scenarios / 兄弟仓 manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh>"
+	fi
 	echo "== eBPF 内核矩阵执行计划（dry-run，不下载不启动）=="
 	echo "输出目录: ${OUT_DIR}（镜像缓存 $OUT_DIR/images/，不进 artifact）"
 	echo "QEMU 加速: $(qemu_accel_args)"
@@ -767,6 +899,16 @@ if [ "$DRY_RUN" = 1 ]; then
 	echo "  started→PASS-ATTACHED；failed/skipped→按 doctor 决策 PASS-DEGRADED 或 FAIL；"
 	echo "  doctor 判可用+runner 已实现+无事件→FAIL(状态缺失)；runner 未实现→NOTE。"
 	echo "  旧档额外要求基线探针（sched_runqlat/blockio_latency）ATTACHED。"
+	echo "正确性场景阶段（排在 SIGKILL/残留对拍之后，每档）:"
+	echo "  脚本: ${SCENARIOS_SCRIPT}（scp 到 VM /tmp/correctness-scenarios.sh，SENSOR_BIN=VM 内传感器）"
+	echo "  前置: apt 装 fio（失败仅降级脚本内置 dd 回退，记 info 行不判失败）；losetup/python3/ping 云镜像自带"
+	echo "  场景: PROBE=blockio/vfs/irq 各 DURATION=${CORRECTNESS_DURATION}s 负载 + ${CORRECTNESS_INTERVAL}s 聚合窗口"
+	echo "        （尾窗 flush=2×INTERVAL+2=12s；三场景合计 ≈3 分钟/档，两档 +6 分钟）"
+	echo "  对账: blockio→/proc/diskstats 差值+撞键计数；vfs→pgmajfault 差值+标签护栏；"
+	echo "        irq→/proc/softirqs+/proc/interrupts 差值逐 vec/IRQ"
+	echo "  判定: 场景脚本 exit 0→ok CORRECTNESS（含 SKIP，不败档）；exit 1/2→FAIL CORRECTNESS（档位必败）；"
+	echo "        主机侧 assert_tier 计 correctness_ok/correctness_fail 进 summary.json"
+	echo "  证据: evidence/<tier>/ebpf-matrix/correctness-<probe>.txt + correctness/<probe>/"
 	i=0
 	for t in old new; do
 		if [ "$TIER" = both ] || [ "$TIER" = "$t" ]; then
@@ -780,7 +922,9 @@ if [ "$DRY_RUN" = 1 ]; then
 			echo "        -serial file:<证据目录>/console.log"
 			echo "  VM 内: cloud-init 就绪 + 时间同步 → 装 bpftool → 基线快照 → -doctor →"
 			echo "         -probe all -ttl 45s → 就绪等待（逐探针终态事件，≤${PROBE_WINDOW}s）→"
-			echo "         during 快照 → SIGKILL → after 快照 → 残留 id 对拍（非空即败）"
+			echo "         during 快照 → SIGKILL → after 快照 → 残留 id 对拍（非空即败）→"
+			echo "         装 fio（失败降级）→ 正确性场景 blockio/vfs/irq（各 ${CORRECTNESS_DURATION}s 负载，尾窗 12s）→"
+			echo "         ok/FAIL CORRECTNESS 行进 assertions.txt（SKIP 不败档）→ 证据回传"
 		fi
 	done
 	echo "== 计划结束（真实执行建议在 CI nightly/manual：.github/workflows/ebpf-kernel-matrix.yaml）=="
@@ -793,6 +937,8 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 SENSOR_BIN="$(resolve_sensor)"
 log "传感器: $SENSOR_BIN"
+resolve_scenarios
+log "正确性场景脚本: $SCENARIOS_SCRIPT"
 
 # 共享的临时 ssh key（放在 OUT_DIR，不进 evidence artifact）
 mkdir -p "$OUT_DIR"
@@ -822,12 +968,12 @@ done
 	echo
 	echo "生成时间: $(date -u '+%Y-%m-%dT%H:%M:%SZ')；传感器: $(basename "$SENSOR_BIN")；就绪窗口: ${PROBE_WINDOW}s"
 	echo
-	echo "| 档位 | 内核 | supported | attach | 降级 | FAIL | NOTE | 判定 |"
-	echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
+	echo "| 档位 | 内核 | supported | attach | 降级 | FAIL | NOTE | 正确性 ok | 正确性 FAIL | 判定 |"
+	echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
 	for t in old new; do
 		art="$EVID/$t/ebpf-matrix"
 		if [ -f "$art/summary.json" ]; then
-			jq -r '"| " + .label + " | " + .kernel + " | " + (.supported|tostring) + " | " + (.attached|tostring) + " | " + (.degraded|tostring) + " | " + (.failed|tostring) + " | " + (.noted|tostring) + " | " + .verdict + " |"' "$art/summary.json"
+			jq -r '"| " + .label + " | " + .kernel + " | " + (.supported|tostring) + " | " + (.attached|tostring) + " | " + (.degraded|tostring) + " | " + (.failed|tostring) + " | " + (.noted|tostring) + " | " + ((.correctness_ok // 0)|tostring) + " | " + ((.correctness_fail // 0)|tostring) + " | " + .verdict + " |"' "$art/summary.json"
 		fi
 	done
 	echo

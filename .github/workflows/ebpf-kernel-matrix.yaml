@@ -2,7 +2,8 @@
 #
 # QEMU 软件仿真可跑（无 /dev/kvm 自动 -accel tcg，慢但成立）；脚本内部对
 # 「降级档（Debian 11 / 5.10）」与「全量档（Ubuntu 24.04 / 6.8）」分别断言：
-# doctor 能力决策 → 探针 attach/降级结构化事件 → SIGKILL 后 bpftool 无残留。
+# doctor 能力决策 → 探针 attach/降级结构化事件 → SIGKILL 后 bpftool 无残留
+# → 正确性场景对账（correctness-scenarios.sh：blockio/vfs/irq 与 /proc 差值）。
 # PR 默认 CI（ci.yaml 的 bpf-bindings-check + lint-chart 断言）覆盖构建侧与
 # 部署侧；本 job 覆盖运行侧跨内核证据。
 #
@@ -71,6 +72,9 @@ jobs:
           KEEP_VM: ${{ inputs.keep-vm && '--keep-vm' || '' }}
         run: |
           set -euo pipefail
+          # 正确性场景脚本来自 manage-agent 默认分支检出（≥35c7487）；缺了在此快速失败，
+          # 比矩阵脚本跑到镜像下载后才 die 更早（检出未 pin ref，默认分支即含该脚本）
+          ls -l ../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh
           args=(--bundle dist/offline-bundle-matrix --out dist/ebpf-kernel-matrix)
           if [ -n "$TIER" ] && [ "$TIER" != "both" ]; then args+=(--tier "$TIER"); fi
           if [ -n "$KEEP_VM" ]; then args+=("$KEEP_VM"); fi
