@@ -50,7 +50,7 @@ helm -n manage status manage && kubectl -n manage get pods -w
 
 安装完成后 `helm` 会打印访问方式（NOTES）。`release` 名建议就叫 `manage`（资源名前缀，agent 与镜像源 URL 都基于它）。
 
-- service 数据（SQLite、物料、发布树）在 PVC `<release>-data` 上，**1 副本 + Recreate 更新策略**（SQLite 单写者），不要横向扩容。
+- service 数据（SQLite、物料、发布树）在 PVC `<release>-data` 上，默认 **1 副本 + Recreate 更新策略**（SQLite 单写者）。多副本（cluster 模式）见 [第 9 节](#9-hacluster-模式多副本)——外置数据库之前不要横向扩容。
 - 所有 PVC 带 `helm.sh/resource-policy: keep`：`helm uninstall` 不会删数据卷。
 - 配置修改请改仓库根 `configs/manage-service.yaml` / `nginx/manage-console.conf`，重跑同步脚本后 `helm upgrade`；nginx 上游服务名在模板里按 release 前缀动态替换，任何 release 名都可用。
 
@@ -173,6 +173,10 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `existingSecret` | `""` | 外部密钥 Secret 名（设置后 chart 不再创建） |
 | `secrets.*` | 空 | 三项必填 + mysql/clickhouse 密码 |
 | `service.storage.size` | `20Gi` | SQLite+物料+发布树 PVC |
+| `service.replicas` | `1` | 副本数；`>1` 要求外置关系库（渲染期校验），见第 9 节 |
+| `service.strategy.*` | 空 | 留空自动：1 副本 Recreate / 多副本 RollingUpdate（maxSurge=1, maxUnavailable=0） |
+| `service.podDisruptionBudget.*` | `true` / `1` | 多副本默认建 PDB（仅 replicas>1 时渲染） |
+| `service.antiAffinity` | `true` | 多副本注入 preferred 反亲和（仅 replicas>1 时渲染） |
 | `service.agentTcp.enabled` 等 | `false` | 旧 TCP 网关开关，自动建 Service（listenAddr/serviceType/nodePort） |
 | `service.legacyTrpc.enabled` 等 | `false` | 旧 tRPC 协议开关，同上 |
 | `service.extraEnv` | `{}` | 追加环境变量 |
@@ -183,9 +187,53 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 
 完整字段见 [k8s/manage/values.yaml](../k8s/manage/values.yaml)（含注释）。
 
+## 9. HA（cluster 模式，多副本）
+
+chart 支持两种运行模式，由 `service.replicas` 与数据库配置组合决定，渲染期校验组合合法性（非法组合 `helm template` 直接报错）：
+
+| 模式 | 组合 | 更新策略 | 适用 |
+| --- | --- | --- | --- |
+| standalone（默认） | SQLite + `replicas: 1` | Recreate | 个人 / 小规模；升级有秒级中断 |
+| cluster | 外置 MySQL/PostgreSQL + `replicas >= 2` | RollingUpdate（零中断） | 生产 / 企业 |
+
+### 前置条件（缺一不可）
+
+1. **外置关系库**：`--set mysql.enabled=true`（chart 内建 StatefulSet），或经 `service.extraEnv.DB_DRIVER` 等指向外部 MySQL/PostgreSQL（clickhouse 只是指标库，不能替代关系库）。SQLite 是单写者，多副本直接被渲染期拒绝。
+2. **数据库租约 + Fencing**：多副本下进程内 KeyedMutex 不成立，仓库任务需数据库租约 + Fencing Token 防重复执行——依赖 manage-service 仓库的对应改造（tuxbuddy/manage-service#1）**落地后再在生产开启多副本**；chart 侧已放开渲染，但应用侧未落地前多副本仍有任务重复执行风险。
+3. **存储外置**：`<release>-data` PVC 是 ReadWriteOnce，多副本跨节点共用需 RWX StorageClass（`service.storage.className` 指向 NFS/CephFS 等），或把物料/附件外置到 S3 等对象存储；否则滚动升级期间新旧 Pod 分属不同节点时挂卷失败。
+4. **AI 会话外置**（进行中）：ai-service 的会话/steering 状态外置在 ai-service 仓库单独推进；未完成前 cluster 模式下 AI 会话请配合 ingress 会话保持使用，或仅在副本数=1 时使用 AI 功能。
+
+### 开启方式
+
+```yaml
+service:
+  replicas: 3
+  strategy:            # 留空即自动 RollingUpdate；此处显式写出便于审计
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  podDisruptionBudget:
+    enabled: true      # 默认开：节点排水至少保留 1 个副本
+    minAvailable: 1
+  storage:
+    className: nfs-rwx # 多副本需 RWX 存储类（或改用对象存储方案）
+```
+
+多副本时 chart 自动注入 preferred 反亲和（尽量打散节点，软约束不阻止小集群同节点兜底），并创建 `PodDisruptionBudget`。
+
+### 行为说明
+
+- `maxSurge: 1 + maxUnavailable: 0`：先起新 Pod（过 readiness 门）再停旧 Pod，滚动期间可用副本数不下降，升级零中断；standalone 的 Recreate 则是先停后起。
+- readiness/liveness 探针已内置（`/health`），新副本未就绪不会进入 Service endpoints，也不会触发 PDB 下的强制排水失败。
+- Pod 重启/滚动不丢已持久化数据的前提是第 1、3 条前置（库与存储都已外置）；进程内缓存会随 Pod 退出丢失，属预期。
+- ClickHouse 指标在多副本下无需额外配置（agent 上报幂等重建）。
+
 ## 常见问题
 
 - **渲染报「必填」错误**：`secrets.*` 三项没设，或开了 mysql 没给 `secrets.mysqlRootPassword`。
+- **渲染报「service.replicas > 1 需要外置关系库」**：SQLite 单写者不支持多副本；先 `--set mysql.enabled=true`（或经 `service.extraEnv.DB_DRIVER` 指向外部库），并核对第 9 节其余前置条件。
+- **多副本 Pod Pending（挂卷失败）**：`<release>-data` PVC 是 RWO，第二个副本在其他节点挂不上卷；`service.storage.className` 换 RWX 存储类，见第 9 节前置条件 3。
 - **Pod 起不来，日志出现 JWT/密码/令牌校验失败**：密钥值用了开发默认值；release 模式下三类密钥都不能是默认值。
 - **ImagePullBackOff**：私有仓库需要 `imagePullSecrets`，或先把镜像 load 进 kind/minikube。
 - **upgrade 后配置没生效**：ConfigMap 挂载不会热更新，`kubectl -n manage rollout restart deploy`。

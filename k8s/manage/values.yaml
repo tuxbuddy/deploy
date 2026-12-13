@@ -24,7 +24,31 @@ secrets:
   clickhousePassword: ""
 
 service:
-  # SQLite 为单写者：保持 1 副本 + Recreate 更新策略（模板固定，不提供副本数）
+  # ===== 运行模式：standalone（默认）/ cluster =====
+  # standalone：SQLite 单写者 → 1 副本 + Recreate（升级有短暂中断，单机场景可接受）。
+  # cluster：replicas > 1 + RollingUpdate，前置条件（缺一不可，渲染期校验）：
+  #   1. 外部数据库：mysql.enabled=true，或 service.extraEnv.DB_DRIVER 指向外部 MySQL/PostgreSQL；
+  #      （clickhouse 只是指标库，不能替代关系库，不算外置）
+  #   2. manage-service 仓库任务改用数据库租约 + Fencing（tuxbuddy/manage-service#1），
+  #      进程内 KeyedMutex 在多副本下不成立——该依赖未落地前不要在生产开多副本；
+  #   3. 存储外置：下方 storage PVC 是 ReadWriteOnce，多副本跨节点共用需要 RWX
+  #      StorageClass（NFS/CephFS 等），或把物料/附件迁移到 S3 等对象存储。
+  # AI 会话/steering 状态外置在 ai-service 仓库单独推进；cluster 模式下多副本
+  # AI 会话粘滞请以 ingress 会话保持 + 上述外置进度为准（部署侧仅提示，不阻塞渲染）。
+  replicas: 1
+  strategy:
+    # 留空自动推断：1 副本 → Recreate；多副本 → RollingUpdate（参数见下）。
+    # 显式指定会覆盖推断（例如单副本也强制 RollingUpdate 是非法的：PVC RWO 抢挂）。
+    type: ""
+    rollingUpdate:
+      maxSurge: 1          # 先起新 Pod 再停旧 Pod，升级零中断
+      maxUnavailable: 0    # 滚动期间可用副本数不下降
+  # 多副本默认创建 PDB：节点维护/排水时至少保留 minAvailable 个可用副本
+  podDisruptionBudget:
+    enabled: true          # 仅 replicas > 1 时渲染
+    minAvailable: 1
+  # 多副本默认注入 preferred 反亲和：尽量打散到不同节点（软约束，不阻止同节点兜底调度）
+  antiAffinity: true       # 仅 replicas > 1 时渲染
   resources:
     requests:
       cpu: 100m
@@ -33,7 +57,7 @@ service:
       cpu: "1"
       memory: 2Gi
   storage:
-    className: ""      # 留空用集群默认 StorageClass
+    className: ""      # 留空用集群默认 StorageClass；多副本（cluster 模式）需 RWX 存储类
     size: 20Gi         # SQLite + 物料 + 发布树共用一个 PVC
   # 旧版存量 agent 的 TCP 帧网关；开启后 chart 自动创建对应 Service
   agentTcp:

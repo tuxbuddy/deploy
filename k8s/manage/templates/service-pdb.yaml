@@ -1,0 +1,20 @@
+# PodDisruptionBudget（仅 cluster 模式，replicas > 1 且开启时渲染）：
+# 节点维护 / kubectl drain 时 Voluntary Disruption 至少保留 minAvailable 个
+# service 副本，配合 strategy.rollingUpdate.maxUnavailable=0 把升级与排水
+# 期间的控制面可用性都钉住。
+{{- if and (ge (int .Values.service.replicas) 2) .Values.service.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "manage.fullname" . }}-service
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: service
+spec:
+  minAvailable: {{ .Values.service.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "manage.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: service
+{{- end }}

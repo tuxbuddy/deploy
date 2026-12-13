@@ -69,7 +69,7 @@ jobs:
         run: ./scripts/sync-k8s-configs.sh
       - name: helm lint
         run: helm lint k8s/manage
-      - name: helm template 冒烟（基线 / full / existingSecret / 网关）
+      - name: helm template 冒烟（基线 / full / existingSecret / 网关 / HA）
         run: |
           set -euo pipefail
           V="--set secrets.authJwtSecret=j --set secrets.adminInitialPassword=p --set secrets.agentRegisterToken=t"
@@ -80,11 +80,25 @@ jobs:
           helm template manage k8s/manage --set existingSecret=s > /tmp/ext.yaml
           helm template manage k8s/manage $V \
             --set service.agentTcp.enabled=true --set service.legacyTrpc.enabled=true > /tmp/gw.yaml
+          helm template manage k8s/manage $V \
+            --set mysql.enabled=true --set secrets.mysqlRootPassword=x \
+            --set service.replicas=3 > /tmp/ha.yaml
           grep -q "kind: StatefulSet" /tmp/full.yaml
           grep -q "CLICKHOUSE_URL" /tmp/full.yaml
           ! grep -q "kind: Secret" /tmp/ext.yaml
           grep -q "name: manage-agent-tcp" /tmp/gw.yaml
           grep -q "helm.sh/hook: test" /tmp/base.yaml
+          # HA（cluster 模式）：副本数 / 滚动策略 / PDB / 反亲和齐全
+          grep -q "replicas: 3" /tmp/ha.yaml
+          grep -q 'type: "RollingUpdate"' /tmp/ha.yaml
+          grep -q "kind: PodDisruptionBudget" /tmp/ha.yaml
+          grep -q "podAntiAffinity" /tmp/ha.yaml
+          # 非法组合渲染期拒绝：SQLite 单写者 + 多副本
+          if helm template manage k8s/manage $V --set service.replicas=2 \
+            >/tmp/invalid.yaml 2>/tmp/invalid.err; then
+            echo "SQLite + replicas>1 应渲染失败"; exit 1
+          fi
+          grep -q "外置关系库" /tmp/invalid.err
           echo "template smoke OK"
 
   validate-compose:

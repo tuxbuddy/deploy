@@ -1,4 +1,19 @@
-# manage-service（控制面）。SQLite 为单写者：1 副本 + Recreate。
+# manage-service（控制面）。
+# standalone（默认）：SQLite 单写者 → 1 副本 + Recreate；
+# cluster：replicas > 1 + RollingUpdate，要求外置关系库（mysql.enabled 或
+# extraEnv.DB_DRIVER），渲染期拒绝「SQLite + 多副本」的非法组合。
+{{- $replicas := int .Values.service.replicas }}
+{{- if and (ge $replicas 2) (ne (include "manage.externalDbEnabled" .) "true") }}
+{{- fail "service.replicas > 1 需要外置关系库（mysql.enabled=true 或 service.extraEnv.DB_DRIVER 指向外部 MySQL/PostgreSQL）；SQLite 为单写者，只支持 1 副本（standalone 模式）" }}
+{{- end }}
+{{- $strategyType := .Values.service.strategy.type | default "" -}}
+{{- if not $strategyType -}}
+{{- if ge $replicas 2 -}}
+{{- $strategyType = "RollingUpdate" -}}
+{{- else -}}
+{{- $strategyType = "Recreate" -}}
+{{- end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,9 +22,15 @@ metadata:
 {{ include "manage.labels" . | indent 4 }}
     app.kubernetes.io/component: service
 spec:
-  replicas: 1
+  replicas: {{ $replicas }}
   strategy:
-    type: Recreate
+    type: {{ $strategyType | quote }}
+    {{- if eq $strategyType "RollingUpdate" }}
+    rollingUpdate:
+      # 先起新 Pod 再停旧 Pod；maxUnavailable=0 保证滚动期间可用副本数不下降
+      maxSurge: {{ .Values.service.strategy.rollingUpdate.maxSurge }}
+      maxUnavailable: {{ .Values.service.strategy.rollingUpdate.maxUnavailable }}
+    {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "manage.name" . }}
@@ -21,6 +42,30 @@ spec:
 {{ include "manage.labels" . | indent 8 }}
         app.kubernetes.io/component: service
     spec:
+      {{- if and (ge $replicas 2) .Values.service.antiAffinity }}
+      # 多副本软反亲和：尽量打散到不同节点，节点故障不致全失；不设 required（
+      # 小集群只有 1 个节点时会调度失败卡死）
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values:
+                        - {{ include "manage.name" . }}
+                    - key: app.kubernetes.io/instance
+                      operator: In
+                      values:
+                        - {{ .Release.Name }}
+                    - key: app.kubernetes.io/component
+                      operator: In
+                      values:
+                        - service
+                topologyKey: kubernetes.io/hostname
+      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
