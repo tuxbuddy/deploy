@@ -55,7 +55,7 @@
 
 ## manage-frontend
 
-纯静态资源，无服务端配置。Nginx 需反代 `/api`（含 `/api/v1/ai/` 关闭缓冲）与 `/repo`，见 `nginx/manage-console.conf`。
+纯静态资源，无服务端配置。Nginx 需反代 `/api`（含 `/api/v1/ai/` 关闭缓冲）与 `/repo` 到 manage-service，并把 `/api/v2/ai/` 反代到 ai-service:18000（SSE，同样关闭缓冲/缓存）；见 `nginx/manage-console.conf`。
 
 ## manage-agent（config.yaml）
 

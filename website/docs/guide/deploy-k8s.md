@@ -8,6 +8,7 @@
 | + MySQL 替代 SQLite | `--set mysql.enabled=true` | `--profile mysql` |
 | + ClickHouse 指标库 | `--set clickhouse.enabled=true` | `--profile clickhouse` |
 | 两者都启用 | 两个开关同时给 | 两个 profile 同时启用 |
+| + eBPF 观测档（agent） | `--set agent.enabled=true --set agent.observability.enabled=true` | `--profile observability`（见第 10 节） |
 
 组件开关打开后自动接线：`DB_*` 指向集群内 MySQL、`CLICKHOUSE_URL` 指向集群内 ClickHouse，无需手工对环境变量。推荐把参数写进 values 文件而不是散落在命令行（可重复、可审计）。
 
@@ -50,7 +51,7 @@ helm -n manage status manage && kubectl -n manage get pods -w
 
 安装完成后 `helm` 会打印访问方式（NOTES）。`release` 名建议就叫 `manage`（资源名前缀，agent 与镜像源 URL 都基于它）。
 
-- service 数据（SQLite、物料、发布树）在 PVC `<release>-data` 上，**1 副本 + Recreate 更新策略**（SQLite 单写者），不要横向扩容。
+- service 数据（SQLite、物料、发布树）在 PVC `<release>-data` 上，默认 **1 副本 + Recreate 更新策略**（SQLite 单写者）。多副本（cluster 模式）见 [第 9 节](#9-hacluster-模式多副本)——外置数据库之前不要横向扩容。
 - 所有 PVC 带 `helm.sh/resource-policy: keep`：`helm uninstall` 不会删数据卷。
 - 配置修改请改仓库根 `configs/manage-service.yaml` / `nginx/manage-console.conf`，重跑同步脚本后 `helm upgrade`；nginx 上游服务名在模板里按 release 前缀动态替换，任何 release 名都可用。
 
@@ -173,6 +174,10 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `existingSecret` | `""` | 外部密钥 Secret 名（设置后 chart 不再创建） |
 | `secrets.*` | 空 | 三项必填 + mysql/clickhouse 密码 |
 | `service.storage.size` | `20Gi` | SQLite+物料+发布树 PVC |
+| `service.replicas` | `1` | 副本数；`>1` 要求外置关系库（渲染期校验），见第 9 节 |
+| `service.strategy.*` | 空 | 留空自动：1 副本 Recreate / 多副本 RollingUpdate（maxSurge=1, maxUnavailable=0） |
+| `service.podDisruptionBudget.*` | `true` / `1` | 多副本默认建 PDB（仅 replicas>1 时渲染） |
+| `service.antiAffinity` | `true` | 多副本注入 preferred 反亲和（仅 replicas>1 时渲染） |
 | `service.agentTcp.enabled` 等 | `false` | 旧 TCP 网关开关，自动建 Service（listenAddr/serviceType/nodePort） |
 | `service.legacyTrpc.enabled` 等 | `false` | 旧 tRPC 协议开关，同上 |
 | `service.extraEnv` | `{}` | 追加环境变量 |
@@ -180,16 +185,111 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `ingress.enabled` / `className` / `host` / `tls` | `true` / `nginx` / 空 / `[]` | 入口 |
 | `mysql.enabled` / `clickhouse.enabled` | `false` | 可选组件开关（打开后自动接线） |
 | `*.storage.className` / `size` | 空 / `20Gi` | 各组件存储 |
+| `agent.enabled` / `imageTag` | `false` / `latest` | 可选 manage-agent DaemonSet（默认不在集群内跑 agent） |
+| `agent.registerToken` | 空 | 留空回退 `secrets.agentRegisterToken`；都空且 enabled 时渲染期报错 |
+| `agent.observability.enabled` | `false` | eBPF 观测档：注入 CAP_BPF/CAP_PERFMON + hostPID + `/sys` 只读（见第 10 节） |
+| `agent.observability.sensorEnable` | `false` | 探针本体开关（渲染进插件配置 `enable`，默认关闭） |
+| `agent.observability.extraCapabilities` | `[]` | 旧内核（<5.8）显式追加 `CAP_SYS_ADMIN` |
+| `agent.nodeSelector` / `tolerations` | 空 | 收敛观测节点（如按内核版本打标） |
+| `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 挂入 ebpf_sensor 插件二进制等（上游镜像暂不含插件） |
 
 完整字段见 [k8s/manage/values.yaml](https://github.com/tuxbuddy/manage/blob/main/k8s/manage/values.yaml)（含注释）。
+
+## 9. HA（cluster 模式，多副本）
+
+chart 支持两种运行模式，由 `service.replicas` 与数据库配置组合决定，渲染期校验组合合法性（非法组合 `helm template` 直接报错）：
+
+| 模式 | 组合 | 更新策略 | 适用 |
+| --- | --- | --- | --- |
+| standalone（默认） | SQLite + `replicas: 1` | Recreate | 个人 / 小规模；升级有秒级中断 |
+| cluster | 外置 MySQL/PostgreSQL + `replicas >= 2` | RollingUpdate（零中断） | 生产 / 企业 |
+
+### 前置条件（缺一不可）
+
+1. **外置关系库**：`--set mysql.enabled=true`（chart 内建 StatefulSet），或经 `service.extraEnv.DB_DRIVER` 等指向外部 MySQL/PostgreSQL（clickhouse 只是指标库，不能替代关系库）。SQLite 是单写者，多副本直接被渲染期拒绝。
+2. **数据库租约 + Fencing**：多副本下进程内 KeyedMutex 不成立，仓库任务需数据库租约 + Fencing Token 防重复执行——依赖 manage-service 仓库的对应改造（tuxbuddy/manage-service#1）**落地后再在生产开启多副本**；chart 侧已放开渲染，但应用侧未落地前多副本仍有任务重复执行风险。
+3. **存储外置**：`<release>-data` PVC 是 ReadWriteOnce，多副本跨节点共用需 RWX StorageClass（`service.storage.className` 指向 NFS/CephFS 等），或把物料/附件外置到 S3 等对象存储；否则滚动升级期间新旧 Pod 分属不同节点时挂卷失败。
+4. **AI 会话外置**（进行中）：ai-service 的会话/steering 状态外置在 ai-service 仓库单独推进；未完成前 cluster 模式下 AI 会话请配合 ingress 会话保持使用，或仅在副本数=1 时使用 AI 功能。
+
+### 开启方式
+
+```yaml
+service:
+  replicas: 3
+  strategy:            # 留空即自动 RollingUpdate；此处显式写出便于审计
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  podDisruptionBudget:
+    enabled: true      # 默认开：节点排水至少保留 1 个副本
+    minAvailable: 1
+  storage:
+    className: nfs-rwx # 多副本需 RWX 存储类（或改用对象存储方案）
+```
+
+多副本时 chart 自动注入 preferred 反亲和（尽量打散节点，软约束不阻止小集群同节点兜底），并创建 `PodDisruptionBudget`。
+
+### 行为说明
+
+- `maxSurge: 1 + maxUnavailable: 0`：先起新 Pod（过 readiness 门）再停旧 Pod，滚动期间可用副本数不下降，升级零中断；standalone 的 Recreate 则是先停后起。
+- readiness/liveness 探针已内置（`/health`），新副本未就绪不会进入 Service endpoints，也不会触发 PDB 下的强制排水失败。
+- Pod 重启/滚动不丢已持久化数据的前提是第 1、3 条前置（库与存储都已外置）；进程内缓存会随 Pod 退出丢失，属预期。
+- ClickHouse 指标在多副本下无需额外配置（agent 上报幂等重建）。
+
+## 10. 部署档位：Observability（eBPF 观测）
+
+chart 提供可选的 manage-agent DaemonSet（`agent.enabled`，默认 **false**——多数场景 agent 用 systemd 装在宿主机，见 [agent-install.md](agent-install.md)；43 离线集群的特权 DaemonSet 变体走 `k8s/base/` kustomize 路径，不归本 chart 管）。agent 默认渲染**零特权**（capabilities drop ALL、无 hostPID、无宿主机挂载），CI 里有渲染断言把关：任何档位都不得渲染出 `privileged: true`。
+
+`agent.observability.enabled=true` 才注入内核观测所需的能力与挂载（对应 compose 的 `--profile observability`）：
+
+| 注入项 | 值 | 用途 |
+| --- | --- | --- |
+| capabilities | `CAP_BPF` + `CAP_PERFMON` | 内核 ≥5.8 的 BPF 系统调用与采样权限 |
+| hostPID | `true` | BPF 事件携带宿主机 pid，读 `/proc` 补全进程元数据需同一 pid 命名空间 |
+| hostPath | `/sys`（只读） | BTF（`/sys/kernel/btf`）、tracefs、cgroup |
+
+两级安全默认：`observability.enabled` 决定容器**能不能**加载（能力/挂载），`observability.sensorEnable` 决定探针**要不要**加载（渲染进 ebpf-sensor 插件配置的 `enable`，默认 false）。旧内核（<5.8，无 `CAP_BPF` 语义）用 `agent.observability.extraCapabilities: ["CAP_SYS_ADMIN"]` 显式追加，不隐式给。
+
+### 内核兼容范围（各探针的加载与降级）
+
+| 探针 | 内核要求 | BTF | 缺失/不支持时的行为 |
+| --- | --- | --- | --- |
+| sched（CPU 调度延迟） | ≥4.19 | 不需要 | tracepoint 缺失的子功能自动降级（如 `sched_wakeup_new`） |
+| blockio（块 IO 延迟） | ≥4.19（4.19–6.6 布局一致） | 不需要 | 慢 IO 事件阈值可配；配对丢失/限流计数可观测 |
+| tcp（重传/RTT/建连） | ≥5.5 | **需要** | doctor 判定 `unsupported` 并给出原因，不影响其他探针 |
+| oom（OOM/异常退出） | mark_victim ≥4.19；退出事件 ≥5.5 | 退出事件需要 | 无 BTF 时退出事件降级为仅计数（结构化标注） |
+| 事件通道 ringbuf | ≥5.8 | — | <5.8 自动回退 `perf_buffer` |
+
+- 内核是否有 BTF 看 `/sys/kernel/btf/vmlinux` 是否存在；各探针的实际决策以 `ebpf_sensor -doctor` 的结构化 JSON 为准（能力探测 + 每探针 `enabled/quality/transport/reason`），**降级永远显式可见**，不影响 agent 心跳/任务。
+- 内核矩阵的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh`（nightly/manual workflow，QEMU 云镜像：Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档）持续产出；首次真实运行结果见 workflow artifact。
+- seccomp：较老 container runtime 的默认 seccomp 策略可能拦截 `bpf(2)`——表现为 doctor 报 `bpf_syscall=false`，升级 runtime 或按需调整 seccomp；doctor 会如实报告，不会崩溃。
+
+### 已知边界（诚实声明）
+
+- 上游 manage-agent 镜像**只含主程序，不含 ebpf_sensor 插件二进制**：chart 已把插件配置（默认关闭）与能力面准备好，插件二进制经 `agent.extraVolumes`/`extraVolumeMounts` 挂入（如 hostPath 指向节点上 build.sh 的产物路径），或等上游镜像随插件打包；
+- 非特权 Pod 无法像 43 变体那样 unshare UTS 改名，资产名上报为 Pod 名；
+- agent 状态在 emptyDir，Pod 重建即重新注册（观测档可接受；需稳定身份把 agent-data 换成 hostPath）。
+
+### 开启方式
+
+```bash
+helm template manage k8s/manage \
+  --set secrets.authJwtSecret=... --set secrets.adminInitialPassword=... \
+  --set agent.enabled=true --set agent.observability.enabled=true
+```
 
 ## 常见问题
 
 - **渲染报「必填」错误**：`secrets.*` 三项没设，或开了 mysql 没给 `secrets.mysqlRootPassword`。
+- **渲染报「service.replicas > 1 需要外置关系库」**：SQLite 单写者不支持多副本；先 `--set mysql.enabled=true`（或经 `service.extraEnv.DB_DRIVER` 指向外部库），并核对第 9 节其余前置条件。
+- **多副本 Pod Pending（挂卷失败）**：`<release>-data` PVC 是 RWO，第二个副本在其他节点挂不上卷；`service.storage.className` 换 RWX 存储类，见第 9 节前置条件 3。
 - **Pod 起不来，日志出现 JWT/密码/令牌校验失败**：密钥值用了开发默认值；release 模式下三类密钥都不能是默认值。
 - **ImagePullBackOff**：私有仓库需要 `imagePullSecrets`，或先把镜像 load 进 kind/minikube。
 - **upgrade 后配置没生效**：ConfigMap 挂载不会热更新，`kubectl -n manage rollout restart deploy`。
 - **升级后镜像没变**：`:latest` + `IfNotPresent` 不重拉；`image.*Tag` 用具体版本号。
+- **agent 探针全部 unsupported**：先看 `ebpf_sensor -doctor` 的结构化原因——常见为内核无 BTF（tcp/退出事件不可用，属预期降级）、seccomp 拦截 `bpf(2)`（升级 runtime 或放开）、内核 <5.8 未追加 `CAP_SYS_ADMIN`。内核兼容范围见第 10 节。
+- **agent DaemonSet 起不来（能力相关报错）**：节点内核 <5.8 不存在 `CAP_BPF` 能力名；去掉 `agent.observability.enabled`，或改用 `agent.observability.extraCapabilities: ["CAP_SYS_ADMIN"]`。
 - **上传 413**：ingress 注解已按 2 GiB 物料上限设置 `proxy-body-size: 2200m`；自建 LB/CDN 需同步调整。
 - **AI 回答中断/卡住**：确认 ingress 的 `proxy-buffering: off` 与 `proxy-read-timeout: 600` 注解未被覆盖。
 - **存储类**：各 PVC 未指定 storageClassName 时用集群默认；需要指定时填 `*.storage.className`。
