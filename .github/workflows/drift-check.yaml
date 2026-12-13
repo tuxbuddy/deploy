@@ -1,0 +1,58 @@
+# GitOps 漂移对拍（issue manage#5 阶段二）—— 仅手动触发，不在 PR 路径。
+#
+# runner 无集群凭据时脚本自动 no-op（退出 0），本 job 因此默认是「脚本可执行 +
+# 渲染链路健康」的冒烟；要做真实对拍，给 job 配置 KUBE_CONFIG_SECRET（base64 的
+# kubeconfig，建议挂 GitHub environment 保护）后勾选 with-cluster。
+# Argo 侧的持续漂移检测见 docs/gitops.md（告警由 argocd-notifications 承担，
+# 本 job 是不依赖 Argo 的兜底对拍）。
+name: drift-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: 目标命名空间
+        default: manage
+      values-file:
+        description: helm values 文件（仓库内路径，留空用 chart 默认值）
+        default: ""
+      kustomize-path:
+        description: kustomize 树路径（填写后忽略 values，如 k8s/base）
+        default: ""
+      with-cluster:
+        description: 使用 KUBE_CONFIG_SECRET 做真实对拍（不勾选则仅冒烟渲染链路）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: latest
+      - name: 注入 kubeconfig（仅勾选 with-cluster 时）
+        if: ${{ inputs.with-cluster }}
+        env:
+          KUBE_CONFIG_SECRET: ${{ secrets.KUBE_CONFIG_SECRET }}
+        run: |
+          set -euo pipefail
+          [ -n "$KUBE_CONFIG_SECRET" ] || { echo "未配置 secret KUBE_CONFIG_SECRET（base64 kubeconfig）" >&2; exit 1; }
+          mkdir -p "$HOME/.kube"
+          echo "$KUBE_CONFIG_SECRET" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+      - name: 漂移对拍（无可达集群时自动 no-op 退出 0）
+        env:
+          NS: ${{ inputs.namespace }}
+          VALUES_FILE: ${{ inputs.values-file }}
+          KS_PATH: ${{ inputs.kustomize-path }}
+        run: |
+          set -euo pipefail
+          args=()
+          [ -n "$VALUES_FILE" ] && args+=(--values "$VALUES_FILE")
+          [ -n "$KS_PATH" ] && args+=(--kustomize "$KS_PATH")
+          bash scripts/ci/drift-check.sh --namespace "$NS" "${args[@]+"${args[@]}"}"

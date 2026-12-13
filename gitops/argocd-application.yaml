@@ -1,0 +1,59 @@
+# Argo CD Application 参考清单（issue manage#5 阶段二：GitOps 最小闭环）。
+#
+# 原则：Argo 消费的就是本仓既有的部署产物（kustomize 树 / chart），不引入
+# 第二套部署入口；chart 与 compose 不感知 Argo、不携带 Argo CRD。
+# 评估与决策记录见 docs/gitops.md。
+#
+# 接入源二选一：
+#   1. Git + kustomize（下方默认启用，推荐）：同一仓库 = 同一条 PR 流程，
+#      43 离线集群的镜像覆写就在 k8s/base 的 images 覆写里，所见即所得；
+#   2. Chart OCI（注释块）：消费 ghcr.io/tuxbuddy/charts 发布的 chart，
+#      需要 Argo ≥ 2.9 与 argocd-repo-server 的 helm OCI 凭据。
+#
+# 同步策略：手动 sync + 漂移告警（不开 automated）。
+#   Argo 控制器默认持续对比（约 3 分钟一轮），漂移 → OutOfSync →
+#   notifications 订阅注解触发告警；收敛由人执行 `argocd app sync`。
+#   自动收敛（selfHeal）/自动 prune 是更激进的档位，参考实现刻意不开。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: manage
+  namespace: argocd
+  annotations:
+    # 漂移告警订阅（需集群已装 argocd-notifications）：应用 OutOfSync 时触发。
+    # 等号后填接收端（如 Slack 频道名）；未装通知器时删掉本注解即可，
+    # `argocd app list` 的 Sync Status 列即为人工巡检视图。
+    notifications.argoproj.io/subscribe.on-outofsync.slack: "manage-deploys"
+  # 不加 resources-finalizer.argoproj.io：误删 Application 不得级联删集群资源。
+spec:
+  project: default
+  # ---- 接入源：Git + kustomize（推荐，见文件头）----
+  source:
+    repoURL: https://github.com/tuxbuddy/manage.git
+    targetRevision: main
+    # path 可选：
+    #   k8s/base                 基线（SQLite + agent DaemonSet，43 集群现状）
+    #   k8s/overlays/mysql       基线 + MySQL 替代 SQLite
+    #   k8s/overlays/clickhouse  基线 + ClickHouse 指标库
+    #   k8s/overlays/full        基线 + MySQL + ClickHouse 全量
+    path: k8s/base
+  # ---- 接入源：Chart OCI（替代方案，Argo ≥ 2.9；二选一，勿同时启用）----
+  # source:
+  #   repoURL: oci://ghcr.io/tuxbuddy/charts
+  #   chart: manage
+  #   targetRevision: 0.3.0     # 跟 chart-v* tag；升级 = 这里改版本号（可评审可回溯）
+  #   helm:
+  #     # values 提交在 Git（真相源）；必填三项见 docs/deploy-k8s.md 第 1 节，
+  #     # 密钥建议用 externalSecret/引用已有 Secret（values 留 existingSecret）
+  #     valuesObject:
+  #       existingSecret: manage-secrets
+  #       ingress:
+  #         host: manage.example.com
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: manage
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    # 注意：这里刻意没有 automated 块 —— 手动 sync + 原生漂移检测是本参考
+    # 实现的既定档位；要自动收敛时再评估 selfHeal（并写 ADR 说明）。
