@@ -6,7 +6,7 @@
 #   - 保持主线 CI 零噪音（对应 issue #3 的 CI 可执行部分）。
 #
 # 手动触发后各步独立 continue-on-error：单步缺前置（如未填镜像）不拖垮其余步骤。
-# 仍需人工完成的部分（离线包组装、正式签名密钥、registry 凭据策略）见 docs/release.md。
+# 仍需人工完成的部分（正式签名密钥、registry 凭据策略）见 docs/release.md。
 name: dist
 
 on:
@@ -28,6 +28,14 @@ on:
         description: "是否执行 cosign keyless 签名（true/false）"
         required: false
         default: "false"
+      offline_bundle:
+        description: "是否组装离线安装包（true/false；镜像从 ghcr.io/tuxbuddy 拉取）"
+        required: false
+        default: "false"
+      image_tag:
+        description: "离线包镜像 tag（offline_bundle=true 时生效，留空 latest）"
+        required: false
+        default: "latest"
 
 permissions:
   contents: read
@@ -117,6 +125,25 @@ jobs:
           fi
           scripts/sign-artifacts.sh checksums "${files[@]}"
 
+      # ---- 离线安装包（issue #3）----
+      # 镜像经 GITHUB_TOKEN 拉取（package 私有）；agent 二进制不在本仓检出内，
+      # 由 build-offline-bundle.sh 自动跳过并在产物中注明，需要时本地带
+      # --agent-dist 重跑。打包成单 tar.gz 方便作为 release 资产上传。
+      - name: 登录 ghcr（离线包拉取镜像）
+        if: ${{ inputs.offline_bundle == 'true' }}
+        continue-on-error: true
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: 组装离线安装包
+        if: ${{ inputs.offline_bundle == 'true' }}
+        continue-on-error: true
+        run: |
+          for n in manage-service manage-frontend ai-service; do
+            docker pull "ghcr.io/tuxbuddy/$n:${{ inputs.image_tag }}"
+          done
+          scripts/build-offline-bundle.sh --tag "${{ inputs.image_tag }}" --out dist/offline-bundle
+          tar czf offline-bundle.tar.gz -C dist offline-bundle
+
       # ---- Helm OCI chart ----
       - name: 推送 chart 到 OCI registry
         if: ${{ inputs.push_chart == 'true' }}
@@ -143,4 +170,5 @@ jobs:
             *.sig
             *.cert
             manage-*.tgz
+            offline-bundle.tar.gz
           if-no-files-found: ignore

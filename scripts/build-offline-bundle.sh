@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# 离线安装包组装（issue #3）：镜像 + Helm chart + agent 二进制 + 一键部署脚本 + 校验和。
+#
+# 用法：
+#   ./scripts/build-offline-bundle.sh                       # 默认输出 dist/offline-bundle-<tag>/
+#   ./scripts/build-offline-bundle.sh --tag v1.2.3          # 见下方参数
+#
+# 参数：
+#   --out DIR            输出目录（默认 dist/offline-bundle-<TAG>）
+#   --tag TAG            镜像/chart tag（默认 latest，与 REGISTRY/TAG 环境变量等价）
+#   --registry PREFIX    镜像仓库前缀（默认 ghcr.io/tuxbuddy）
+#   --agent-dist DIR     agent 二进制目录（默认 ./agent-dist，不存在则跳过并提示）
+#   --no-chart           不打包 Helm chart（无 helm 时自动降级为跳过并提示）
+#   --no-images          跳过镜像导出（复用已有目录做二次组装时用）
+#
+# 产物结构：
+#   offline-bundle-<tag>/
+#     images/*.tar.gz                 docker save 三件套（service/frontend/ai-service）+ 可选 agent
+#     manage-chart-<ver>.tgz          helm package 产物（--no-chart 时缺省）
+#     agent/                          agent 二进制 + 各自 sha256
+#     compose.yaml                    从仓库 docker/ 原样携带（.env 需现场填写）
+#     .env.example                    密钥/端口模板
+#     install-offline.sh              离线一键部署：docker load → 写 .env → compose up → /health
+#     verify.sh                       sha256sum -c 全量校验
+#     sha256sums.txt                  全部产物校验和清单
+#
+# 前置：docker（镜像导出）、helm（chart 打包，缺失自动跳过）、目标镜像已在本地
+#       （先跑 scripts/build-images.sh，或 docker pull 后再组装）。
+set -euo pipefail
+
+REGISTRY="${REGISTRY:-ghcr.io/tuxbuddy}"
+TAG="${TAG:-latest}"
+OUT=""
+AGENT_DIST="agent-dist"
+DO_IMAGES=1
+DO_CHART=1
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --out)        OUT="$2"; shift 2 ;;
+        --tag)        TAG="$2"; shift 2 ;;
+        --registry)   REGISTRY="$2"; shift 2 ;;
+        --agent-dist) AGENT_DIST="$2"; shift 2 ;;
+        --no-images)  DO_IMAGES=0; shift ;;
+        --no-chart)   DO_CHART=0; shift ;;
+        *) echo "未知参数：${1}（支持 --out --tag --registry --agent-dist --no-images --no-chart）" >&2; exit 1 ;;
+    esac
+done
+
+OUT="${OUT:-$ROOT/dist/offline-bundle-$TAG}"
+mkdir -p "$OUT/images" "$OUT/agent"
+
+echo "==> 组装目录：${OUT}（registry=${REGISTRY} tag=${TAG}）"
+
+# ---- 1. 镜像导出（docker save | gzip；镜像需已在本地）----
+if [ "$DO_IMAGES" = 1 ]; then
+    command -v docker >/dev/null || { echo "需要 docker（或用 --no-images 跳过镜像导出）" >&2; exit 1; }
+    for name in manage-service manage-frontend ai-service; do
+        img="$REGISTRY/$name:$TAG"
+        if ! docker image inspect "$img" >/dev/null 2>&1; then
+            echo "本地无镜像 ${img}：先 docker pull 或 scripts/build-images.sh，再重跑" >&2
+            exit 1
+        fi
+        echo "==> 导出 $img"
+        docker save "$img" | gzip > "$OUT/images/$name-$TAG.tar.gz"
+    done
+else
+    echo "==> 跳过镜像导出（--no-images）"
+fi
+
+# ---- 2. Helm chart（helm 缺失自动降级跳过，不阻塞镜像/二进制组装）----
+if [ "$DO_CHART" = 1 ]; then
+    if command -v helm >/dev/null 2>&1; then
+        echo "==> 打包 Helm chart"
+        (cd "$ROOT" && helm package k8s/manage --destination "$OUT" >/dev/null)
+    else
+        echo "note: 无 helm，跳过 chart 打包（离线 k8s 场景需先 helm package k8s/manage）" >&2
+    fi
+fi
+
+# ---- 3. agent 二进制（agent-dist 不存在则跳过）----
+if [ -d "$AGENT_DIST" ] && ls "$AGENT_DIST"/* >/dev/null 2>&1; then
+    echo "==> 收集 agent 二进制（${AGENT_DIST}）"
+    cp "$AGENT_DIST"/* "$OUT/agent/"
+else
+    echo "note: $AGENT_DIST 不存在或为空，跳过 agent 二进制（可 --agent-dist 指定）" >&2
+fi
+
+# ---- 4. 一键部署脚本 + compose/.env 模板 ----
+echo "==> 生成 install-offline.sh / verify.sh"
+cp "$ROOT/docker/compose.yaml" "$OUT/compose.yaml"
+cp "$ROOT/docker/.env.example" "$OUT/.env.example"
+
+cat > "$OUT/install-offline.sh" <<'INSTALL_EOF'
+#!/usr/bin/env bash
+# manage 离线一键部署（compose 路径）：docker load → 写 .env → compose up → /health。
+# 在离线主机上解包后执行：bash install-offline.sh
+# Kubernetes 离线：先 ctr/crictl 导入 images/，再 helm install <chart tgz>（值里
+#   image.registry 指向内网仓库或依赖已导入的节点镜像 + IfNotPresent）。
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+
+echo "==> 校验产物完整性"
+(cd "$DIR" && sh verify.sh)
+
+command -v docker >/dev/null || { echo "需要 docker" >&2; exit 1; }
+docker compose version >/dev/null 2>&1 || { echo "需要 docker compose v2" >&2; exit 1; }
+
+echo "==> 导入镜像"
+for f in "$DIR"/images/*.tar.gz; do
+    [ -e "$f" ] || { echo "images/ 下没有镜像包" >&2; exit 1; }
+    docker load < "$f"
+done
+
+echo "==> 准备 .env（三 项密钥必填，见 .env.example 注释）"
+if [ ! -f "$DIR/.env" ]; then
+    cp "$DIR/.env.example" "$DIR/.env"
+    echo "已生成 $DIR/.env —— 请填写 AUTH_JWT_SECRET / ADMIN_INITIAL_PASSWORD / AGENT_REGISTER_TOKEN 后重跑" >&2
+    exit 1
+fi
+grep -q '^AUTH_JWT_SECRET=..\+' "$DIR/.env" || { echo ".env 缺 AUTH_JWT_SECRET" >&2; exit 1; }
+grep -q '^ADMIN_INITIAL_PASSWORD=..\+' "$DIR/.env" || { echo ".env 缺 ADMIN_INITIAL_PASSWORD" >&2; exit 1; }
+grep -q '^AGENT_REGISTER_TOKEN=..\+' "$DIR/.env" || { echo ".env 缺 AGENT_REGISTER_TOKEN" >&2; exit 1; }
+
+echo "==> 拉起（compose 项目名固定 manage，与在线部署一致）"
+docker compose --project-directory "$DIR" -f "$DIR/compose.yaml" up -d
+
+echo "==> 等待 /health"
+for _i in $(seq 1 90); do
+    if curl -fsS "http://127.0.0.1:${SERVICE_PORT:-18080}/health" >/dev/null 2>&1; then
+        echo "离线部署完成：控制台 http://127.0.0.1:${CONSOLE_PORT:-80}/manage/"
+        exit 0
+    fi
+    sleep 2
+done
+echo "180s 内 /health 未就绪，排查：docker compose logs manage-service" >&2
+exit 1
+INSTALL_EOF
+
+cat > "$OUT/verify.sh" <<'VERIFY_EOF'
+#!/bin/sh
+# 全量校验和比对（在离线主机解包后先跑一遍）
+cd "$(dirname "$0")" || exit 1
+sha256sum -c sha256sums.txt
+VERIFY_EOF
+
+# ---- 5. 校验和清单（最后一步生成，覆盖上面全部产物）----
+echo "==> 生成 sha256sums.txt"
+# verify.sh / install-offline.sh 先落盘再计入清单，保证清单自洽；
+# 保留 find 的 ./ 路径前缀（sha256sum -c 在同目录下可直接校验）
+# shellcheck disable=SC2094  # find 已排除 sha256sums.txt，不会读写同一文件
+(cd "$OUT" && find . -type f ! -name sha256sums.txt -exec sh -c 'sha256sum "$1"' _ {} \; > sha256sums.txt)
+
+echo "==> 完成：$OUT"
+du -sh "$OUT"
+echo "离线主机使用：整目录打包传输（tar czf）→ 解包 → bash install-offline.sh"

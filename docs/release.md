@@ -122,8 +122,8 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 
 ## 供应链（SBOM / 签名 / Helm OCI）
 
-对应 issue #3 中「CI / 脚本可执行」的部分已落地；离线安装包组装等仍需人工，
-见本节末尾。
+对应 issue #3 中「CI / 脚本可执行」的部分已落地；离线安装包组装已脚本化
+（见下表），断网冒烟与签名密钥策略仍需人工，见本节末尾。
 
 ### 已脚本化
 
@@ -132,7 +132,8 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 | SBOM（SPDX / CycloneDX JSON） | [scripts/gen-sbom.sh](../scripts/gen-sbom.sh)，支持镜像 / 目录 / 单二进制 | syft（推荐）或 trivy |
 | 制品签名 / 验签（keyless） | [scripts/sign-artifacts.sh](../scripts/sign-artifacts.sh)，文件 + 镜像，附 sha256 校验和清单 | cosign v2+ |
 | Helm chart OCI 推送 | [scripts/push-helm-oci.sh](../scripts/push-helm-oci.sh)，lint → package → push，版本可参数化 | helm v3.8+ |
-| 一键串联 | `.github/workflows/dist.yaml`（**仅 workflow_dispatch 手动触发**，每步 continue-on-error） | syft / cosign / helm 由 workflow 安装 |
+| 离线安装包组装 | [scripts/build-offline-bundle.sh](../scripts/build-offline-bundle.sh)：镜像 tar + chart tgz + agent 二进制 + 一键部署 install-offline.sh + sha256sums/verify.sh | docker（镜像在本地）+ helm（缺失自动跳过 chart） |
+| 一键串联 | `.github/workflows/dist.yaml`（**仅 workflow_dispatch 手动触发**，每步 continue-on-error；`offline_bundle=true` 组装离线包并随 artifact 上传） | syft / cosign / helm 由 workflow 安装 |
 
 dist.yaml 的签名步骤需要 workflow 带 `id-token: write`（文件里已配好）；
 keyless 验签默认校验签名者身份 `^https://github.com/tuxbuddy/`（可用
@@ -141,9 +142,9 @@ keyless 验签默认校验签名者身份 `^https://github.com/tuxbuddy/`（可�
 
 ### 仍需人工（issue #3 剩余部分）
 
-- **离线安装包组装**：把各组件镜像 / 二进制 + 本清单 + sha256sums + 一键部署
-  脚本打成单个 bundle 并做断网冒烟。现有 `import-images.sh` 只覆盖镜像导入
-  一段；bundle 化打包与断网验证流程尚未脚本化。
+- **离线包断网冒烟**：build-offline-bundle.sh 的产物（images/ + chart + agent +
+  install-offline.sh）在真实断网环境的安装验证需人工执行一次（拉起后控制台
+  登录 + agent 注册冒烟）；CI 只能验证组装与校验和完整性。
 - **正式签名密钥与策略**：keyless 验签依赖 GitHub OIDC 身份串，适合 CI 产出
   的制品；离线包 / 本地构建产物的签名需要托管 key-pair（KMS / HSM 或受控
   `cosign generate-key-pair`），并决定信任根的分发方式。当前仓库不含任何
