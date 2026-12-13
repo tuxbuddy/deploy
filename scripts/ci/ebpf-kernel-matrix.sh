@@ -782,6 +782,7 @@ SENSOR_BIN="$(resolve_sensor)"
 log "传感器: $SENSOR_BIN"
 
 # 共享的临时 ssh key（放在 OUT_DIR，不进 evidence artifact）
+mkdir -p "$OUT_DIR"
 SSH_KEY="$OUT_DIR/matrix-key"
 if [ ! -f "$SSH_KEY" ]; then
 	ssh-keygen -t ed25519 -N "" -f "$SSH_KEY" -C ebpf-kernel-matrix -q
