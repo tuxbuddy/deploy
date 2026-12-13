@@ -93,14 +93,19 @@ docker compose up -d          # 滚动重建；数据库 schema 启动时自动�
 docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
     tar czf /backup/manage-data-$(date +%F).tgz -C /data .
 
-# 恢复
-docker compose down
-docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
-    sh -c "rm -rf /data/* && tar xzf /backup/manage-data-YYYY-MM-DD.tgz -C /data"
-docker compose up -d
+# 一键恢复：停服务 → 还原卷 → （有 mysql dump 时）重建库导入 → 拉起并等 /health
+# 非交互环境（CI / 脚本）必须带 --yes；交互执行会先确认
+./scripts/restore.sh backups/                # 缺省取目录里最新的 manage-data-*.tgz
+./scripts/restore.sh backups/ <时间戳> --yes
 ```
 
-MySQL/ClickHouse 卷同理（`manage_mysql-data`、`manage_clickhouse-data`）。
+恢复步骤以 [scripts/restore.sh](../scripts/restore.sh) 为单一真相源，本文档不再复制手工步骤（避免文档与脚本漂移）；备份 → 破坏 → 恢复 → 存活校验的完整链路由 `scripts/ci/fullchain-e2e.sh` 在 CI 持续验证。
+
+已知取舍：
+
+- **ClickHouse 指标不在备份内**：指标可由 agent 重新上报重建，恢复后指标为空，重建时长 ≈ 各 agent 的常规上报周期（分钟级）；确需即时补齐按 `clickhouse-backup` 流程另行处理，不在脚本范围内。
+- **MySQL 只备份 `manage` 库**（mysqldump 单库）；恢复时 restore.sh 先重建库再导入 dump，mysql 容器未运行时跳过并保留 dump 待手工处理。
+- 全链路（含升级）E2E 覆盖范围见 `scripts/ci/fullchain-e2e.sh` 头注释；Kubernetes 部署的备份恢复见 [deploy-k8s.md](deploy-k8s.md) 第 7 节。
 
 ## 常见问题
 

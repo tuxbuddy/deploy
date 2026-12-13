@@ -118,6 +118,19 @@ echo hi > "$TMPDIR_SELFTEST/a.txt"
     && ok "sign-artifacts checksums" || fail "sign-artifacts checksums"
 [ -f "$TMPDIR_SELFTEST/sha256sums.txt" ] && ok "sha256sums.txt 生成" || fail "sha256sums.txt 生成"
 
+echo "== restore.sh 错误路径（不依赖 docker；备份→恢复全链路在 CI fullchain-e2e）=="
+expect_fail "restore 缺参数"       "用法"            bash scripts/restore.sh
+expect_fail "restore 缺备份目录"   "备份目录不存在"   bash scripts/restore.sh /nonexistent
+TMPDIR_RESTORE="$(mktemp -d)"
+echo x > "$TMPDIR_RESTORE/manage-data-2099-01-01-000000.tgz"
+# 带 --yes 才能越过非交互守卫，命中时间戳查找错误（守卫在最前，见 restore.sh）
+expect_fail "restore 时间戳不存在"  "备份文件不存在"   \
+    bash scripts/restore.sh "$TMPDIR_RESTORE" 2099-01-01-000099 --yes
+# 非交互（stdin 非 tty）拒绝无 --yes 的覆盖恢复；</dev/null 保证本机 tty 下同样走拒绝分支
+expect_fail "restore 非交互拒绝"    "非交互环境拒绝"   \
+    bash -c 'exec bash "$0" "$1" </dev/null' "$ROOT/scripts/restore.sh" "$TMPDIR_RESTORE"
+rm -rf "$TMPDIR_RESTORE"
+
 if [ "$FAILURES" -gt 0 ]; then
     echo "== 自测失败：$FAILURES 项 =="
     exit 1

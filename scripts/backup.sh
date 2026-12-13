@@ -7,17 +7,21 @@
 #   2. mysql profile 运行中时追加 mysqldump
 #   3. ClickHouse 指标不备份（可由 agent 重新上报重建）
 #
-# 恢复方法见 docs/deploy-docker.md 第 7 节。
+# 恢复用 scripts/restore.sh（文档说明见 docs/deploy-docker.md 第 7 节）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 COMPOSE="docker compose -f $ROOT/docker/compose.yaml"
+# 卷名 = <compose 项目名>_manage-data；默认项目名固定 manage（compose.yaml 的 name:）。
+# 自定义项目名（-p）部署时传 COMPOSE_PROJECT=<项目名> MANAGE_DATA_VOLUME=<项目名>_manage-data
+[ -n "${COMPOSE_PROJECT:-}" ] && COMPOSE="$COMPOSE -p $COMPOSE_PROJECT"
+DATA_VOLUME="${MANAGE_DATA_VOLUME:-manage_manage-data}"
 OUT="${1:-$ROOT/backups}"
 STAMP="$(date +%F-%H%M%S)"
 mkdir -p "$OUT"
 
-echo "==> 备份 manage-data 卷"
-docker run --rm -v manage_manage-data:/data:ro -v "$OUT":/backup alpine \
+echo "==> 备份 $DATA_VOLUME 卷"
+docker run --rm -v "$DATA_VOLUME":/data:ro -v "$OUT":/backup alpine \
     tar czf "/backup/manage-data-$STAMP.tgz" -C /data .
 
 RUNNING="$($COMPOSE ps --quiet --status running mysql 2>/dev/null || true)"

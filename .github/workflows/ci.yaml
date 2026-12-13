@@ -58,6 +58,20 @@ jobs:
       - name: install-agent E2E
         run: bash scripts/ci/install-agent-e2e.sh
 
+  # 全链路 E2E（issue #6）：compose 基线安装 → /health + admin 登录 → agent 真实
+  # 注册 + 心跳 → 升级重建 → backup.sh → 清空卷（破坏）→ restore.sh → 存活校验。
+  # 镜像经 GITHUB_TOKEN 登录 ghcr 拉取（package 私有）；升级段用派生子镜像模拟，
+  # 真实 N-1 → 当前版本需 E2E_OLD_SERVICE_IMAGE 指向历史发布 tag（本地/手动跑）。
+  fullchain-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: 登录 ghcr（拉取私有镜像）
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: 全链路 E2E（安装 → 升级 → 备份 → 恢复 → 校验）
+        run: bash scripts/ci/fullchain-e2e.sh
+
   lint-chart:
     runs-on: ubuntu-latest
     steps:
