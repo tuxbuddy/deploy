@@ -48,7 +48,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$BINARY" ] && [ -f "$BINARY" ] || die "--binary 必填且文件存在"
+if [ -z "$BINARY" ] || [ ! -f "$BINARY" ]; then die "--binary 必填且文件存在"; fi
 [ -n "$VERSION" ] || die "--version 必填"
 [ -n "$ARCH" ] || die "--arch 必填（amd64 / arm64）"
 [ -n "$BASE_URL" ] || die "--base-url 必填（控制面地址，如 http://10.60.226.100:18080）"
