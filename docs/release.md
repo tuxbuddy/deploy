@@ -90,8 +90,8 @@ compatibility:                # 协议级兼容矩阵
 - 补录纪律：矩阵通过（降级档 + 全量档断言全绿）之前 `verified_pairs` 保持为空
   ——**不编造**；补录时覆盖的内核档位写在对应组织级 Release 的 PR 描述里，
   列表本身仍只登记版本对。
-- 离线包可选纳入预编译探针：`./scripts/build-offline-bundle.sh --ebpf-sensor
-  <manage-agent plugins/ebpf-sensor build.sh 产物目录>`（未传时自动探测兄弟仓
+- 离线包可选纳入预编译探针：`./scripts/build-offline-bundle.sh --ebpf-sensor <产物目录>`
+  （产物目录即 `plugins/ebpf-sensor` 的 `build.sh` 输出；未传时自动探测兄弟仓
   产物，`--no-ebpf-sensor` 关闭）。BPF ELF 字节码随 Go 二进制一并进 sha256
   清单与签名流程（见「供应链」节），签名覆盖即覆盖探针；插件默认配置
   `enable: false` 随包携带（安全默认值）。
