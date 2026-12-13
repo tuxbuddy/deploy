@@ -6,37 +6,53 @@
 # 否则软件仿真 -accel tcg 兜底）：
 #
 #   old  Debian 11（内核 5.10，ringbuf 有 / BTF 视构建可能在）——「降级档」：
-#        sched/blockio（经典 tracepoint，无 BTF 依赖，4.19+）必须 attach；
-#        tcp / oom 退出事件等 BTF 依赖探针按 sensor 结构化决策降级，降级必须
-#        可见（doctor JSON + probe.status skipped 事件留证据）。
-#   new  Ubuntu 24.04（内核 6.8）——「全量档」：四个探针（sched/blockio/tcp/oom）
-#        全部 attach 并产出事件。
+#        无 BTF 依赖的基线探针（sched_runqlat / blockio_latency，经典
+#        tracepoint，4.19+）必须 attach；BTF 依赖探针按 sensor 结构化决策
+#        降级，降级必须可见（doctor 决策 + probe.status 事件留证据）。
+#   new  Ubuntu 24.04（内核 6.8）——「全量档」：doctor 判定可用的探针全部
+#        attach（attach 失败即 FAIL——矩阵的职责就是抓这类内核相关回归）。
 #
 # 每个 VM 内的验证（对应 issue 验收）：
 #   1) ebpf_sensor -doctor        → 能力探测 JSON（bpf_syscall/btf/ringbuf/…）
 #                                    与每探针 enabled/quality/transport/reason 决策；
-#   2) ebpf_sensor -probe all -ttl → 探针 attach，按行输出 probe.status 与事件；
+#   2) ebpf_sensor -probe all -ttl → 探针 attach，按行输出 probe.status；
+#      就绪等待：直到每个「doctor 判可用且 runner 已实现」的探针都产出终态
+#      事件（started/failed/skipped），或窗口（--probe-window，默认 25s）用尽；
 #   3) kill -9（SIGKILL，刻意不走优雅卸载路径）→ bpftool prog/map 与基线对拍，
 #      断言无残留（残留 id 非空即失败，退出码非零）。
+#
+# 判定语义（逐探针对账，不硬编码数量等式——探针集合随上游演进自动适应）：
+#   doctor(enabled)  + started 事件            → PASS-ATTACHED（真 attach）
+#   doctor(enabled)  + failed(reason) 事件     → FAIL（预期 attach 却加载失败）
+#   doctor(enabled)  + 无事件且 runner 已实现   → FAIL（窗口内状态缺失）
+#   doctor(enabled)  + 无事件且 runner 未实现   → NOTE（上游未接入，不对账）
+#   doctor(disabled) + skipped/failed(reason)  → PASS-DEGRADED（结构化降级）
+#   doctor(disabled) + 无事件                  → PASS-DEGRADED（记录 doctor reason）
+#   事件出现 doctor 未列出的探针               → NOTE（口径漂移提示）
+# runner「已实现」判定：runner-started 事件的短名列表（sched/blockio/…）与
+# doctor plan 名做前缀匹配（sched_runqlat ⊂ sched…）。旧档额外要求两个基线
+# 探针 ATTACHED；全量档要求至少 1 个 attach 且无 FAIL。
 #
 # 证据（artifact）：$OUT/evidence/<tier>/ebpf-matrix/ 下 doctor.json / probe.out /
 # bpftool-{prog,map}-{baseline,during,after}.txt / kernel.txt / assertions.txt，
 # 串口启动日志 console.log，汇总 $OUT/evidence/matrix-report.md 与 matrix-result.json。
+# 云镜像缓存在 $OUT/images/（不进 artifact）。
 #
 # 诚实声明：脚本与 workflow（nightly/manual，不在 PR 路径）已做结构化验证
-# （bash -n / shellcheck / --dry-run），首次真实运行需在 CI 完成——开发机无
-# QEMU 云镜像启动条件；UNRUN 状态以 CI 首跑结果为准。
+# （bash -n / shellcheck / --dry-run / --self-test），VM 级真实运行以 CI 结果
+# 为准；首跑（run 49067116670）已验证基建链路，判定语义按其证据重构。
 #
 # 用法：
 #   scripts/ci/ebpf-kernel-matrix.sh --dry-run                       # 打印执行计划（不下载不启动）
+#   scripts/ci/ebpf-kernel-matrix.sh --self-test                     # 用夹具验证判定语义（无需 QEMU）
 #   scripts/ci/ebpf-kernel-matrix.sh                                 # 全部档位（默认）
 #   scripts/ci/ebpf-kernel-matrix.sh --tier new                      # 只跑一个档位（old|new|both）
 #   scripts/ci/ebpf-kernel-matrix.sh --bundle dist/offline-bundle-x  # 传感器取自离线包
 #   scripts/ci/ebpf-kernel-matrix.sh --sensor PATH                   # 直接指定 ebpf_sensor 二进制
-#   scripts/ci/ebpf-kernel-matrix.sh --out DIR --ssh-timeout 1500
+#   scripts/ci/ebpf-kernel-matrix.sh --out DIR --ssh-timeout 1500 --probe-window 25
 #
-# 退出码：0 = 全部档位通过；1 = 用法/依赖/传感器缺失；2 = 存在档位验证失败
-#         （证据已落盘，assertions.txt / matrix-result.json 标明哪项）。
+# 退出码：0 = 全部档位通过；1 = 用法/依赖/传感器缺失或自测失败；
+#         2 = 存在档位验证失败（证据已落盘，assertions.txt 标明哪项）。
 set -euo pipefail
 
 TIER=both
@@ -44,8 +60,10 @@ OUT_DIR=""
 BUNDLE_DIR=""
 SENSOR_BIN=""
 DRY_RUN=0
+SELF_TEST=0
 KEEP_VM=0
 SSH_TIMEOUT=1500     # tcg 软件仿真下云镜像首次启动 + cloud-init 可慢至十几分钟
+PROBE_WINDOW=25      # SIGKILL 前的就绪等待窗口（秒）：tcg 下探针加载约慢 10 倍
 PORT_BASE=2222
 VM_CPUS=2
 VM_MEM_MB=2048
@@ -58,13 +76,15 @@ die() { echo "[matrix] $*" >&2; exit 1; }
 usage() {
 	cat >&2 <<'EOF'
 用法: scripts/ci/ebpf-kernel-matrix.sh [--tier old|new|both] [--out DIR]
-                    [--bundle DIR | --sensor PATH] [--dry-run] [--keep-vm]
-                    [--ssh-timeout SEC] [--port-base N]
-  --tier        old（Debian 11 / 5.10 降级档）| new（Ubuntu 24.04 / 6.8 全量档）| both（默认）
-  --bundle DIR  离线安装包目录（agent/plugins/ebpf_sensor/ebpf_sensor 为传感器来源）
-  --sensor PATH 直接指定 ebpf_sensor 二进制（优先于 --bundle）
-  --dry-run     只打印执行计划（镜像 URL / QEMU 命令 / VM 内步骤），不下载不启动
-  --keep-vm     验证后不关 VM（调试用；脚本收尾的 trap 仍会杀掉 QEMU 进程）
+                    [--bundle DIR | --sensor PATH] [--dry-run] [--self-test]
+                    [--keep-vm] [--ssh-timeout SEC] [--probe-window SEC] [--port-base N]
+  --tier          old（Debian 11 / 5.10 降级档）| new（Ubuntu 24.04 / 6.8 全量档）| both（默认）
+  --bundle DIR    离线安装包目录（agent/plugins/ebpf_sensor/ebpf_sensor 为传感器来源）
+  --sensor PATH   直接指定 ebpf_sensor 二进制（优先于 --bundle）
+  --dry-run       只打印执行计划（镜像 URL / QEMU 命令 / VM 内步骤），不下载不启动
+  --self-test     用内置夹具验证逐探针判定语义（无需 QEMU/jq 之外的依赖）
+  --probe-window  SIGKILL 前的就绪等待窗口秒数（默认 25；TTL 45s 兜底）
+  --keep-vm       验证后不关 VM（调试用；脚本收尾的 trap 仍会杀掉 QEMU 进程）
 EOF
 }
 
@@ -86,16 +106,18 @@ tier_label() {
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--tier)        [ $# -ge 2 ] || die "缺参数值：--tier"; TIER="$2"; shift 2 ;;
-		--out)         [ $# -ge 2 ] || die "缺参数值：--out"; OUT_DIR="$2"; shift 2 ;;
-		--bundle)      [ $# -ge 2 ] || die "缺参数值：--bundle"; BUNDLE_DIR="$2"; shift 2 ;;
-		--sensor)      [ $# -ge 2 ] || die "缺参数值：--sensor"; SENSOR_BIN="$2"; shift 2 ;;
-		--ssh-timeout) [ $# -ge 2 ] || die "缺参数值：--ssh-timeout"; SSH_TIMEOUT="$2"; shift 2 ;;
-		--port-base)   [ $# -ge 2 ] || die "缺参数值：--port-base"; PORT_BASE="$2"; shift 2 ;;
-		--dry-run)     DRY_RUN=1; shift ;;
-		--keep-vm)     KEEP_VM=1; shift ;;
-		-h|--help)     usage; exit 1 ;;
-		*)             usage; die "未知参数：$1" ;;
+		--tier)         [ $# -ge 2 ] || die "缺参数值：--tier"; TIER="$2"; shift 2 ;;
+		--out)          [ $# -ge 2 ] || die "缺参数值：--out"; OUT_DIR="$2"; shift 2 ;;
+		--bundle)       [ $# -ge 2 ] || die "缺参数值：--bundle"; BUNDLE_DIR="$2"; shift 2 ;;
+		--sensor)       [ $# -ge 2 ] || die "缺参数值：--sensor"; SENSOR_BIN="$2"; shift 2 ;;
+		--ssh-timeout)  [ $# -ge 2 ] || die "缺参数值：--ssh-timeout"; SSH_TIMEOUT="$2"; shift 2 ;;
+		--probe-window) [ $# -ge 2 ] || die "缺参数值：--probe-window"; PROBE_WINDOW="$2"; shift 2 ;;
+		--port-base)    [ $# -ge 2 ] || die "缺参数值：--port-base"; PORT_BASE="$2"; shift 2 ;;
+		--dry-run)      DRY_RUN=1; shift ;;
+		--self-test)    SELF_TEST=1; shift ;;
+		--keep-vm)      KEEP_VM=1; shift ;;
+		-h|--help)      usage; exit 1 ;;
+		*)              usage; die "未知参数：$1" ;;
 	esac
 done
 
@@ -103,15 +125,16 @@ case "$TIER" in
 	old|new|both) ;;
 	*) die "--tier 只支持 old|new|both" ;;
 esac
+case "$PROBE_WINDOW" in
+	''|*[!0-9]*) die "--probe-window 需要正整数秒" ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT_DIR="${OUT_DIR:-$ROOT/dist/ebpf-kernel-matrix}"
 EVID="$OUT_DIR/evidence"
-mkdir -p "$EVID"
 
 # ---- 传感器来源解析（--sensor > --bundle > 兄弟仓 build.sh 产物）----
-# 注意：set -e 下禁用 `[ -f x ] && { ... }` 形态（条件为假会让整段退出），
-# 一律用 if。
+# 注意：set -e 下禁用 `[ -f x ] && { ... }` 形态（条件为假会让整段退出），一律用 if。
 resolve_sensor() {
 	if [ -n "$SENSOR_BIN" ]; then
 		if [ ! -f "$SENSOR_BIN" ]; then
@@ -160,59 +183,46 @@ cleanup_qemu() {
 }
 trap cleanup_qemu EXIT
 
-# ---- dry-run：只打印计划（不检查依赖、不下载、不启动）----
-if [ "$DRY_RUN" = 1 ]; then
-	echo "== eBPF 内核矩阵执行计划（dry-run，不下载不启动）=="
-	echo "输出目录: $OUT_DIR"
-	echo "QEMU 加速: $(qemu_accel_args)"
-	echo "VM 规格: ${VM_CPUS} vCPU / ${VM_MEM_MB}MB / ssh 经 hostfwd 127.0.0.1:${PORT_BASE}(+1)"
-	echo "ssh 等待上限: ${SSH_TIMEOUT}s；探针 TTL 45s / 聚合窗口 10s；SIGKILL 后 bpftool prog/map 对拍"
-	if ! SENSOR_BIN="$(resolve_sensor 2>/dev/null)"; then
-		SENSOR_BIN="<待运行时解析：--sensor / --bundle / 兄弟仓 plugins/ebpf-sensor/build.sh 产物>"
-	fi
-	echo "传感器: $SENSOR_BIN"
-	i=0
-	for t in old new; do
-		if [ "$TIER" = both ] || [ "$TIER" = "$t" ]; then
-			i=$((i + 1))
-			echo "---- 档位 $i: $(tier_label "$t") ----"
-			echo "  镜像: $(tier_image_url "$t")（下载到档位 images/，qemu-img resize +6G）"
-			echo "  cloud-init: cloud-localds 生成 seed（临时 ed25519 key，ci 用户免密 sudo）"
-			echo "  QEMU: qemu-system-x86_64 $(qemu_accel_args) -m ${VM_MEM_MB} -smp ${VM_CPUS} \\"
-			echo "        -drive file=<image>,format=qcow2,if=virtio -cdrom <seed> -display none \\"
-			echo "        -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$((PORT_BASE + i - 1))-:22 -device virtio-net-pci,netdev=n0 \\"
-			echo "        -serial file:<证据目录>/console.log"
-			echo "  VM 内: 装 bpftool → 基线 prog/map 快照 → -doctor → -probe all -ttl 45s →"
-			echo "         10s 后 during 快照 → SIGKILL → after 快照 → 残留 id 对拍（非空即败）"
-			echo "  断言: new=四探针全部 enabled 且 started；old=sched/blockio 必须 attach，"
-			echo "        BTF 依赖探针降级必须有结构化记录（doctor 决策 + probe.status）；证据回传 evidence/$t/"
-		fi
-	done
-	echo "== 计划结束（真实执行建议在 CI nightly/manual：.github/workflows/ebpf-kernel-matrix.yaml）=="
-	exit 0
-fi
-
-# ---- VM 内验证脚本（经 ssh 管道送入 `sudo bash -s -- <args>`）----
-# 参数：$1=传感器路径 $2=TTL秒 $3=聚合窗口 $4=档位。
+# ---- VM 内脚本（经 ssh 管道送入 `sudo bash -s -- <args>`）----
+# 参数：$1=传感器路径 $2=TTL秒 $3=聚合窗口 $4=档位 $5=就绪窗口秒。
 # 全程在同一 ssh 会话内完成：传感器后台进程生命周期保持在会话内，SIGKILL
 # 与 bpftool 对拍同会话执行，避免 logout 的会话清理干扰。
-# probe.status 行为 Go encoding/json 输出（map 键按字典序、紧凑无空格）：
-#   {"phase":"started","probe":"sched",...} / {"phase":"skipped","probe":"tcp","reason":...}
+# probe.status 为 Go encoding/json 输出（map 键按字典序、紧凑无空格）：
+#   {"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+#   {"phase":"failed","probe":"oom_events","reason":"...","record":"probe.status"}
+#   {"phase":"skipped","probe":"tcp_retrans","reason":"...","record":"probe.status"}
+#   {"phase":"runner-started","probe":["sched","blockio",...],"record":"probe.status"}
+# 逐探针终态事件（started/failed/skipped）与 doctor plan 同名；runner-started
+# 的 probe 是数组（runner 实现集，短名），用于「已实现」前缀判定。
+# 远端只负责采集 + 残留对拍（A3/A4 硬失败）；A1/A2 判定统一在主机侧做
+# （首跑教训：数量等式在 doctor/runner 探针集合不一致时必然误报）。
 # shellcheck disable=SC2016  # 单引号字符串即远端脚本本体，$1/$ART 等刻意不在本机展开
 REMOTE_TEST='
 set -u
-SENSOR="$1"; TTL_S="$2"; INTERVAL="$3"; TIER="$4"
+SENSOR="$1"; TTL_S="$2"; INTERVAL="$3"; TIER="$4"; WINDOW="$5"
 ART=/var/tmp/ebpf-matrix
 mkdir -p "$ART"
 exec 2>"$ART/remote.err"
 
-echo "==> 安装 bpftool（bpftool 包缺失时回退 linux-tools）"
-apt-get update -qq || true
-apt-get install -y -qq bpftool >/dev/null 2>&1 || \
-	apt-get install -y -qq linux-tools-common linux-tools-generic >/dev/null
+echo "==> 等系统就绪（cloud-init + 时间同步，避免 apt Release 校验失败）"
+timeout 120 cloud-init status --wait >/dev/null 2>&1 || true
+for _i in $(seq 1 30); do
+	if timedatectl show -p Nynchronized 2>/dev/null | grep -q yes; then
+		break
+	fi
+	sleep 2
+done
+
+echo "==> 安装 bpftool（失败重试一次；ubuntu 回退 linux-tools）"
+apt-get update > "$ART/apt-update.log" 2>&1 || apt-get update >> "$ART/apt-update.log" 2>&1
+if ! apt-get install -y bpftool > "$ART/apt-bpftool.log" 2>&1; then
+	apt-get update >> "$ART/apt-update.log" 2>&1 || true
+	apt-get install -y bpftool >> "$ART/apt-bpftool.log" 2>&1 || \
+		apt-get install -y linux-tools-common linux-tools-generic >> "$ART/apt-bpftool.log" 2>&1 || true
+fi
 BPFTOOL="$(command -v bpftool || ls /usr/lib/linux-tools/*/bpftool 2>/dev/null | head -1)"
 if [ -z "$BPFTOOL" ]; then
-	echo "bpftool 不可用" >&2
+	echo "bpftool 不可用（apt 日志: $ART/apt-update.log / $ART/apt-bpftool.log）" >&2
 	exit 3
 fi
 "$BPFTOOL" version > "$ART/bpftool-version.txt" 2>&1
@@ -234,25 +244,55 @@ echo "==> ebpf_sensor -doctor"
 install -m 0755 "$SENSOR" /usr/local/bin/ebpf_sensor
 /usr/local/bin/ebpf_sensor -doctor > "$ART/doctor.json"
 
-ENABLED=$(grep -c "\"enabled\": true" "$ART/doctor.json")
-echo "==> doctor 判定可用探针数: $ENABLED"
-if [ "$ENABLED" -lt 2 ]; then
-	echo "可用探针不足 2（sched/blockio 为无 BTF 依赖的基线探针，任何 >=4.19 内核都应可用）" >&2
-	exit 4
+echo "==> 计算预期出事件的探针集（doctor 判可用 × runner-started 前缀匹配）"
+# python3 解析（云镜像自带）；python3 缺失时用 grep/sed 取 doctor 判可用集
+if command -v python3 >/dev/null 2>&1; then
+	python3 - "$ART/doctor.json" "$ART/probe.out.expect" <<PYEOF
+import json, sys
+doc = json.load(open(sys.argv[1]))
+enabled = [p["probe"] for p in doc["probes"] if p.get("enabled")]
+open(sys.argv[2], "w").write("\n".join(enabled) + ("\n" if enabled else ""))
+PYEOF
+else
+	# REMOTE_TEST 是单引号字符串：这里不能出现单引号，全用双引号表达
+	grep -B1 "\"enabled\": true" "$ART/doctor.json" \
+		| grep -oE "\"probe\": \"[^\"]+\"" | tr -d "\" " | cut -d: -f2 \
+		> "$ART/probe.out.expect" || true
 fi
 
-echo "==> 启动探针（-probe all -ttl ${TTL_S}s，10s 后 SIGKILL）"
+echo "==> 启动探针（-probe all -ttl ${TTL_S}s，就绪窗口 ${WINDOW}s 后 SIGKILL）"
+: > "$ART/probe.out"
 /usr/local/bin/ebpf_sensor -probe all -interval "$INTERVAL" -ttl "${TTL_S}s" \
 	> "$ART/probe.out" 2> "$ART/probe.err" &
 SENSOR_PID=$!
-sleep 10
+
+# 就绪等待：预期探针逐一出现终态事件（started/failed/skipped）即核对掉；
+# 窗口用尽仍缺的留给主机侧判「状态缺失」。轮询在探针全就绪时提前结束。
+deadline=$(( $(date +%s) + WINDOW ))
+while :; do
+	unresolved=0
+	if [ -s "$ART/probe.out.expect" ]; then
+		while IFS= read -r p; do
+			[ -n "$p" ] || continue
+			if ! grep "\"probe\":\"$p\"" "$ART/probe.out" 2>/dev/null \
+				| grep -qE "\"phase\":\"(started|failed|skipped)\""; then
+				unresolved=$((unresolved + 1))
+			fi
+		done < "$ART/probe.out.expect"
+	fi
+	[ "$unresolved" -eq 0 ] && break
+	[ "$(date +%s)" -ge "$deadline" ] && break
+	sleep 2
+done
+
 snapshot during
 PROG_DUR_N=$(ids < "$ART/bpftool-prog-during.txt" | wc -l)
 MAP_DUR_N=$(ids < "$ART/bpftool-map-during.txt" | wc -l)
 STARTED=$(grep -c "\"phase\":\"started\"" "$ART/probe.out" || true)
 SKIPPED=$(grep -c "\"phase\":\"skipped\"" "$ART/probe.out" || true)
+FAILED=$(grep -c "\"phase\":\"failed\"" "$ART/probe.out" || true)
 
-echo "==> SIGKILL $SENSOR_PID（不走优雅卸载，验证内核侧自动回收）"
+echo "==> SIGKILL ${SENSOR_PID}（就绪等待结束/超时；不走优雅卸载，验证内核侧自动回收）"
 kill -9 "$SENSOR_PID" 2>/dev/null || true
 sleep 2
 snapshot after
@@ -265,9 +305,10 @@ MAP_RES=$(comm -13 <(ids < "$ART/bpftool-map-baseline.txt" | sort) <(ids < "$ART
 	echo "kernel=$(head -1 "$ART/kernel.txt")"
 	echo "arch=$(tail -1 "$ART/kernel.txt")"
 	echo "tier=$TIER"
-	echo "enabled=$ENABLED"
+	echo "window=$WINDOW"
 	echo "started=$STARTED"
 	echo "skipped=$SKIPPED"
+	echo "failed=$FAILED"
 	echo "prog_baseline=$PROG_BASE_N"
 	echo "prog_during=$PROG_DUR_N"
 	echo "prog_after=$PROG_AFT_N"
@@ -279,57 +320,136 @@ MAP_RES=$(comm -13 <(ids < "$ART/bpftool-map-baseline.txt" | sort) <(ids < "$ART
 RC=0
 note() { echo "$1" >> "$ART/assertions.txt"; }
 : > "$ART/assertions.txt"
-# A1: attach 期确实多出了 BPF 程序（探针真的加载了）
-if [ "$PROG_DUR_N" -le "$PROG_BASE_N" ]; then
-	note "FAIL A1 attach: prog during($PROG_DUR_N) <= baseline($PROG_BASE_N)"
-	RC=5
-else
-	note "ok   A1 attach: prog baseline=$PROG_BASE_N during=$PROG_DUR_N"
-fi
-# A2: started 事件数 == doctor 可用探针数（结构化状态一致）
-if [ "$STARTED" -ne "$ENABLED" ]; then
-	note "FAIL A2 started($STARTED) != enabled($ENABLED)"
-	RC=5
-else
-	note "ok   A2 started==enabled==$ENABLED (skipped=$SKIPPED)"
-fi
+# A1 仅记录数据（判定在主机侧：有 doctor 判可用的探针 attach 成功才算过）
+note "info A1 prog baseline=$PROG_BASE_N during=$PROG_DUR_N after=$PROG_AFT_N; map baseline=$MAP_BASE_N during=$MAP_DUR_N after=$MAP_AFT_N; started=$STARTED failed=$FAILED skipped=$SKIPPED"
 # A3: SIGKILL 后无残留 prog（残留 id 集合为空）
 if [ -n "$PROG_RES" ]; then
 	note "FAIL A3 残留 prog id: $(echo "$PROG_RES" | tr "\n" " ")"
 	RC=6
 else
-	note "ok   A3 无残留 prog（baseline=$PROG_BASE_N after=$PROG_AFT_N）"
+	note "ok   A3 无残留 prog（baseline=${PROG_BASE_N} after=${PROG_AFT_N}）"
 fi
 # A4: SIGKILL 后无残留 map
 if [ -n "$MAP_RES" ]; then
 	note "FAIL A4 残留 map id: $(echo "$MAP_RES" | tr "\n" " ")"
 	RC=6
 else
-	note "ok   A4 无残留 map（baseline=$MAP_BASE_N after=$MAP_AFT_N）"
+	note "ok   A4 无残留 map（baseline=${MAP_BASE_N} after=${MAP_AFT_N}）"
 fi
 cat "$ART/assertions.txt"
 exit $RC
 '
 
-# ---- 真实执行的依赖（dry-run 不要求）----
-for tool in qemu-system-x86_64 qemu-img cloud-localds ssh scp ssh-keygen curl jq; do
-	if ! command -v "$tool" >/dev/null 2>&1; then
-		die "缺少依赖：${tool}（CI ubuntu runner: apt install qemu-system-x86 cloud-image-utils jq；本机调试需等价工具）"
+# ---- --self-test：用夹具验证逐探针判定语义（无需 QEMU）----
+# 夹具目录结构与真实 evidence 相同（doctor.json / probe.out / kernel.txt /
+# summary.env / assertions.txt），直接走 assert_tier 同一代码路径。
+self_test() {
+	local root pass=0 fail=0
+	root="$(mktemp -d "${TMPDIR:-/tmp}/ebpf-matrix-selftest.XXXXXX")"
+
+	mk_fixture() { # $1=名 $2=doctor.json 内容 $3=probe.out 内容
+		mkdir -p "$root/$1/ebpf-matrix"
+		printf '%s' "$2" > "$root/$1/ebpf-matrix/doctor.json"
+		printf '%s' "$3" > "$root/$1/ebpf-matrix/probe.out"
+		echo "6.8.0-test" > "$root/$1/ebpf-matrix/kernel.txt"
+		echo "x86_64" >> "$root/$1/ebpf-matrix/kernel.txt"
+		echo "kernel=test" > "$root/$1/ebpf-matrix/summary.env"
+		: > "$root/$1/ebpf-matrix/assertions.txt"
+	}
+
+	# A: 全量档回归样例（首跑实况）：3 started + 3 failed（doctor 判可用）→ 必 FAIL
+	mk_fixture "regression-fail" \
+'{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"blockio_latency","enabled":true,"quality":"valid","transport":"ringbuf"},
+{"probe":"tcp_retrans","enabled":true,"quality":"valid"},
+{"probe":"oom_events","enabled":true,"quality":"valid","transport":"ringbuf"},
+{"probe":"reclaim_skbdrop","enabled":true,"quality":"valid"},
+{"probe":"vfs_pagefault","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["sched","blockio","tcp","oom","reclaim","vfs"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+{"phase":"failed","probe":"blockio_latency","reason":"load BPF objects: verifier permission denied","record":"probe.status"}
+{"phase":"started","probe":"tcp_retrans","record":"probe.status"}
+{"phase":"failed","probe":"oom_events","reason":"load BPF objects: bad CO-RE relocation","record":"probe.status"}
+{"phase":"failed","probe":"reclaim_skbdrop","reason":"load BPF objects: bad CO-RE relocation","record":"probe.status"}
+{"phase":"started","probe":"vfs_pagefault","record":"probe.status"}
+'
+	# B: 降级档好样例：基线两探针 attach，tcp 结构化降级，其余 attach → 必 PASS
+	mk_fixture "degrade-ok" \
+'{"supported":true,"report":{"kernel_release":"5.10.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"blockio_latency","enabled":true,"quality":"valid","transport":"ringbuf"},
+{"probe":"tcp_retrans","enabled":false,"quality":"unsupported","reason":"btf missing"},
+{"probe":"oom_events","enabled":true,"quality":"valid","transport":"ringbuf"}]}' \
+'{"phase":"runner-started","probe":["sched","blockio","tcp","oom"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+{"phase":"started","probe":"blockio_latency","record":"probe.status"}
+{"phase":"skipped","probe":"tcp_retrans","reason":"btf missing","record":"probe.status"}
+{"phase":"started","probe":"oom_events","record":"probe.status"}
+'
+	# C: 状态缺失：doctor 判可用、runner 已实现（短名前缀命中）但无事件 → 必 FAIL
+	mk_fixture "missing-status" \
+'{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"tcp_retrans","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["sched","tcp"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+'
+	# D: runner 未接入：doctor 判可用但 runner-started 无对应短名 → NOTE 不 FAIL
+	mk_fixture "not-implemented" \
+'{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"irq_wakeup","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["sched"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+'
+	# E: 降级档坏样例：基线探针之一被降级（无 BTF 依赖的探针不许降级）→ 必 FAIL
+	mk_fixture "degrade-bad" \
+'{"supported":true,"report":{"kernel_release":"5.10.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"blockio_latency","enabled":false,"quality":"unsupported","reason":"no usable event transport"}]}' \
+'{"phase":"runner-started","probe":["sched","blockio"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+{"phase":"skipped","probe":"blockio_latency","reason":"no usable event transport","record":"probe.status"}
+'
+
+	check() { # $1=夹具名 $2=期望档位 $3=期望结果(pass|fail) $4=需包含的断言子串（可空）
+		local rc=0
+		assert_tier "$2" "$root/$1" >/dev/null 2>&1 || rc=$?
+		local got=fail
+		if [ "$rc" = 0 ]; then
+			got=pass
+		fi
+		if [ "$got" != "$3" ]; then
+			echo "self-test FAIL: $1 期望 $3 实际 ${got}（rc=${rc}）" >&2
+			fail=$((fail + 1))
+			return 0
+		fi
+		if [ -n "${4:-}" ] && ! grep -q "$4" "$root/$1/ebpf-matrix/assertions.txt"; then
+			echo "self-test FAIL: $1 断言缺「$4」" >&2
+			fail=$((fail + 1))
+			return 0
+		fi
+		echo "self-test ok: $1 → $got"
+		pass=$((pass + 1))
+	}
+
+	check "regression-fail" new fail "FAIL probe blockio_latency"
+	check "regression-fail" new fail "FAIL probe oom_events"
+	check "degrade-ok"      old pass "PASS-DEGRADED tcp_retrans"
+	check "degrade-ok"      old pass "PASS-ATTACHED blockio_latency"
+	check "missing-status"  new fail "状态缺失"
+	check "not-implemented" new pass "runner 未接入"
+	check "degrade-bad"     old fail "基线探针未 attach"
+
+	rm -rf "$root"
+	if [ "$fail" -gt 0 ]; then
+		echo "self-test：$pass 过 / $fail 挂" >&2
+		exit 1
 	fi
-done
-SENSOR_BIN="$(resolve_sensor)"
-log "传感器: $SENSOR_BIN"
-
-# 共享的临时 ssh key（落在证据目录，跑完随证据保留）
-SSH_KEY="$EVID/matrix-key"
-if [ ! -f "$SSH_KEY" ]; then
-	ssh-keygen -t ed25519 -N "" -f "$SSH_KEY" -C ebpf-kernel-matrix -q
-fi
-PUBKEY="$(cat "$SSH_KEY.pub")"
-
-SSH_OPTS=(-i "$SSH_KEY"
-	-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-	-o ConnectTimeout=8 -o ServerAliveInterval=15 -o LogLevel=ERROR)
+	echo "self-test：$pass 项全部符合预期"
+	exit 0
+}
 
 vm_ssh() {
 	local port="$1"; shift
@@ -346,16 +466,17 @@ vm_ssh_nowait() {
 run_tier() {
 	local tier="$1" port="$2"
 	local dir="$EVID/$tier"
-	mkdir -p "$dir/images"
+	mkdir -p "$dir" "$OUT_DIR/images"
 	local url img seed accel
 	url="$(tier_image_url "$tier")"
-	img="$dir/images/$(basename "$url")"
-	seed="$dir/images/seed.img"
+	img="$OUT_DIR/images/$(basename "$url")"
+	seed="$OUT_DIR/images/seed-$tier.img"
 	CURRENT_QEMU_PID=""
 
 	log "[$tier] $(tier_label "$tier")"
 
-	# 1) 镜像（缓存 + 断点续传；qcow2 放大 6G 供 VM 内 apt 安装用）
+	# 1) 镜像（缓存 + 断点续传；qcow2 放大 6G 供 VM 内 apt 安装用）。
+	#    缓存在共享 images/ 目录（不进 evidence artifact——首跑 1.4GB 的教训）。
 	if [ ! -f "$img" ]; then
 		log "[$tier] 下载镜像 $url"
 		curl -fL --retry 3 -C - -o "$img" "$url"
@@ -395,7 +516,7 @@ run_tier() {
 		-display none -serial "file:$dir/console.log" &
 	CURRENT_QEMU_PID=$!
 
-	# 4) 等 ssh（tcg 下可能很慢；-n 防 ssh 吞脚本 stdin）
+	# 4) 等 ssh（tcg 下可能很慢；-n 显式置于 destination 前）
 	log "[$tier] 等待 ssh 就绪（上限 ${SSH_TIMEOUT}s）"
 	local waited=0
 	until vm_ssh_nowait "$port" true 2>/dev/null; do
@@ -420,10 +541,10 @@ run_tier() {
 
 	# 5) 二进制入 VM + 远端验证（单会话；参数经 bash -s -- 传入）
 	scp "${SSH_OPTS[@]}" -P "$port" "$SENSOR_BIN" "ci@127.0.0.1:/tmp/ebpf_sensor" >/dev/null
-	log "[$tier] 运行 VM 内验证（doctor → probe → SIGKILL → bpftool 对拍）"
+	log "[$tier] 运行 VM 内验证（doctor → probe → 就绪等待 ${PROBE_WINDOW}s → SIGKILL → bpftool 对拍）"
 	local tier_rc=0
 	set +e
-	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier"
+	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier $PROBE_WINDOW"
 	tier_rc=$?
 	set -e
 
@@ -442,7 +563,7 @@ run_tier() {
 	fi
 	CURRENT_QEMU_PID=""
 
-	# 8) 档位失败记账（继续下一档位，最后统一非零退出）
+	# 8) 远端硬失败（残留即败）记账；判定统一在主机侧（继续下一档位，最后统一退出码）
 	if [ "$tier_rc" -ne 0 ]; then
 		echo "[$tier] VM 内验证失败（退出码 ${tier_rc}），断言明细: $dir/ebpf-matrix/assertions.txt，远端 stderr: $dir/ebpf-matrix/remote.err" >&2
 		RUN_FAILURES=$((RUN_FAILURES + 1))
@@ -454,7 +575,31 @@ run_tier() {
 	return 0
 }
 
-# 主机侧断言：doctor 决策 ↔ 档位预期 ↔ probe.status 事件一致，产出档位 summary.json
+# ---- 主机侧逐探针对账（判定语义见文件头；与 doctor/runner 探针集合解耦）----
+# 事件 phase/reason 查询：单名 probe 事件（runner-started 的 probe 是数组，
+# 类型守卫会滤掉）。jq 全量读完再取首行——管道接 head 会在 pipefail 下吃
+# SIGPIPE 假失败。
+phase_of() { # $1=probe 名 $2=probe.out → started|failed|skipped|空
+	local all
+	all="$(jq -r --arg p "$1" 'select(.record=="probe.status" and ((.probe|type)=="string") and .probe==$p) | .phase' \
+		"$2" 2>/dev/null)" || all=""
+	printf '%s' "${all%%$'\n'*}"
+}
+reason_of() { # $1=probe 名 $2=probe.out → 该探针首个 failed/skipped 的 reason
+	local all
+	all="$(jq -r --arg p "$1" 'select(.record=="probe.status" and ((.probe|type)=="string") and .probe==$p and ((.phase=="failed") or (.phase=="skipped"))) | .reason // ""' \
+		"$2" 2>/dev/null)" || all=""
+	printf '%s' "${all%%$'\n'*}"
+}
+implemented_fast() { # $1=probe 名 $2=shorts 文件（每行一个短名）→ 0=已实现
+	local s
+	while IFS= read -r s; do
+		[ -n "$s" ] || continue
+		case "$1" in "$s"*) return 0 ;; esac
+	done < "$2"
+	return 1
+}
+
 assert_tier() {
 	local tier="$1" dir="$2"
 	local art="$dir/ebpf-matrix"
@@ -462,45 +607,104 @@ assert_tier() {
 		echo "[$tier] 缺 doctor.json 证据" >&2
 		return 1
 	fi
-	local ok=1 p en
+	local ok=1
+	local shorts="$art/runner-shorts.txt"
+	jq -r 'select(.record=="probe.status" and .phase=="runner-started") | .probe[]' "$art/probe.out" 2>/dev/null \
+		| sort -u > "$shorts" || true
 
-	# 全档位通用：sched/blockio（经典 tracepoint，无 BTF 依赖）必须 enabled
-	for p in sched blockio; do
-		en="$(jq -r --arg p "$p" '[.probes[] | select(.probe==$p)][0].enabled' "$art/doctor.json")"
-		if [ "$en" != "true" ]; then
-			echo "[$tier] FAIL: $p 探针未启用（无 BTF 依赖，任何 >=4.19 内核都应可用）" >&2
+	# 逐 doctor 探针判定；同时收集 summary.json 的 probes 数组
+	local nm en qual tr ph rs verdict impl
+	local probes_json="" n_attached=0 n_degraded=0 n_fail=0 n_note=0 first=1
+	while IFS=$'\t' read -r nm en qual tr rs; do
+		ph="$(phase_of "$nm" "$art/probe.out")"
+		verdict=""
+		case "$ph" in
+			started)
+				verdict="PASS-ATTACHED"
+				n_attached=$((n_attached + 1))
+				;;
+			failed)
+				impl=0
+				if implemented_fast "$nm" "$shorts"; then impl=1; fi
+				if [ "$en" = "true" ]; then
+					verdict="FAIL"
+					n_fail=$((n_fail + 1))
+				else
+					verdict="PASS-DEGRADED"
+					n_degraded=$((n_degraded + 1))
+				fi
+				rs="$(reason_of "$nm" "$art/probe.out")"
+				;;
+			skipped)
+				verdict="PASS-DEGRADED"
+				n_degraded=$((n_degraded + 1))
+				;;
+			*)
+				# 无事件：runner 未实现 → NOTE；已实现且 doctor 判可用 → FAIL（状态缺失）
+				impl=0
+				if implemented_fast "$nm" "$shorts"; then impl=1; fi
+				if [ "$impl" = 1 ] && [ "$en" = "true" ]; then
+					verdict="FAIL"
+					n_fail=$((n_fail + 1))
+					rs="状态缺失：等待窗口内无 started/failed/skipped 事件"
+				elif [ "$en" != "true" ]; then
+					verdict="PASS-DEGRADED"
+					n_degraded=$((n_degraded + 1))
+					if [ -z "$rs" ]; then rs="doctor 判不可用且 runner 未运行该探针"; fi
+				else
+					verdict="NOTE"
+					n_note=$((n_note + 1))
+					rs="runner 未接入该探针（-probe all 未包含），不对账"
+				fi
+				;;
+		esac
+		# 断言行（reason 去掉制表/换行防串行）
+		local flat_reason
+		flat_reason="$(printf '%s' "$rs" | tr '\t\n' '  ')"
+		case "$verdict" in
+			PASS-ATTACHED) echo "PASS-ATTACHED $nm (quality=$qual transport=$tr)" >> "$art/assertions.txt" ;;
+			PASS-DEGRADED) echo "PASS-DEGRADED $nm (reason=$flat_reason)" >> "$art/assertions.txt" ;;
+			FAIL)          echo "FAIL probe $nm: $flat_reason" >> "$art/assertions.txt" ;;
+			NOTE)          echo "NOTE probe $nm: $flat_reason" >> "$art/assertions.txt" ;;
+		esac
+		# set -e 下不能用 `[ ... ] && ok=0`（条件为假会让整段退出）
+		if [ "$verdict" = FAIL ]; then
 			ok=0
 		fi
-	done
+		# summary.json 片段（reason 里去双引号防 JSON 破坏）
+		local json_reason
+		json_reason="$(printf '%s' "$flat_reason" | tr -d '"')"
+		if [ "$first" = 1 ]; then first=0; else probes_json="$probes_json,"; fi
+		probes_json="$probes_json{\"probe\":\"$nm\",\"doctor_enabled\":$en,\"event\":\"${ph:-none}\",\"verdict\":\"$verdict\",\"reason\":\"$json_reason\"}"
+	done < <(jq -r '.probes[] | [.probe, (.enabled|tostring), ((.quality // "") | tostring), ((.transport // "") | tostring), ((.reason // "") | tostring)] | @tsv' "$art/doctor.json" 2>/dev/null)
 
-	# started/skipped 事件与 doctor 决策一致（降级必须结构化可见）。
-	# grep -q 用 < <(...) 供数（pipefail 下管道尾 grep -q 有竞态，SC2337）。
-	for p in sched blockio tcp oom; do
-		en="$(jq -r --arg p "$p" '[.probes[] | select(.probe==$p)][0].enabled' "$art/doctor.json")"
-		if grep -q '"phase":"skipped"' < <(grep '"probe":"'"$p"'"' "$art/probe.out" 2>/dev/null) && [ "$en" = "true" ]; then
-			echo "[$tier] FAIL: doctor 判定 $p 可用但 probe.status 为 skipped" >&2
-			ok=0
-		fi
-		# 降级档：BTF 依赖探针允许降级，但必须有 enabled/quality/reason 结构化记录
-		if [ "$tier" = old ] && [ "$en" = "false" ]; then
-			jq -r --arg p "$p" '[.probes[] | select(.probe==$p)][0] | "\($p) 降级: quality=\(.quality) reason=\(.reason)"' \
-				"$art/doctor.json" | sed "s/^/[$tier] /"
-		fi
-	done
+	# 反向口径漂移：事件里出现 doctor 未列出的探针 → NOTE
+	local ev_names doctor_names
+	ev_names="$(jq -r 'select(.record=="probe.status" and ((.probe|type)=="string")) | .probe' "$art/probe.out" 2>/dev/null | sort -u)"
+	doctor_names="$(jq -r '.probes[].probe' "$art/doctor.json" 2>/dev/null | sort -u)"
+	comm -23 <(printf '%s\n' "$ev_names" | sort -u) <(printf '%s\n' "$doctor_names" | sort -u) \
+		| while IFS= read -r extra; do
+			[ -n "$extra" ] || continue
+			echo "NOTE probe $extra: 事件存在但 doctor 未列出（命名口径漂移？）" >> "$art/assertions.txt"
+		done
 
-	# 全量档：四探针必须全部 enabled 且 started
-	if [ "$tier" = new ]; then
-		for p in sched blockio tcp oom; do
-			en="$(jq -r --arg p "$p" '[.probes[] | select(.probe==$p)][0].enabled' "$art/doctor.json")"
-			if [ "$en" != "true" ]; then
-				echo "[$tier] FAIL: 全量档 $p 未启用（内核 6.8 应全量支持）" >&2
-				ok=0
-			fi
-			if ! grep -q '"phase":"started"' < <(grep '"probe":"'"$p"'"' "$art/probe.out" 2>/dev/null); then
-				echo "[$tier] FAIL: 全量档 $p 无 started 事件" >&2
+	# 档位附加预期：
+	#   旧档：无 BTF 依赖的基线探针必须 ATTACHED（任何 ≥4.19 内核都应可用）
+	#   全量档：至少 1 个 attach（全部降级的 6.8 不叫全量档）
+	if [ "$tier" = old ]; then
+		local bp
+		for bp in sched_runqlat blockio_latency; do
+			if [ "$(phase_of "$bp" "$art/probe.out")" = "started" ]; then
+				echo "PASS-BASELINE-ATTACH ${bp}（无 BTF 依赖，降级档也必须 attach）" >> "$art/assertions.txt"
+			else
+				echo "FAIL 基线探针未 attach: ${bp}（无 BTF 依赖，任何 ≥4.19 内核都应可用）" >> "$art/assertions.txt"
 				ok=0
 			fi
 		done
+	fi
+	if [ "$tier" = new ] && [ "$n_attached" -eq 0 ]; then
+		echo "FAIL 全量档零 attach：doctor 判可用探针无一 attached" >> "$art/assertions.txt"
+		ok=0
 	fi
 
 	# 档位 summary.json（机器可读证据）
@@ -509,18 +713,85 @@ assert_tier() {
 		echo "  \"tier\": \"$tier\","
 		echo "  \"label\": \"$(tier_label "$tier")\","
 		echo "  \"kernel\": \"$(head -1 "$art/kernel.txt")\","
-		echo "  \"supported\": $(jq -r .supported "$art/doctor.json"),"
-		echo "  \"probes\": $(jq -c .probes "$art/doctor.json")"
+		echo "  \"supported\": $(jq -r '.supported' "$art/doctor.json"),"
+		echo "  \"attached\": $n_attached,"
+		echo "  \"degraded\": $n_degraded,"
+		echo "  \"failed\": $n_fail,"
+		echo "  \"noted\": $n_note,"
+		echo "  \"verdict\": \"$(if [ "$ok" = 1 ]; then echo pass; else echo fail; fi)\","
+		echo "  \"probes\": [$probes_json]"
 		echo "}"
 	} > "$art/summary.json"
 
 	if [ "$ok" = 1 ]; then
-		log "[$tier] 主机侧断言通过"
+		log "[$tier] 主机侧断言通过（attach=$n_attached degraded=$n_degraded fail=$n_fail note=${n_note}）"
 		return 0
 	fi
-	echo "[$tier] 主机侧断言失败" >&2
+	echo "[$tier] 主机侧断言失败（attach=$n_attached degraded=$n_degraded fail=$n_fail note=${n_note}）" >&2
 	return 1
 }
+
+# ---- --self-test：只需 jq（判定逻辑与 QEMU 无关）----
+if [ "$SELF_TEST" = 1 ]; then
+	if ! command -v jq >/dev/null 2>&1; then
+		die "缺少依赖：jq（--self-test 需要；CI ubuntu runner 自带）"
+	fi
+	self_test
+fi
+
+# ---- dry-run：只打印计划（不要求 jq / 传感器在场）----
+if [ "$DRY_RUN" = 1 ]; then
+	if ! SENSOR_BIN="$(resolve_sensor 2>/dev/null)"; then
+		SENSOR_BIN="<待运行时解析：--sensor / --bundle / 兄弟仓 plugins/ebpf-sensor/build.sh 产物>"
+	fi
+	echo "== eBPF 内核矩阵执行计划（dry-run，不下载不启动）=="
+	echo "输出目录: ${OUT_DIR}（镜像缓存 $OUT_DIR/images/，不进 artifact）"
+	echo "QEMU 加速: $(qemu_accel_args)"
+	echo "VM 规格: ${VM_CPUS} vCPU / ${VM_MEM_MB}MB / ssh 经 hostfwd 127.0.0.1:${PORT_BASE}(+1)"
+	echo "ssh 等待上限: ${SSH_TIMEOUT}s；探针 TTL 45s / 聚合窗口 10s / 就绪窗口 ${PROBE_WINDOW}s；SIGKILL 后 bpftool prog/map 对拍"
+	echo "传感器: $SENSOR_BIN"
+	echo "判定语义: 逐探针对账（doctor 决策 × probe.status 事件），无数量等式；"
+	echo "  started→PASS-ATTACHED；failed/skipped→按 doctor 决策 PASS-DEGRADED 或 FAIL；"
+	echo "  doctor 判可用+runner 已实现+无事件→FAIL(状态缺失)；runner 未实现→NOTE。"
+	echo "  旧档额外要求基线探针（sched_runqlat/blockio_latency）ATTACHED。"
+	i=0
+	for t in old new; do
+		if [ "$TIER" = both ] || [ "$TIER" = "$t" ]; then
+			i=$((i + 1))
+			echo "---- 档位 $i: $(tier_label "$t") ----"
+			echo "  镜像: $(tier_image_url "$t")（缓存到 $OUT_DIR/images/，qemu-img resize +6G）"
+			echo "  cloud-init: cloud-localds 生成 seed（临时 ed25519 key，ci 用户免密 sudo）"
+			echo "  QEMU: qemu-system-x86_64 $(qemu_accel_args) -m ${VM_MEM_MB} -smp ${VM_CPUS} \\"
+			echo "        -drive file=<image>,format=qcow2,if=virtio -cdrom <seed> -display none \\"
+			echo "        -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$((PORT_BASE + i - 1))-:22 -device virtio-net-pci,netdev=n0 \\"
+			echo "        -serial file:<证据目录>/console.log"
+			echo "  VM 内: cloud-init 就绪 + 时间同步 → 装 bpftool → 基线快照 → -doctor →"
+			echo "         -probe all -ttl 45s → 就绪等待（逐探针终态事件，≤${PROBE_WINDOW}s）→"
+			echo "         during 快照 → SIGKILL → after 快照 → 残留 id 对拍（非空即败）"
+		fi
+	done
+	echo "== 计划结束（真实执行建议在 CI nightly/manual：.github/workflows/ebpf-kernel-matrix.yaml）=="
+	exit 0
+fi
+
+# ---- 真实执行的依赖 ----
+if ! command -v jq >/dev/null 2>&1; then
+	die "缺少依赖：jq（CI ubuntu runner 自带；本机调试需安装）"
+fi
+SENSOR_BIN="$(resolve_sensor)"
+log "传感器: $SENSOR_BIN"
+
+# 共享的临时 ssh key（放在 OUT_DIR，不进 evidence artifact）
+SSH_KEY="$OUT_DIR/matrix-key"
+if [ ! -f "$SSH_KEY" ]; then
+	ssh-keygen -t ed25519 -N "" -f "$SSH_KEY" -C ebpf-kernel-matrix -q
+fi
+PUBKEY="$(cat "$SSH_KEY.pub")"
+
+SSH_OPTS=(-i "$SSH_KEY"
+	-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+	-o ConnectTimeout=8 -o ServerAliveInterval=15 -o LogLevel=ERROR)
+
 
 # ---- 执行 ----
 i=0
@@ -535,16 +806,14 @@ done
 {
 	echo "# eBPF 内核矩阵证据汇总"
 	echo
-	echo "生成时间: $(date -u '+%Y-%m-%dT%H:%M:%SZ')；传感器: $(basename "$SENSOR_BIN")"
+	echo "生成时间: $(date -u '+%Y-%m-%dT%H:%M:%SZ')；传感器: $(basename "$SENSOR_BIN")；就绪窗口: ${PROBE_WINDOW}s"
 	echo
-	echo "| 档位 | 内核 | supported | 探针决策 | 远端断言 |"
-	echo "| --- | --- | --- | --- | --- |"
+	echo "| 档位 | 内核 | supported | attach | 降级 | FAIL | NOTE | 判定 |"
+	echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
 	for t in old new; do
 		art="$EVID/$t/ebpf-matrix"
-		if [ -f "$art/doctor.json" ]; then
-			ok_n="$(grep -c '^ok' "$art/assertions.txt" 2>/dev/null || true)"
-			fail_n="$(grep -c '^FAIL' "$art/assertions.txt" 2>/dev/null || true)"
-			echo "| $(tier_label "$t") | $(head -1 "$art/kernel.txt") | $(jq -r .supported "$art/doctor.json") | $(jq -r '[.probes[] | "\(.probe):\(.enabled)"] | join(" ")' "$art/doctor.json") | ${ok_n:-0} ok / ${fail_n:-0} fail |"
+		if [ -f "$art/summary.json" ]; then
+			jq -r '"| " + .label + " | " + .kernel + " | " + (.supported|tostring) + " | " + (.attached|tostring) + " | " + (.degraded|tostring) + " | " + (.failed|tostring) + " | " + (.noted|tostring) + " | " + .verdict + " |"' "$art/summary.json"
 		fi
 	done
 	echo
@@ -553,13 +822,18 @@ done
 		if [ -d "$art" ]; then
 			echo "## $(tier_label "$t")"
 			echo
+			echo "### 逐探针对账"
+			echo
+			if [ -f "$art/summary.json" ]; then
+				echo "| 探针 | doctor 判定 | 事件 | 结论 | 原因 |"
+				echo "| --- | --- | --- | --- | --- |"
+				jq -r '.probes[] | "| " + .probe + " | " + (.doctor_enabled|tostring) + " | " + .event + " | " + .verdict + " | " + ((.reason // "") | .[0:80]) + " |"' "$art/summary.json"
+			fi
+			echo
+			echo "### 断言明细"
+			echo
 			echo '```'
 			cat "$art/assertions.txt" 2>/dev/null || echo "（无断言记录）"
-			echo '```'
-			echo
-			echo "降级明细（doctor 决策）:"
-			echo '```json'
-			jq -c '.probes[]' "$art/doctor.json" 2>/dev/null || echo "（无）"
 			echo '```'
 			echo
 		fi

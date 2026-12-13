@@ -113,6 +113,12 @@ expect_fail "push-helm 缺 chart"     "chart 不存在"       bash scripts/push-
 # ebpf-sensor 插件收集在镜像导出之前（issue #4），错误路径不需要 docker
 expect_fail "offline-bundle ebpf-sensor 路径不存在" "找不到 ebpf_sensor 二进制" \
     bash scripts/build-offline-bundle.sh --no-images --no-chart --ebpf-sensor /nonexistent
+# 内核矩阵判定语义自测（夹具对账，无 QEMU；runner 自带 jq）
+if command -v jq >/dev/null 2>&1; then
+    expect_ok "ebpf-matrix 判定语义自测" bash scripts/ci/ebpf-kernel-matrix.sh --self-test
+else
+    echo "skip: 无 jq（ebpf-matrix 自测跳过）"
+fi
 # checksums 不依赖 cosign，真实执行路径可直接测
 TMPDIR_SELFTEST="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_SELFTEST"' EXIT
