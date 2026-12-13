@@ -15,6 +15,9 @@
 #
 # 退出码：0 = 无漂移或 no-op（无可达集群/缺工具）；1 = 用法错误；
 #         2 = 检测到漂移；3 = 对拍执行失败（渲染异常、kubectl 报错）。
+# 本文件的 `A && B || C` 恒为参数校验 + C 必然 exit（同 selftest.sh 约定）；
+# CI 旧版 shellcheck 仍按 info 报 SC2015，故按仓约定全文件禁用。
+# shellcheck disable=SC2015
 set -euo pipefail
 
 MODE=chart
