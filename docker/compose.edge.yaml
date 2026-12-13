@@ -1,0 +1,42 @@
+# Edge 部署档（issue #8）：弱网 / 间歇连接 / 资源受限场景的 compose overlay。
+#
+# 用法（overlay 合并进 base；不带本文件时 base 行为完全不变）：
+#   docker compose -f compose.yaml -f compose.edge.yaml --profile edge up -d
+#
+# Edge 边界（详见 docs/deploy-edge.md 三模式矩阵）：
+#   必选  manage-service（控制面，SQLite 默认）+ manage-agent（本机受管）
+#   默认裁掉 manage-frontend（控制台）与 ai-service（LLM 上游弱网不可达）——
+#   挂到显式 profile，不激活就不起；需要时 --profile console / --profile ai 拉起。
+#   mysql 仍是可选 profile（Edge 允许站点本地 MySQL）；clickhouse 不在 Edge 范围
+#   （Helm 侧 mode=edge 对 clickhouse.enabled 渲染期报错，compose 侧不挂即不启）。
+#
+# 资源预算（声明值，详见 docs/deploy-edge.md「资源预算」一节）：
+#   容器内存合计 ≤ 1 GiB（service 512m + agent 256m + 可选 console 256m）
+#   CPU 合计 ≤ 1.5 核。mem_limit / cpus 由 compose 强制执行；
+#   磁盘与带宽预算（数据卷 ≤ 10 GiB、常态上行 ≤ 1 Mbps）compose 无法强制，
+#   仅作运维约定，由部署方在宿主机/网关侧执行。
+services:
+  manage-service:
+    mem_limit: 512m
+    cpus: 0.75
+
+  # Edge 默认不拉控制台：本地只留 API，运维走中心控制台或 API（弱网省带宽/内存）。
+  # 显式 `--profile console` 可拉起（此时资源预算按 console 256m 计入）。
+  manage-frontend:
+    profiles: ["console"]
+    mem_limit: 256m
+    cpus: 0.25
+
+  # Edge 默认不拉 AI 助手：LLM 上游在间歇连接下不可用，避免常驻空转与密钥外发失败。
+  # 显式 `--profile ai` 可拉起。
+  ai-service:
+    profiles: ["ai"]
+    mem_limit: 256m
+    cpus: 0.5
+
+  # Edge 必选受管节点（与 base 的 observability 档并存：--profile edge 激活本档，
+  # --profile observability 激活 eBPF 观测档，可同时给）。
+  manage-agent:
+    profiles: ["edge"]
+    mem_limit: 256m
+    cpus: 0.5

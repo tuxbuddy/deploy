@@ -1,5 +1,8 @@
 # manage-frontend（控制台）。挂载 ConfigMap 覆盖镜像内 nginx 配置，
 # 由其反代 /api 与 /repo 到 manage-service —— 与 compose 行为一致。
+# frontend.enabled=false（Edge 模式默认，见 values-edge.yaml）时整个文件不渲染；
+# 此时 ingress.enabled 必须一并为 false（ingress.yaml 渲染期校验）。
+{{- if .Values.frontend.enabled -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -72,3 +75,4 @@ spec:
     - name: http
       port: 80
       targetPort: http
+{{- end }}

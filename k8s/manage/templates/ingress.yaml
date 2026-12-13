@@ -1,5 +1,10 @@
 {{- if .Values.ingress.enabled -}}
 # 控制台入口：全部流量走 frontend（其 nginx 反代 /api、/repo 到 manage-service）。
+# 入口指向 frontend Service，控制台关掉时 ingress 必须一并关（渲染期校验，
+# Edge 模式默认 frontend.enabled=false + ingress.enabled=false）。
+{{- if not .Values.frontend.enabled -}}
+{{- fail "ingress.enabled=true 需要 frontend.enabled=true（入口后端是控制台 Service）；Edge 模式关控制台时请同时设 ingress.enabled=false，或用 --set frontend.enabled=true 重新打开控制台" }}
+{{- end -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

@@ -1,7 +1,10 @@
 # manage-service（控制面）。
 # standalone（默认）：SQLite 单写者 → 1 副本 + Recreate；
 # cluster：replicas > 1 + RollingUpdate，要求外置关系库（mysql.enabled 或
-# extraEnv.DB_DRIVER），渲染期拒绝「SQLite + 多副本」的非法组合。
+# extraEnv.DB_DRIVER），渲染期拒绝「SQLite + 多副本」的非法组合；
+# edge（issue #8）：显式 mode=edge，单副本 + 无 ClickHouse，非法组合同样渲染期拒绝
+#（与下述 SQLite 校验同一套风格，组合规则见 _helpers.tpl manage.validateMode）。
+{{- include "manage.validateMode" . }}
 {{- $replicas := int .Values.service.replicas }}
 {{- if and (ge $replicas 2) (ne (include "manage.externalDbEnabled" .) "true") }}
 {{- fail "service.replicas > 1 需要外置关系库（mysql.enabled=true 或 service.extraEnv.DB_DRIVER 指向外部 MySQL/PostgreSQL）；SQLite 为单写者，只支持 1 副本（standalone 模式）" }}

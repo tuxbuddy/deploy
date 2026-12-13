@@ -1,0 +1,41 @@
+# Edge 部署预设（issue #8）：弱网 / 间歇连接 / 资源受限场景的 values profile。
+# 与 values.yaml 的关系：只覆盖差异项，其余沿用默认；不带本文件时 chart 行为不变。
+#
+# 用法（secrets 三项仍必填，给在 my-values.yaml 或 --set）：
+#   helm install manage ./k8s/manage -n manage --create-namespace \
+#     -f k8s/manage/values-edge.yaml -f my-values.yaml
+#
+# 模式组合在渲染期校验（_helpers.tpl manage.validateMode，与 SQLite 多副本校验同一套）：
+#   - mode=edge + replicas>1        → 报错（Edge 单副本单写者）
+#   - mode=edge + clickhouse.enabled → 报错（Edge 预算不含指标落库）
+#   - frontend.enabled=false + ingress.enabled=true → 报错（ingress.yaml）
+#
+# 三模式边界、可达性假设、更新/回滚路径见 docs/deploy-edge.md。
+
+mode: edge                # 显式声明 Edge 模式（不声明则按 replicas 推断 standalone/cluster）
+
+service:
+  replicas: 1             # Edge 单副本；改成 >1 会被渲染期校验拒绝
+  resources:              # 资源预算（上限声明，k8s 侧由 limits 强制执行）
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  storage:
+    size: 10Gi            # Edge 磁盘预算：数据卷 ≤ 10Gi（SQLite + 物料 + 发布树）
+
+frontend:
+  enabled: false          # Edge 边界：默认裁掉控制台（对应 compose edge overlay 的 profile 裁剪）
+                          # 需要本地控制台时：--set frontend.enabled=true --set ingress.enabled=true
+
+ingress:
+  enabled: false          # 边缘站点通常无 ingress controller；且入口后端是控制台，控制台关则入口必须关
+
+clickhouse:
+  enabled: false          # Edge 不含指标落库（显式写出；mode=edge 下 true 会渲染期报错）
+
+# manage-agent 不在此预设里默认开启：多数边缘节点按 docs/agent-install.md 用 systemd
+# 装宿主机 agent（节点侧离线自治见 manage-agent#43）；要在集群内起 agent DaemonSet 时
+# 追加 --set agent.enabled=true --set agent.registerToken=<注册令牌>（或走 existingSecret）。

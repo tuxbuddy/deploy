@@ -1,6 +1,7 @@
 # Docker Compose 部署
 
-> Kubernetes 部署见 [deploy-k8s.md](deploy-k8s.md)（Helm，组件开关与本文的 compose profile 一一对应）。
+> Kubernetes 部署见 [deploy-k8s.md](deploy-k8s.md)（Helm，组件开关与本文的 compose profile 一一对应）；
+> 弱网 / 间歇连接 / 资源受限的 **Edge 模式**见 [deploy-edge.md](deploy-edge.md)（compose overlay：`docker/compose.edge.yaml`）。
 
 ## 前置要求
 

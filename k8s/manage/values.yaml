@@ -4,6 +4,16 @@
 
 fullnameOverride: ""   # 不含 "manage" 的 release 名时资源会带 chart 后缀；也可直接指定前缀
 
+# ===== 运行模式（issue #8）：standalone（默认）/ cluster / edge =====
+# 留空自动推断，与历史行为一致：replicas > 1 → cluster，否则 standalone。
+# Edge（弱网 / 间歇连接 / 资源受限）显式声明：-f k8s/manage/values-edge.yaml
+# （或 --set mode=edge）。模式组合在渲染期校验（_helpers.tpl manage.validateMode）：
+#   edge + replicas > 1        → 报错（Edge 单副本单写者）
+#   edge + clickhouse.enabled  → 报错（Edge 预算不含指标落库）
+#   frontend.enabled=false + ingress.enabled=true → 报错（入口指向不存在的控制台）
+# 三模式边界与资源预算见 docs/deploy-edge.md。
+mode: ""
+
 image:
   registry: ghcr.io/tuxbuddy
   pullPolicy: IfNotPresent
@@ -24,8 +34,9 @@ secrets:
   clickhousePassword: ""
 
 service:
-  # ===== 运行模式：standalone（默认）/ cluster =====
+  # ===== 运行模式（顶层 mode 字段）：standalone（默认）/ cluster / edge =====
   # standalone：SQLite 单写者 → 1 副本 + Recreate（升级有短暂中断，单机场景可接受）。
+  # edge：显式 mode=edge（见顶层注释与 values-edge.yaml），单副本、无 ClickHouse。
   # cluster：replicas > 1 + RollingUpdate，前置条件（缺一不可，渲染期校验）：
   #   1. 外部数据库：mysql.enabled=true，或 service.extraEnv.DB_DRIVER 指向外部 MySQL/PostgreSQL；
   #      （clickhouse 只是指标库，不能替代关系库，不算外置）
@@ -78,6 +89,7 @@ service:
   extraVolumeMounts: []      # 原样透传到 manage-service 容器
 
 frontend:
+  enabled: true         # 控制台开关；Edge 模式默认关（values-edge.yaml），关时 ingress 必须一并关
   resources:
     requests:
       cpu: 50m

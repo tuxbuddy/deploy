@@ -2,6 +2,9 @@
 
 用 Helm chart 部署 manage 套件。chart 位于 `k8s/manage/`，默认基线与 compose 默认一致（service + frontend + ingress，SQLite）。
 
+> 弱网 / 间歇连接 / 资源受限的 **Edge 模式**（`mode: edge`，values 预设 `k8s/manage/values-edge.yaml`）
+> 见 [deploy-edge.md](deploy-edge.md)；本文第 9 节的模式校验含 Edge 组合。
+
 | 组合 | 安装参数 | 对应 compose |
 | --- | --- | --- |
 | 基线（SQLite） | 默认 | `docker compose up -d` |
@@ -197,12 +200,13 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 
 ## 9. HA（cluster 模式，多副本）
 
-chart 支持两种运行模式，由 `service.replicas` 与数据库配置组合决定，渲染期校验组合合法性（非法组合 `helm template` 直接报错）：
+chart 支持三种运行模式（顶层 `mode` 字段，留空按 `service.replicas` 与数据库配置推断 standalone/cluster；edge 只能显式声明），渲染期校验组合合法性（非法组合 `helm template` 直接报错）：
 
 | 模式 | 组合 | 更新策略 | 适用 |
 | --- | --- | --- | --- |
 | standalone（默认） | SQLite + `replicas: 1` | Recreate | 个人 / 小规模；升级有秒级中断 |
 | cluster | 外置 MySQL/PostgreSQL + `replicas >= 2` | RollingUpdate（零中断） | 生产 / 企业 |
+| edge | 显式 `mode: edge`（`-f values-edge.yaml`）+ 单副本 + 无 ClickHouse + 默认无控制台 | Recreate | 弱网 / 间歇连接 / 资源受限的边缘站点，见 [deploy-edge.md](deploy-edge.md) |
 
 ### 前置条件（缺一不可）
 
