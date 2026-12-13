@@ -143,14 +143,21 @@ if wait_health; then ok "控制面 /health 就绪"; else fail "安装后 /health
 
 echo "== 2. admin 登录 =="
 # 登录结果只断言成功即可（恢复后第 8 步会再登录一次）
-admin_login >/dev/null && ok "admin 登录成功" || { fail "admin 登录失败"; die "无法继续"; }
+ADMIN_TOKEN="$(admin_login)" && ok "admin 登录成功" || { fail "admin 登录失败"; die "无法继续"; }
 
-echo "== 3. agent 注册 + 心跳 =="
+echo "== 3. agent 注册 + 心跳（release 模式仅一次性令牌：先建 mrt_ 令牌再注册）=="
+# manage-service#2 起 release 缺省 AGENT_ONETIME_TOKEN_ONLY=true，共享令牌注册路径
+# 关闭（共享令牌仅回退模式可用）。E2E 走真实发版形态：admin 铸一枚一次性令牌注册。
+ONE_TIME_TOKEN="$(curl -fsS -X POST http://127.0.0.1:$SERVICE_PORT/api/v1/agent-register-tokens \
+    -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+    -d '{"description":"fullchain-e2e","ttl_hours":1}' \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["token_value"])')"
+[ -n "$ONE_TIME_TOKEN" ] && ok "一次性注册令牌铸造成功" || { fail "一次性令牌铸造失败"; die "无法继续"; }
 AGENT_UUID="e2e-$(head -c8 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 REG_BODY="{\"agent_uuid\":\"$AGENT_UUID\",\"hostname\":\"e2e-restore-probe\",\"ip\":\"10.0.0.42\",\"mac\":\"aa:bb:cc:dd:ee:01\",\"os_name\":\"e2e\",\"os_family\":\"linux\",\"os_version_id\":\"1\",\"arch\":\"amd64\",\"agent_version\":\"e2e-v1\"}"
 REG_OUT="$(curl -fsS -X POST http://127.0.0.1:$SERVICE_PORT/api/v1/agents/register \
-    -H "X-Agent-Token: $REGISTER_TOKEN" -H 'Content-Type: application/json' -d "$REG_BODY")" \
-    && ok "注册请求成功" || { fail "agent 注册失败"; die "无法继续"; }
+    -H "X-Register-Token: $ONE_TIME_TOKEN" -H 'Content-Type: application/json' -d "$REG_BODY")" \
+    && ok "注册请求成功（一次性令牌）" || { fail "agent 注册失败"; die "无法继续"; }
 read -r AGENT_ID AGENT_TOKEN <<EOF
 $(printf '%s' "$REG_OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); a=d["data"]["agent"]; print(a["id"], d["data"]["agent_token"])')
 EOF
