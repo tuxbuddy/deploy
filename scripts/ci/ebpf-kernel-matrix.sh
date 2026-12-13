@@ -25,7 +25,18 @@
 #      VM）：fio 经 apt 安装（装不上降级脚本内置 dd 回退，不判失败）→
 #      PROBE=blockio/vfs/irq 逐场景跑 DURATION=30s 负载 → 分别与
 #      /proc/diskstats、pgmajfault、/proc/softirqs+/proc/interrupts 差值对账
-#      → assertions.txt 记 ok/FAIL CORRECTNESS 行（场景 SKIP 只记不败档）。
+#      → assertions.txt 记 ok/FAIL CORRECTNESS 行（场景 SKIP 只记不败档）；
+#   5) perf 常驻开销压测（PERF=1 选择性启用，manage-agent #52；默认关，
+#      保持 vfs 校验类 dispatch 的纯净）：每档正确性场景之后追加一段 soak——
+#      pre 环境基线 10s → -probe all 常驻（profile_oncpu -profile-duration 60s
+#      到时限自动卸载 = 按需探针开销峰值窗）→ 无外部负载稳态（新档 300s =
+#      判据2 的 5 分钟均值口径）→ 轻负载窗（loopback ping 洪泛 + fsync 突发，
+#      与 irq 场景同款负载的节奏化轻量版）→ TTL 看门狗卸载全部常驻探针后的
+#      回落观察窗 30s → SIGTERM 优雅退出。/proc/<pid>/{status,stat} + /proc/stat
+#      每 10s 采样 → perf-sensor.csv（证据回传）。门槛判定在主机侧 assert_tier：
+#      rss_peak ≤50MiB、cpu_steady ≤1%（单核稳态均值）、按需/TTL 卸载回落、
+#      优雅退出——新档（全量档）硬判 FAIL PERF，旧档（降级档）同口径只记
+#      info 对照不作硬判定（降级路径不同，产品门槛针对全量档；报告说明该选择）。
 #
 # 判定语义（逐探针对账，不硬编码数量等式——探针集合随上游演进自动适应）：
 #   doctor(enabled)  + started 事件            → PASS-ATTACHED（真 attach）
@@ -50,8 +61,12 @@
 # 证据（artifact）：$OUT/evidence/<tier>/ebpf-matrix/ 下 doctor.json / probe.out /
 # bpftool-{prog,map}-{baseline,during,after}.txt / kernel.txt / assertions.txt /
 # correctness-<probe>.txt（场景日志+对账明细）与 correctness/<probe>/（场景
-# OUT_DIR：sensor-*.jsonl、*-reconcile.txt、fio.log 等），
-# 串口启动日志 console.log，汇总 $OUT/evidence/matrix-report.md 与 matrix-result.json。
+# OUT_DIR：sensor-*.jsonl、*-reconcile.txt、fio.log 等）；PERF=1 时另有
+# perf-sensor.csv（10s/行采样曲线：elapsed,phase,rss,lck,utime,stime,cpu,sys）、
+# perf.env（时间线参数 + 退出方式）、perf-probe.out{,.err}（soak 期事件流，
+# 含 profile.artifact 卸载产物）、bpftool-prog-perf_after.txt（TTL 卸载后残留）；
+# 串口启动日志 console.log，汇总 $OUT/evidence/matrix-report.md（含 perf 曲线
+# 表与指标）与 matrix-result.json（各档 summary.json 的 perf 字段随 tiers[] 汇入）。
 # 云镜像缓存在 $OUT/images/（不进 artifact）。
 #
 # 诚实声明：脚本与 workflow（nightly/manual，不在 PR 路径）已做结构化验证
@@ -66,6 +81,7 @@
 #   scripts/ci/ebpf-kernel-matrix.sh --bundle dist/offline-bundle-x  # 传感器取自离线包
 #   scripts/ci/ebpf-kernel-matrix.sh --sensor PATH                   # 直接指定 ebpf_sensor 二进制
 #   scripts/ci/ebpf-kernel-matrix.sh --out DIR --ssh-timeout 1500 --probe-window 25
+#   PERF=1 scripts/ci/ebpf-kernel-matrix.sh                            # 追加 perf 常驻开销压测阶段（#52）
 #
 # 退出码：0 = 全部档位通过；1 = 用法/依赖/传感器缺失或自测失败；
 #         2 = 存在档位验证失败（证据已落盘，assertions.txt 标明哪项）。
@@ -89,6 +105,14 @@ VM_CPUS=2
 VM_MEM_MB=2048
 RUN_FAILURES=0
 CURRENT_QEMU_PID=""
+# perf 压测阶段（issue manage-agent #52；--perf / PERF=1 选择性启用，默认关）
+PERF="${PERF:-0}"
+PERF_SOAK_S="${PERF_SOAK_S:-}"   # soak 秒数；缺省按档位 new=420 / old=240
+# perf 时间线常量——与 REMOTE_TEST 远端段内的 PS/LL/SS/TL 硬编码保持一致
+PROFILE_S=60            # profile_oncpu -profile-duration：按需采样到时限自动卸载
+LOAD_LEN=60             # 轻负载窗（ping 洪泛 + fsync 突发）秒数
+SAMPLE_S=10             # /proc 采样间隔（秒/行）
+TAIL_S=30               # TTL 看门狗卸载后的回落观察窗秒数
 
 log() { echo "[matrix] $*"; }
 die() { echo "[matrix] $*" >&2; exit 1; }
@@ -98,7 +122,7 @@ usage() {
 用法: scripts/ci/ebpf-kernel-matrix.sh [--tier old|new|both] [--out DIR]
                     [--bundle DIR | --sensor PATH] [--scenarios PATH] [--dry-run]
                     [--self-test] [--keep-vm] [--ssh-timeout SEC]
-                    [--probe-window SEC] [--port-base N]
+                    [--probe-window SEC] [--port-base N] [--perf] [--perf-soak SEC]
   --tier          old（Debian 11 / 5.10 降级档）| new（Ubuntu 24.04 / 6.8 全量档）| both（默认）
   --bundle DIR    离线安装包目录（agent/plugins/ebpf_sensor/ebpf_sensor 为传感器来源）
   --sensor PATH   直接指定 ebpf_sensor 二进制（优先于 --bundle）
@@ -108,6 +132,9 @@ usage() {
   --self-test     用内置夹具验证逐探针判定语义（无需 QEMU/jq 之外的依赖）
   --probe-window  SIGKILL 前的就绪等待窗口秒数（默认 25；TTL 45s 兜底）
   --keep-vm       验证后不关 VM（调试用；脚本收尾的 trap 仍会杀掉 QEMU 进程）
+  --perf          perf 常驻开销压测阶段（issue manage-agent #52；等价 PERF=1，
+                  每档 +5~9 分钟：RSS/CPU 门槛 + 按需探针卸载回落曲线）
+  --perf-soak SEC perf soak 秒数（缺省 new=420 / old=240；亦可用 PERF_SOAK_S 环境变量）
 EOF
 }
 
@@ -137,6 +164,8 @@ while [ $# -gt 0 ]; do
 		--ssh-timeout)  [ $# -ge 2 ] || die "缺参数值：--ssh-timeout"; SSH_TIMEOUT="$2"; shift 2 ;;
 		--probe-window) [ $# -ge 2 ] || die "缺参数值：--probe-window"; PROBE_WINDOW="$2"; shift 2 ;;
 		--port-base)    [ $# -ge 2 ] || die "缺参数值：--port-base"; PORT_BASE="$2"; shift 2 ;;
+		--perf)         PERF=1; shift ;;
+		--perf-soak)    [ $# -ge 2 ] || die "缺参数值：--perf-soak"; PERF_SOAK_S="$2"; shift 2 ;;
 		--dry-run)      DRY_RUN=1; shift ;;
 		--self-test)    SELF_TEST=1; shift ;;
 		--keep-vm)      KEEP_VM=1; shift ;;
@@ -151,6 +180,14 @@ case "$TIER" in
 esac
 case "$PROBE_WINDOW" in
 	''|*[!0-9]*) die "--probe-window 需要正整数秒" ;;
+esac
+case "$PERF" in
+	0|1) ;;
+	*) die "PERF 只支持 0|1（--perf 或 PERF=1 启用压测阶段）" ;;
+esac
+case "$PERF_SOAK_S" in
+	'') ;;
+	*[!0-9]*) die "--perf-soak/PERF_SOAK_S 需要正整数秒" ;;
 esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -238,6 +275,7 @@ REMOTE_TEST='
 set -u
 SENSOR="$1"; TTL_S="$2"; INTERVAL="$3"; TIER="$4"; WINDOW="$5"
 COR_DUR="$6"; COR_INT="$7"
+PERF="${8:-0}"; SOAK_S="${9:-0}"
 ART=/var/tmp/ebpf-matrix
 mkdir -p "$ART"
 exec 2>"$ART/remote.err"
@@ -439,6 +477,162 @@ for CP in blockio vfs irq; do
 	fi
 done
 
+# ---- perf 常驻开销压测（PERF=1 opt-in；issue manage-agent #52）----
+# 时间线（SOAK_S 秒；PS/LL/SS/TL 常量与主机侧 PROFILE_S/LOAD_LEN/SAMPLE_S/
+# TAIL_S 保持一致）：
+#   (0,60]              profile_oncpu 按需采样活跃 + 全部常驻探针 → 开销峰值窗
+#   (60,LOAD_START]     无外部负载常驻稳态（新档 300s = 判据2 的 5 分钟均值口径）
+#   (LOAD_START,SOAK_S] 轻负载窗（loopback ping 洪泛 + fsync 突发，irq 场景同款负载）
+#   (SOAK_S,+30]        TTL 看门狗卸载全部常驻探针后的回落观察窗
+# 采样 /proc/<pid>/{status,stat} + /proc/stat 每 10s → perf-sensor.csv；随后
+# SIGTERM 优雅退出（exit_mode 记 perf.env）。门槛判定统一在主机侧 assert_tier
+# （远端只采集，同 A1-A4/CORRECTNESS 口径）。
+if [ "${PERF:-0}" = "1" ]; then
+	PS=60
+	LL=60
+	SS=10
+	TL=30
+	if [ "$SOAK_S" -lt $((PS + LL + 120)) ]; then
+		SOAK_S=$((PS + LL + 120))
+	fi
+	LOAD_START=$((SOAK_S - LL))
+	HZ="$(getconf CLK_TCK 2>/dev/null || echo 100)"
+	echo "==> perf 压测 soak=${SOAK_S}s：profile ${PS}s → 稳态至 ${LOAD_START}s → 轻负载 ${LL}s → TTL 回落 ${TL}s"
+	echo "elapsed_s,phase,rss_kb,vm_lck_kb,utime,stime,cpu_pct,sys_cpu_pct" > "$ART/perf-sensor.csv"
+
+	# pre 行：传感器启动前 10s 环境基线（系统 CPU 对照；进程尚不存在，RSS/memlock=0）
+	read -r _ a1 a2 a3 a4 a5 a6 a7 a8 _ <<< "$(head -1 /proc/stat)"
+	pt=$((a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8))
+	pbusy=$((pt - a4 - a5))
+	sleep "$SS"
+	read -r _ b1 b2 b3 b4 b5 b6 b7 b8 _ <<< "$(head -1 /proc/stat)"
+	bt=$((b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8))
+	bbusy=$((bt - b4 - b5))
+	pre_sys="$(awk -v x=$((bbusy - pbusy)) -v y=$((bt - pt)) "BEGIN{printf \"%.2f\", (y > 0 ? x * 100 / y : 0)}")"
+	printf "0,pre,0,0,0,0,0,%s\n" "$pre_sys" >> "$ART/perf-sensor.csv"
+
+	# 轻负载生成器（LOAD_START 起；窗口内 ping 洪泛 ≤10s + 4M fsync 写，节奏化）
+	(
+		sleep "$LOAD_START"
+		load_end=$(( $(date +%s) + LL ))
+		while :; do
+			now=$(( $(date +%s) ))
+			if [ "$now" -ge "$load_end" ]; then
+				break
+			fi
+			remain=$((load_end - now))
+			w=10
+			if [ "$remain" -lt "$w" ]; then
+				w=$remain
+			fi
+			if command -v ping >/dev/null 2>&1; then
+				ping -f -w "$w" 127.0.0.1 >/dev/null 2>&1 || true
+			fi
+			dd if=/dev/zero of="$ART/perf-load.tmp" bs=1M count=4 conv=fsync status=none 2>/dev/null || true
+			sleep 5
+		done
+		rm -f "$ART/perf-load.tmp"
+	) &
+	WL_PID=$!
+
+	/usr/local/bin/ebpf_sensor -probe all -interval "${SS}s" -ttl "${SOAK_S}s" \
+		-profile-duration "${PS}s" > "$ART/perf-probe.out" 2> "$ART/perf-probe.err" &
+	PERF_SPID=$!
+
+	# 采样循环：先睡后采——t=本行覆盖区间 [t-SS, t] 的末端秒（首行 t=SS 覆盖
+	# [0,SS]，相位窗与真实墙钟对齐）；传感器进程消失即停（短 CSV 由主机侧
+	# 「稳态采样不足」判 FAIL，不会静默漏判）。
+	prev_u=0
+	prev_s=0
+	prev_cb=0
+	prev_ct=0
+	prev_wall=$(date +%s)
+	t=0
+	while [ "$t" -lt $((SOAK_S + TL)) ]; do
+		sleep "$SS"
+		t=$((t + SS))
+		if [ ! -r "/proc/$PERF_SPID/stat" ]; then
+			echo "perf: 传感器在 t=${t}s 前消失，提前结束采样"
+			break
+		fi
+		now=$(date +%s)
+		dt=$((now - prev_wall))
+		if [ "$dt" -le 0 ]; then
+			dt=1
+		fi
+		rss="$(grep "^VmRSS:" "/proc/$PERF_SPID/status" 2>/dev/null | tr -cd "0-9")"
+		lck="$(grep "^VmLck:" "/proc/$PERF_SPID/status" 2>/dev/null | tr -cd "0-9")"
+		_stat="$(cat "/proc/$PERF_SPID/stat")"
+		_rest="${_stat##*) }"
+		# shellcheck disable=SC2086  # /proc/pid/stat 按空白分词：去 pid/comm 后 utime/stime 为 12/13 字段
+		set -- $_rest
+		u="${12}"
+		s="${13}"
+		read -r _c c1 c2 c3 c4 c5 c6 c7 c8 _c9 _c10 <<< "$(head -1 /proc/stat)"
+		ct=$((c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8))
+		cb=$((ct - c4 - c5))
+		if [ "$t" -le "$PS" ]; then
+			phase=ondemand
+		elif [ "$t" -le $((PS + 60)) ]; then
+			phase=recovery
+		elif [ "$t" -le "$LOAD_START" ]; then
+			phase=steady
+		elif [ "$t" -le "$SOAK_S" ]; then
+			phase=load
+		else
+			phase=ttlunload
+		fi
+		cpu="$(awk -v x=$(( (u - prev_u) + (s - prev_s) )) -v hz="$HZ" -v d="$dt" "BEGIN{printf \"%.2f\", x * 100 / hz / d}")"
+		scpu="$(awk -v x=$((cb - prev_cb)) -v y=$((ct - prev_ct)) "BEGIN{printf \"%.2f\", (y > 0 ? x * 100 / y : 0)}")"
+		printf "%s,%s,%s,%s,%s,%s,%s,%s\n" "$t" "$phase" "${rss:-0}" "${lck:-0}" "$u" "$s" "$cpu" "$scpu" >> "$ART/perf-sensor.csv"
+		prev_u=$u
+		prev_s=$s
+		prev_cb=$cb
+		prev_ct=$ct
+		prev_wall=$now
+	done
+
+	kill "$WL_PID" 2>/dev/null || true
+	rm -f "$ART/perf-load.tmp"
+
+	# TTL（SOAK_S）已由看门狗卸载全部常驻探针；随后 SIGTERM 走优雅卸载路径退出
+	if kill -0 "$PERF_SPID" 2>/dev/null; then
+		exit_mode=term
+		kill -TERM "$PERF_SPID" 2>/dev/null || true
+		_dl=$(( $(date +%s) + 60 ))
+		while kill -0 "$PERF_SPID" 2>/dev/null; do
+			if [ "$(date +%s)" -ge "$_dl" ]; then
+				exit_mode=forced
+				kill -9 "$PERF_SPID" 2>/dev/null || true
+				break
+			fi
+			sleep 2
+		done
+	else
+		exit_mode=died
+	fi
+	wait "$PERF_SPID" 2>/dev/null || true
+
+	# TTL 卸载后残留对拍（info 证据：正确性场景在此之前运行过，不作门槛）
+	snapshot perf_after
+	PROG_PERF_RES=$(comm -13 <(ids < "$ART/bpftool-prog-baseline.txt" | sort) \
+		<(ids < "$ART/bpftool-prog-perf_after.txt" | sort) | wc -l | tr -d " ")
+	ROWS=$(($(wc -l < "$ART/perf-sensor.csv") - 1))
+	{
+		echo "tier=$TIER"
+		echo "soak_s=$SOAK_S"
+		echo "profile_s=$PS"
+		echo "load_start=$LOAD_START"
+		echo "sample_s=$SS"
+		echo "tail_s=$TL"
+		echo "hz=$HZ"
+		echo "exit_mode=$exit_mode"
+		echo "rows=$ROWS"
+		echo "prog_res_after=$PROG_PERF_RES"
+	} > "$ART/perf.env"
+	note "info PERF params tier=$TIER soak=${SOAK_S}s profile=${PS}s load_start=${LOAD_START}s tail=${TL}s sample=${SS}s rows=$ROWS exit_mode=$exit_mode prog_res_after=$PROG_PERF_RES csv=perf-sensor.csv"
+fi
+
 cat "$ART/assertions.txt"
 exit $RC
 '
@@ -458,6 +652,51 @@ self_test() {
 		echo "x86_64" >> "$root/$1/ebpf-matrix/kernel.txt"
 		echo "kernel=test" > "$root/$1/ebpf-matrix/summary.env"
 		: > "$root/$1/ebpf-matrix/assertions.txt"
+	}
+
+	# perf 夹具（issue #52）：perf-sensor.csv（pre+ondemand+recovery+steady+
+	# load+ttlunload 各窗行数与真实时间线一致：recovery+steady=12 行 ≥10 的
+	# 稳态样本下限）+ perf.env + perf-probe.out（profile_oncpu 启动事件，
+	# $5=1 时附 profile.artifact 卸载产物）。
+	#   $1=夹具名 $2=峰值 rss_kb（ondemand 行） $3=稳态 cpu_pct
+	#   $4=exit_mode（term|forced） $5=是否附 profile.artifact（1|0）
+	mk_perf() {
+		local d="$root/$1/ebpf-matrix" csv t
+		csv="$d/perf-sensor.csv"
+		echo "elapsed_s,phase,rss_kb,vm_lck_kb,utime,stime,cpu_pct,sys_cpu_pct" > "$csv"
+		echo "0,pre,0,0,0,0,0,1.20" >> "$csv"
+		for t in 10 20 30 40 50 60; do
+			echo "$t,ondemand,$2,10240,100,50,1.50,3.00" >> "$csv"
+		done
+		for t in 70 80 90 100 110 120; do
+			echo "$t,recovery,29000,10240,150,80,$3,2.00" >> "$csv"
+		done
+		for t in 130 140 150 160 170 180; do
+			echo "$t,steady,29000,10240,200,110,$3,2.00" >> "$csv"
+		done
+		for t in 190 200 210 220 230 240; do
+			echo "$t,load,30000,10240,400,220,3.00,12.00" >> "$csv"
+		done
+		for t in 250 260 270; do
+			echo "$t,ttlunload,28000,0,450,240,0.20,2.00" >> "$csv"
+		done
+		{
+			echo "tier=new"
+			echo "soak_s=240"
+			echo "profile_s=60"
+			echo "load_start=180"
+			echo "sample_s=10"
+			echo "tail_s=30"
+			echo "hz=100"
+			echo "exit_mode=$4"
+			echo "rows=28"
+			echo "prog_res_after=0"
+		} > "$d/perf.env"
+		echo '{"phase":"runner-started","probe":["sched","blockio","profile","offcpu"],"record":"probe.status"}' > "$d/perf-probe.out"
+		echo '{"phase":"started","probe":"profile_oncpu","record":"probe.status"}' >> "$d/perf-probe.out"
+		if [ "$5" = 1 ]; then
+			echo '{"record":"profile.artifact","probe":"profile_oncpu","samples":1234}' >> "$d/perf-probe.out"
+		fi
 	}
 
 	# A: 全量档回归样例（首跑实况）：3 started + 3 failed（doctor 判可用）→ 必 FAIL
@@ -533,6 +772,27 @@ self_test() {
 '
 	echo "ok   CORRECTNESS blockio PASS=0 FAIL=0 WARN=0 SKIP=1（明细 correctness-blockio.txt）" \
 		> "$root/correctness-skip/ebpf-matrix/assertions.txt"
+	# H: perf 全量档达标样例（RSS/CPU 达标 + profile 到时限卸载 + 优雅退出）→ new pass
+	mk_fixture "perf-ok" \
+'{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"blockio_latency","enabled":true,"quality":"valid","transport":"ringbuf"}]}' \
+'{"phase":"runner-started","probe":["sched","blockio"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+{"phase":"started","probe":"blockio_latency","record":"probe.status"}
+'
+	mk_perf "perf-ok" 30000 0.40 term 1
+	# I: perf 全量档超限样例（RSS/CPU 双超 + profile 未卸载 + 强杀退出）→ new 必 FAIL；
+	#    同夹具跑 old 档 → 降级对照只记 info，不作硬判定（门槛语义回归）
+	mk_fixture "perf-fail" \
+'{"supported":true,"report":{"kernel_release":"5.10.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"blockio_latency","enabled":true,"quality":"valid","transport":"ringbuf"}]}' \
+'{"phase":"runner-started","probe":["sched","blockio"],"record":"probe.status"}
+{"phase":"started","probe":"sched_runqlat","record":"probe.status"}
+{"phase":"started","probe":"blockio_latency","record":"probe.status"}
+'
+	mk_perf "perf-fail" 70000 2.50 forced 0
 
 	check() { # $1=夹具名 $2=期望档位 $3=期望结果(pass|fail) $4=需包含的断言子串（可空）
 		local rc=0
@@ -564,6 +824,13 @@ self_test() {
 	check "degrade-bad"     old fail "基线探针未 attach"
 	check "correctness-fail" new fail "FAIL 正确性场景"
 	check "correctness-skip" new pass "ok   CORRECTNESS blockio"
+	# perf 门槛判定语义（issue #52）：新档硬判（RSS/CPU/卸载回落/退出方式），
+	# 旧档同数据只记 info 对照（info PERF 不败档）
+	check "perf-ok"   new pass "ok   PERF rss_peak"
+	check "perf-fail" new fail "FAIL PERF rss_peak"
+	check "perf-fail" new fail "FAIL PERF cpu_steady"
+	check "perf-fail" new fail "FAIL PERF 退出方式=forced"
+	check "perf-fail" old pass "info PERF 对照档"
 
 	rm -rf "$root"
 	if [ "$fail" -gt 0 ]; then
@@ -665,10 +932,27 @@ run_tier() {
 	# 5) 二进制 + 场景脚本入 VM + 远端验证（单会话；参数经 bash -s -- 传入）
 	scp "${SSH_OPTS[@]}" -P "$port" "$SENSOR_BIN" "ci@127.0.0.1:/tmp/ebpf_sensor" >/dev/null
 	scp "${SSH_OPTS[@]}" -P "$port" "$SCENARIOS_SCRIPT" "ci@127.0.0.1:/tmp/correctness-scenarios.sh" >/dev/null
-	log "[$tier] 运行 VM 内验证（doctor → probe → 就绪等待 ${PROBE_WINDOW}s → SIGKILL → bpftool 对拍 → 正确性场景 blockio/vfs/irq）"
+	# perf 压测（PERF=1）：soak 秒数缺省按档位（new=420 / old=240），可被
+	# PERF_SOAK_S / --perf-soak 覆盖；soak 为 0 时远端 perf 段整体跳过。
+	local perf_flag="$PERF" perf_soak=0
+	if [ "$PERF" = 1 ]; then
+		perf_soak="${PERF_SOAK_S:-}"
+		if [ -z "$perf_soak" ]; then
+			if [ "$tier" = new ]; then
+				perf_soak=420
+			else
+				perf_soak=240
+			fi
+		fi
+	fi
+	local perf_desc=""
+	if [ "$PERF" = 1 ]; then
+		perf_desc=" → perf 压测 soak ${perf_soak}s"
+	fi
+	log "[$tier] 运行 VM 内验证（doctor → probe → 就绪等待 ${PROBE_WINDOW}s → SIGKILL → bpftool 对拍 → 正确性场景 blockio/vfs/irq${perf_desc}）"
 	local tier_rc=0
 	set +e
-	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier $PROBE_WINDOW $CORRECTNESS_DURATION $CORRECTNESS_INTERVAL"
+	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier $PROBE_WINDOW $CORRECTNESS_DURATION $CORRECTNESS_INTERVAL $perf_flag $perf_soak"
 	tier_rc=$?
 	set -e
 
@@ -844,6 +1128,168 @@ assert_tier() {
 		ok=0
 	fi
 
+	# ---- perf 常驻开销压测判定（issue manage-agent #52；PERF=1 时远端产出）----
+	# 证据：perf-sensor.csv（10s/行，phase=pre/ondemand/recovery/steady/load/
+	# ttlunload）+ perf.env（时间线/退出方式）+ perf-probe.out（profile.artifact
+	# 卸载产物）。门槛语义：
+	#   new 全量档硬判——判据1 rss_peak≤50MiB；判据2 cpu_steady≤1%（单核，
+	#   稳态窗 recovery+steady ≥300s 均值）；判据3 按需 profile_oncpu 到时限
+	#   卸载（profile.artifact）+ RSS 回落、TTL 卸载后 memlock 回落、SIGTERM
+	#   优雅退出、稳态采样不缺行；任一超限写 FAIL PERF 行（档位必败）。
+	#   old 降级档同口径只记 info 对照——降级路径不同，产品门槛（1.0 发布门槛
+	#   #4）针对全量档；对照数值进 summary.json/perf 曲线供跨档比较。
+	local perf_json=""
+	if [ -f "$art/perf-sensor.csv" ] && [ -f "$art/perf.env" ]; then
+		local pm kv kk vv
+		local rows=0 rss_peak_kb=0 st_n=0 rss_steady_mean_kb=0 lck_steady_mean_kb=0
+		local lck_after_max_kb=0 cpu_steady_pct=0 cpu_steady_max_pct=0
+		local cpu_ondemand_max_pct=0 cpu_load_pct=0 sys_steady_pct=0 sys_load_pct=0
+		local recover_s=-1
+		local profile_s soak_s exit_mode
+		profile_s="$(grep "^profile_s=" "$art/perf.env" | head -1 | cut -d= -f2)"
+		soak_s="$(grep "^soak_s=" "$art/perf.env" | head -1 | cut -d= -f2)"
+		exit_mode="$(grep "^exit_mode=" "$art/perf.env" | head -1 | cut -d= -f2)"
+		[ -n "$profile_s" ] || profile_s=60
+		[ -n "$soak_s" ] || soak_s=0
+		[ -n "$exit_mode" ] || exit_mode=unknown
+		# 指标两遍读 CSV：先按 phase 聚合均值/峰值，再找 profile 卸载后
+		# 首个回落到稳态均值 1.05× 内的采样点（recover_s = 该点 t - profile_s）
+		pm="$(awk -F, -v ps="$profile_s" '
+			NR == 1 { next }
+			{
+				cnt++
+				t[cnt] = $1 + 0; ph[cnt] = $2; rss[cnt] = $3 + 0
+				lck[cnt] = $4 + 0; cpu[cnt] = $7 + 0; sys[cnt] = $8 + 0
+			}
+			END {
+				peak = 0; st_n = 0; st_rss = 0; st_lck = 0; st_cpu = 0; st_sys = 0; st_max = 0
+				on_n = 0; on_max = 0; ld_n = 0; ld_cpu = 0; ld_sys = 0; tu_lck = 0
+				for (i = 1; i <= cnt; i++) {
+					if (ph[i] == "pre") continue
+					if (rss[i] > peak) peak = rss[i]
+					if (ph[i] == "ondemand") { on_n++; if (cpu[i] > on_max) on_max = cpu[i] }
+					else if (ph[i] == "recovery" || ph[i] == "steady") {
+						st_n++; st_rss += rss[i]; st_lck += lck[i]; st_cpu += cpu[i]; st_sys += sys[i]
+						if (cpu[i] > st_max) st_max = cpu[i]
+					}
+					else if (ph[i] == "load") { ld_n++; ld_cpu += cpu[i]; ld_sys += sys[i] }
+					else if (ph[i] == "ttlunload") { if (lck[i] > tu_lck) tu_lck = lck[i] }
+				}
+				st_mean = (st_n > 0 ? st_rss / st_n : 0)
+				rec = -1
+				if (st_mean > 0) {
+					for (i = 1; i <= cnt; i++) {
+						if (t[i] > ps && ph[i] != "pre" && rss[i] <= st_mean * 1.05) {
+							rec = t[i] - ps
+							break
+						}
+					}
+				}
+				printf "rows=%d rss_peak_kb=%d st_n=%d rss_steady_mean_kb=%.0f lck_steady_mean_kb=%.0f lck_after_max_kb=%d cpu_steady_pct=%.2f cpu_steady_max_pct=%.2f cpu_ondemand_max_pct=%.2f cpu_load_pct=%.2f sys_steady_pct=%.2f sys_load_pct=%.2f recover_s=%d\n", \
+					cnt, peak, st_n, st_mean, (st_n > 0 ? st_lck / st_n : 0), tu_lck, \
+					(st_n > 0 ? st_cpu / st_n : 0), st_max, on_max, \
+					(ld_n > 0 ? ld_cpu / ld_n : 0), (st_n > 0 ? st_sys / st_n : 0), \
+					(ld_n > 0 ? ld_sys / ld_n : 0), rec
+			}' "$art/perf-sensor.csv")"
+		for kv in $pm; do
+			kk="${kv%%=*}"
+			vv="${kv#*=}"
+			case "$kk" in
+				rows) rows="$vv" ;;
+				rss_peak_kb) rss_peak_kb="$vv" ;;
+				st_n) st_n="$vv" ;;
+				rss_steady_mean_kb) rss_steady_mean_kb="$vv" ;;
+				lck_steady_mean_kb) lck_steady_mean_kb="$vv" ;;
+				lck_after_max_kb) lck_after_max_kb="$vv" ;;
+				cpu_steady_pct) cpu_steady_pct="$vv" ;;
+				cpu_steady_max_pct) cpu_steady_max_pct="$vv" ;;
+				cpu_ondemand_max_pct) cpu_ondemand_max_pct="$vv" ;;
+				cpu_load_pct) cpu_load_pct="$vv" ;;
+				sys_steady_pct) sys_steady_pct="$vv" ;;
+				sys_load_pct) sys_load_pct="$vv" ;;
+				recover_s) recover_s="$vv" ;;
+			esac
+		done
+		local rss_peak_mib rss_mean_mib lck_mean_mib
+		rss_peak_mib="$(awk -v k="$rss_peak_kb" "BEGIN{printf \"%.1f\", k / 1024}")"
+		rss_mean_mib="$(awk -v k="$rss_steady_mean_kb" "BEGIN{printf \"%.1f\", k / 1024}")"
+		lck_mean_mib="$(awk -v k="$lck_steady_mean_kb" "BEGIN{printf \"%.1f\", k / 1024}")"
+
+		# 按需探针 profile_oncpu 的启动/到时限卸载证据（事件流在 perf-probe.out）
+		local prof_started=0 prof_art=0 prof_reason=""
+		if [ -f "$art/perf-probe.out" ]; then
+			prof_started="$(jq -s '[.[] | select(.record=="probe.status" and .probe=="profile_oncpu" and .phase=="started")] | length' "$art/perf-probe.out" 2>/dev/null)" || prof_started=0
+			prof_art="$(jq -s '[.[] | select(.record=="profile.artifact")] | length' "$art/perf-probe.out" 2>/dev/null)" || prof_art=0
+			prof_reason="$(jq -r '[.[] | select(.record=="probe.status" and .probe=="profile_oncpu" and (.phase=="failed" or .phase=="skipped"))][0].reason // ""' "$art/perf-probe.out" 2>/dev/null)" || prof_reason=""
+		fi
+		[ -n "$prof_started" ] || prof_started=0
+		[ -n "$prof_art" ] || prof_art=0
+
+		echo "info PERF metrics rows=$rows rss_peak=${rss_peak_mib}MiB rss_steady_mean=${rss_mean_mib}MiB lck_steady_mean=${lck_mean_mib}MiB lck_after_max=${lck_after_max_kb}KB cpu_steady=${cpu_steady_pct}% cpu_steady_max=${cpu_steady_max_pct}% cpu_ondemand_max=${cpu_ondemand_max_pct}% cpu_load=${cpu_load_pct}% sys_steady=${sys_steady_pct}% sys_load=${sys_load_pct}% recover_s=$recover_s profile_started=$prof_started profile_unloaded=$prof_art exit_mode=$exit_mode" >> "$art/assertions.txt"
+
+		local perf_ok=1
+		if [ "$tier" = new ]; then
+			# 判据2 前置：稳态采样不缺行（缺行=传感器中途退出，无法出 5 分钟均值）
+			if [ "$st_n" -lt 10 ]; then
+				echo "FAIL PERF 稳态采样不足：recovery/steady 行=$st_n < 10（传感器可能中途退出，明细 perf-sensor.csv）" >> "$art/assertions.txt"
+				perf_ok=0
+			fi
+			# 判据1：常驻态 RSS ≤ 50MiB
+			if [ "$rss_peak_kb" -gt 51200 ]; then
+				echo "FAIL PERF rss_peak=${rss_peak_mib}MiB > 50MiB（#52 判据1 常驻态 RSS）" >> "$art/assertions.txt"
+				perf_ok=0
+			fi
+			# 判据2：稳态 CPU ≤ 1%（单核，稳态窗均值）
+			if awk -v c="$cpu_steady_pct" 'BEGIN{exit !(c > 1.0)}'; then
+				echo "FAIL PERF cpu_steady=${cpu_steady_pct}% > 1%（#52 判据2 单核稳态均值，窗口=$((st_n * 10))s）" >> "$art/assertions.txt"
+				perf_ok=0
+			fi
+			# 判据3：按需探针到时限卸载 + 回落曲线
+			if [ "$prof_started" -gt 0 ] && [ "$prof_art" -eq 0 ]; then
+				echo "FAIL PERF profile_oncpu 已启动但无 profile.artifact（到时限卸载未发生，#52 判据3）" >> "$art/assertions.txt"
+				perf_ok=0
+			fi
+			if [ "$prof_started" -gt 0 ] && [ "$recover_s" -lt 0 ] \
+				&& awk -v p="$rss_peak_kb" -v m="$rss_steady_mean_kb" 'BEGIN{exit !(m > 0 && p > m * 1.2)}'; then
+				echo "FAIL PERF 按需探针卸载后 RSS 未回落（峰值 ${rss_peak_mib}MiB > 稳态均值 1.2×，#52 判据3）" >> "$art/assertions.txt"
+				perf_ok=0
+			fi
+			# 判据3：TTL 限时卸载后 memlock（BPF map 计费）回落
+			if [ "$lck_steady_mean_kb" -gt 1024 ] && [ "$((lck_after_max_kb * 10))" -gt "$lck_steady_mean_kb" ]; then
+				echo "FAIL PERF TTL 卸载后 memlock 未回落：lck_after_max=${lck_after_max_kb}KB vs 稳态均值 ${lck_steady_mean_kb}KB（#52 判据3）" >> "$art/assertions.txt"
+				perf_ok=0
+			fi
+			# 退出方式：SIGTERM 优雅卸载（forced/died = 卸载路径异常）
+			if [ "$exit_mode" != "term" ]; then
+				echo "FAIL PERF 退出方式=${exit_mode}（期望 term=SIGTERM 优雅卸载，#52 判据3）" >> "$art/assertions.txt"
+				perf_ok=0
+			fi
+			if [ "$prof_started" -eq 0 ]; then
+				echo "info PERF profile_oncpu 未启动（reason=${prof_reason:-无事件}）——按需探针回落曲线本档不适用" >> "$art/assertions.txt"
+			fi
+			if [ "$perf_ok" = 1 ]; then
+				echo "ok   PERF rss_peak=${rss_peak_mib}MiB cpu_steady=${cpu_steady_pct}% recover_s=${recover_s}s exit_mode=${exit_mode}（#52 判据1/2/3 通过）" >> "$art/assertions.txt"
+			fi
+		else
+			echo "info PERF 对照档（降级路径不同，不作硬判定） rss_peak=${rss_peak_mib}MiB cpu_steady=${cpu_steady_pct}% cpu_ondemand_max=${cpu_ondemand_max_pct}% cpu_load=${cpu_load_pct}% recover_s=${recover_s}s exit_mode=$exit_mode" >> "$art/assertions.txt"
+			if [ "$prof_started" -eq 0 ]; then
+				echo "info PERF profile_oncpu 未启动（reason=${prof_reason:-无事件}）——按需探针回落曲线本档不适用" >> "$art/assertions.txt"
+			fi
+		fi
+		if [ "$perf_ok" = 0 ]; then
+			ok=0
+		fi
+		perf_json="$(printf '{"rows":%s,"soak_s":%s,"rss_peak_kb":%s,"rss_steady_mean_kb":%s,"lck_steady_mean_kb":%s,"lck_after_max_kb":%s,"cpu_steady_pct":%s,"cpu_steady_max_pct":%s,"cpu_ondemand_max_pct":%s,"cpu_load_pct":%s,"sys_steady_pct":%s,"recover_s":%s,"profile_started":%s,"profile_unloaded":%s,"exit_mode":"%s","gate":"%s","gate_hard":%s}' \
+			"$rows" "$soak_s" "$rss_peak_kb" "$rss_steady_mean_kb" "$lck_steady_mean_kb" \
+			"$lck_after_max_kb" "$cpu_steady_pct" "$cpu_steady_max_pct" "$cpu_ondemand_max_pct" \
+			"$cpu_load_pct" "$sys_steady_pct" "$recover_s" \
+			"$([ "$prof_started" -gt 0 ] && echo true || echo false)" \
+			"$([ "$prof_art" -gt 0 ] && echo true || echo false)" \
+			"$exit_mode" \
+			"$([ "$tier" = new ] && { [ "$perf_ok" = 1 ] && echo pass || echo fail; } || echo info)" \
+			"$([ "$tier" = new ] && echo true || echo false)")"
+	fi
+
 	# 档位 summary.json（机器可读证据）
 	{
 		echo "{"
@@ -857,6 +1303,9 @@ assert_tier() {
 		echo "  \"noted\": $n_note,"
 		echo "  \"correctness_ok\": $n_cor_ok,"
 		echo "  \"correctness_fail\": $n_cor_fail,"
+		if [ -n "$perf_json" ]; then
+			echo "  \"perf\": $perf_json,"
+		fi
 		echo "  \"verdict\": \"$(if [ "$ok" = 1 ]; then echo pass; else echo fail; fi)\","
 		echo "  \"probes\": [$probes_json]"
 		echo "}"
@@ -909,6 +1358,18 @@ if [ "$DRY_RUN" = 1 ]; then
 	echo "  判定: 场景脚本 exit 0→ok CORRECTNESS（含 SKIP，不败档）；exit 1/2→FAIL CORRECTNESS（档位必败）；"
 	echo "        主机侧 assert_tier 计 correctness_ok/correctness_fail 进 summary.json"
 	echo "  证据: evidence/<tier>/ebpf-matrix/correctness-<probe>.txt + correctness/<probe>/"
+	if [ "$PERF" = 1 ]; then
+		echo "perf 常驻开销压测阶段（PERF=1，排在正确性场景之后，每档追加；默认关）:"
+		echo "  时间线: pre 环境基线 10s → -probe all（profile_oncpu ${PROFILE_S}s 到时限自动卸载=按需探针峰值窗）→"
+		echo "          无负载稳态（新档 soak=420 时 [60,360]s = 300s，即判据2 的 5 分钟均值口径；旧档 soak=240 对照）→"
+		echo "          轻负载窗 ${LOAD_LEN}s（loopback ping 洪泛 + fsync 突发）→ TTL 看门狗卸载回落 ${TAIL_S}s → SIGTERM 退出"
+		echo "  采样: /proc/<pid>/{status,stat} + /proc/stat 每 ${SAMPLE_S}s → perf-sensor.csv（+ perf.env / perf-probe.out）"
+		echo "  门槛: rss_peak≤50MiB、cpu_steady≤1%（单核稳态均值）、按需/TTL 卸载回落、优雅退出——"
+		echo "        新档（全量档）硬判 FAIL PERF（败档）；旧档（降级档）同口径只记 info 对照（降级路径不同）"
+		echo "  soak 秒数: new=420 / old=240${PERF_SOAK_S:+（--perf-soak/PERF_SOAK_S 覆盖为 ${PERF_SOAK_S}）}"
+	else
+		echo "perf 压测阶段: 跳过（PERF=0；--perf 或 PERF=1 启用，工作流 workflow_dispatch 的 perf 输入）"
+	fi
 	i=0
 	for t in old new; do
 		if [ "$TIER" = both ] || [ "$TIER" = "$t" ]; then
@@ -968,12 +1429,12 @@ done
 	echo
 	echo "生成时间: $(date -u '+%Y-%m-%dT%H:%M:%SZ')；传感器: $(basename "$SENSOR_BIN")；就绪窗口: ${PROBE_WINDOW}s"
 	echo
-	echo "| 档位 | 内核 | supported | attach | 降级 | FAIL | NOTE | 正确性 ok | 正确性 FAIL | 判定 |"
-	echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+	echo "| 档位 | 内核 | supported | attach | 降级 | FAIL | NOTE | 正确性 ok | 正确性 FAIL | perf rss_peak / cpu_steady | 判定 |"
+	echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
 	for t in old new; do
 		art="$EVID/$t/ebpf-matrix"
 		if [ -f "$art/summary.json" ]; then
-			jq -r '"| " + .label + " | " + .kernel + " | " + (.supported|tostring) + " | " + (.attached|tostring) + " | " + (.degraded|tostring) + " | " + (.failed|tostring) + " | " + (.noted|tostring) + " | " + ((.correctness_ok // 0)|tostring) + " | " + ((.correctness_fail // 0)|tostring) + " | " + .verdict + " |"' "$art/summary.json"
+			jq -r '"| " + .label + " | " + .kernel + " | " + (.supported|tostring) + " | " + (.attached|tostring) + " | " + (.degraded|tostring) + " | " + (.failed|tostring) + " | " + (.noted|tostring) + " | " + ((.correctness_ok // 0)|tostring) + " | " + ((.correctness_fail // 0)|tostring) + " | " + (if .perf then (((.perf.rss_peak_kb / 102.4 | round) / 10 | tostring) + "MiB / " + (.perf.cpu_steady_pct | tostring) + "% (" + .perf.gate + ")") else "—" end) + " | " + .verdict + " |"' "$art/summary.json"
 		fi
 	done
 	echo
@@ -996,6 +1457,23 @@ done
 			cat "$art/assertions.txt" 2>/dev/null || echo "（无断言记录）"
 			echo '```'
 			echo
+			# perf 压测曲线（PERF=1 时产出；issue #52 报告数据源）
+			if [ -f "$art/perf-sensor.csv" ]; then
+				echo "### perf 压测曲线（perf-sensor.csv 原样；phase: pre=环境基线 / ondemand=profile 活跃 / recovery=卸载后 / steady=常驻稳态 / load=轻负载 / ttlunload=TTL 卸载后）"
+				echo
+				echo '```csv'
+				cat "$art/perf-sensor.csv"
+				echo '```'
+				echo
+				if [ -f "$art/summary.json" ] && jq -e '.perf' "$art/summary.json" >/dev/null 2>&1; then
+					echo "### perf 指标与门槛（#52：rss_peak≤50MiB、cpu_steady≤1%；新档硬判 / 旧档 info 对照）"
+					echo
+					echo '```json'
+					jq '.perf' "$art/summary.json"
+					echo '```'
+					echo
+				fi
+			fi
 		fi
 	done
 } > "$EVID/matrix-report.md"

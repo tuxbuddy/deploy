@@ -6,6 +6,10 @@
 # → 正确性场景对账（correctness-scenarios.sh：blockio/vfs/irq 与 /proc 差值）。
 # PR 默认 CI（ci.yaml 的 bpf-bindings-check + lint-chart 断言）覆盖构建侧与
 # 部署侧；本 job 覆盖运行侧跨内核证据。
+# 手动 dispatch 可勾选 perf（默认 false）追加常驻开销压测阶段（manage-agent #52）：
+# 每档 soak 采样 RSS/CPU → 新档硬门槛（rss≤50MiB、稳态 cpu≤1%、按需探针卸载
+# 回落），旧档 info 对照；曲线与指标落 evidence（perf-sensor.csv、matrix-report.md
+# 的 perf 章节、summary.json 的 perf 字段），方法论见 docs/PERF_EBPF_MATRIX.md。
 #
 # 传感器来源：从 manage-agent 源码构建（插件 build.sh 为纯 Go 静态编译，
 # BPF 对象预编译入库，无需 clang），再经 build-offline-bundle.sh 组装成
@@ -18,6 +22,13 @@ on:
       tier:
         description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 both）
         default: both
+      perf:
+        # issue manage-agent #52：常驻开销压测（RSS/CPU 门槛 + 按需探针回落曲线），
+        # 默认关——保持 vfs 校验类手动 dispatch 的纯净；每档追加 5~9 分钟
+        # （soak new=420s / old=240s），60m job 上限内总时长 ≈26~34 分钟
+        description: 追加 perf 常驻开销压测阶段（#52；每档 +5~9 分钟）
+        type: boolean
+        default: false
       keep-vm:
         description: 调试：验证后保留 VM
         type: boolean
@@ -65,10 +76,12 @@ jobs:
           bash scripts/build-offline-bundle.sh --no-images --no-chart \
             --out dist/offline-bundle-matrix \
             --ebpf-sensor ../manage-agent/bin/plugins/ebpf_sensor
-      - name: "运行内核矩阵（tier: ${{ inputs.tier || 'both' }}）"
+      - name: "运行内核矩阵（tier: ${{ inputs.tier || 'both' }} / perf: ${{ inputs.perf || false }}）"
         working-directory: manage
         env:
           TIER: ${{ inputs.tier || 'both' }}
+          # PERF=1 启用常驻开销压测阶段（#52）；schedule/未勾选时为空 → 脚本按 0 处理
+          PERF: ${{ inputs.perf && '1' || '' }}
           KEEP_VM: ${{ inputs.keep-vm && '--keep-vm' || '' }}
         run: |
           set -euo pipefail
