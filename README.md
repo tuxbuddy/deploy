@@ -6,6 +6,8 @@ TuxBuddy manage 套件的**部署与说明文档**仓库：Docker Compose / syst
 
 在线文档站（VuePress）：**<https://tuxbuddy.github.io/manage/>**（源码在本仓库 `website/`，推送 main 自动发布）。
 
+> **产品定位**：Manage 是 TuxBuddy 三条产品线之一——**Linux 系统全生命周期健康管理与可观测平台**（企业级系统观测产品及统一发行）。组织定位：AI-Native Linux 系统可观测与故障诊断生态，Kubernetes 只做系统观测（[TuxBuddy#8](https://github.com/TuxBuddy/TuxBuddy/issues/8)）。
+
 ## 套件组成
 
 | 仓库 | 说明 | 语言/框架 |
