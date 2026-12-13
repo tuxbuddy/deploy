@@ -107,6 +107,47 @@ docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
 - **MySQL 只备份 `manage` 库**（mysqldump 单库）；恢复时 restore.sh 先重建库再导入 dump，mysql 容器未运行时跳过并保留 dump 待手工处理。
 - 全链路（含升级）E2E 覆盖范围见 `scripts/ci/fullchain-e2e.sh` 头注释；Kubernetes 部署的备份恢复见 [deploy-k8s.md](deploy-k8s.md) 第 7 节。
 
+## 8. eBPF 观测档（--profile observability）
+
+单机 compose 默认**不部署 agent、不授予任何特权**。需要内核级观测（CPU 调度延迟、块 IO 延迟、TCP 重传/RTT、OOM 与进程异常退出）时，用 observability 档显式拉起 manage-agent：
+
+```bash
+# 1) agent 配置（register_token 与 .env 的 AGENT_REGISTER_TOKEN 保持一致）
+cp agent-config.example.yaml agent-config.yaml && vim agent-config.yaml
+
+# 2) ebpf-sensor 插件二进制（agent 镜像只含主程序；纯 Go 静态编译，无需 clang）
+cd ../../manage-agent/plugins/ebpf-sensor && bash build.sh && cd -
+
+# 3) 拉起（默认 compose 完全不受影响）
+docker compose --profile observability up -d
+```
+
+档位声明的是**容器启动期**的能力与挂载（后加不了，所以显式列在 compose）：
+
+| 注入项 | 值 | 用途 |
+| --- | --- | --- |
+| `cap_add` | `CAP_BPF` + `CAP_PERFMON` | 内核 ≥5.8 的 BPF 系统调用与采样权限 |
+| `pid: host` | — | `/proc` 呈现宿主机进程，BPF 事件里的 host pid 才能对上 |
+| 挂载 | `/sys`（只读） | BTF（`/sys/kernel/btf`）、tracefs、cgroup |
+
+内核 <5.8 没有 `CAP_BPF` 语义：编辑 compose 取消 `CAP_SYS_ADMIN` 一行的注释（旧内核 eBPF 需要）。
+
+### 探针默认关闭与内核兼容范围
+
+- 插件配置随 `../../manage-agent/bin/plugin-conf/ebpf_sensor.yml` 挂进容器，**默认 `enable: false`**——即档位只给「能力面」，真正加载 BPF 程序要把该文件的 `enable` 改为 `true`（重启容器生效）。
+- 先在节点上验证能力矩阵（无需开档）：`docker compose --profile observability run --rm manage-agent ebpf_sensor -doctor`，输出结构化 JSON（能力探测 + 每探针 `enabled/quality/transport/reason` 决策）。
+
+| 探针 | 内核要求 | BTF | 缺失/不支持时的行为 |
+| --- | --- | --- | --- |
+| sched（CPU 调度延迟） | ≥4.19 | 不需要 | tracepoint 缺失的子功能自动降级 |
+| blockio（块 IO 延迟） | ≥4.19（4.19–6.6 布局一致） | 不需要 | 慢 IO 阈值可配；异常计数可观测 |
+| tcp（重传/RTT/建连） | ≥5.5 | **需要** | doctor 判定 `unsupported` 并给原因，不影响其他探针 |
+| oom（OOM/异常退出） | mark_victim ≥4.19；退出事件 ≥5.5 | 退出事件需要 | 无 BTF 时退出事件降级为仅计数（结构化标注） |
+| 事件通道 ringbuf | ≥5.8 | — | <5.8 自动回退 `perf_buffer` |
+
+- 降级永远显式可见且不影响 agent 心跳/资产上报；内核矩阵（Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档）的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh` 在 CI nightly/manual 持续产出。
+- 离线包可携带预编译探针（目标节点零编译依赖）：`./scripts/build-offline-bundle.sh --ebpf-sensor <build.sh 产物目录>`，见 [release.md](release.md)。
+
 ## 常见问题
 
 - **80 端口被占**：`.env` 改 `CONSOLE_PORT=8080`。

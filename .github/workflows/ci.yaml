@@ -101,6 +101,44 @@ jobs:
           E2E_WIPE_VOLUME: '1'
         run: bash scripts/ci/fullchain-e2e.sh
 
+  # bpf2go 生成代码防漂移（issue #4，tuxbuddy/manage-agent 的 ebpf-sensor）：
+  # 重跑上游 bpf-generate.sh（go generate），git diff/status 拦截「改了 .bpf.c
+  # 漏提交生成代码」。BPF 对象已预编译入库，本 job 不装内核头、不构建镜像、
+  # 不跑探针；ubuntu runner 的 apt clang 自带 BPF 目标后端。
+  bpf-bindings-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-agent
+          path: manage-agent
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: manage-agent/go.mod
+      - name: 安装 clang（BPF 后端）与 llvm-strip
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang llvm
+          clang --version | head -1
+      - name: 断言 clang 具备 BPF 目标（防 bpf-generate 静默跳过导致假绿）
+        run: echo 'int main(){}' | clang -target bpf -c -x c -o /dev/null -
+      - name: 重新生成 BPF Go 绑定
+        working-directory: manage-agent/plugins/ebpf-sensor
+        run: go generate ./...
+      - name: git diff/status 校验生成代码已提交
+        working-directory: manage-agent
+        run: |
+          set -euo pipefail
+          git diff --exit-code \
+            || { echo "::error::检测到 bpf2go 生成代码漂移：修改 .bpf.c 后未重新生成并提交生成产物（*_bpfel/_bpfeb 的 .go 与 .o）。请在 plugins/ebpf-sensor 下运行 go generate ./... 后一并提交"; git diff --stat; exit 1; }
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::生成产物有未跟踪/未提交的新文件（git diff 抓不到新增文件，这里兜底）"
+            git status --porcelain
+            exit 1
+          fi
+          echo "bpf 绑定无漂移"
+
   lint-chart:
     runs-on: ubuntu-latest
     steps:
@@ -112,7 +150,7 @@ jobs:
         run: ./scripts/sync-k8s-configs.sh
       - name: helm lint
         run: helm lint k8s/manage
-      - name: helm template 冒烟（基线 / full / existingSecret / 网关 / HA）
+      - name: helm template 冒烟（基线 / full / existingSecret / 网关 / HA / 观测档）
         run: |
           set -euo pipefail
           V="--set secrets.authJwtSecret=j --set secrets.adminInitialPassword=p --set secrets.agentRegisterToken=t"
@@ -142,13 +180,36 @@ jobs:
             echo "SQLite + replicas>1 应渲染失败"; exit 1
           fi
           grep -q "外置关系库" /tmp/invalid.err
+          # ===== eBPF 观测档安全默认值（issue #4）=====
+          # 断言在滤掉注释行后做：模板头注释会提到这些字面量，直接 grep 会假阳。
+          strip_comments() { grep -v '^[[:space:]]*#' "$1"; }
+          # 默认渲染（agent.enabled=false）：整个 chart 零特权、零 BPF 能力
+          ! strip_comments /tmp/base.yaml | grep -qE 'privileged: true|CAP_BPF'
+          # agent 开、观测档关：渲染 DaemonSet，但仍零能力零特权
+          helm template manage k8s/manage $V --set agent.enabled=true > /tmp/agent.yaml
+          grep -q "kind: DaemonSet" /tmp/agent.yaml
+          ! strip_comments /tmp/agent.yaml | grep -qE 'privileged: true|CAP_BPF'
+          # 观测档开：CAP_BPF/CAP_PERFMON + hostPID + /sys 只读挂载出现，
+          # 且依旧不得出现 privileged: true（能力集，不是全特权）
+          helm template manage k8s/manage $V --set agent.enabled=true \
+            --set agent.observability.enabled=true > /tmp/agent-obs.yaml
+          for pat in 'CAP_BPF' 'CAP_PERFMON' 'hostPID: true' 'path: /sys'; do
+            strip_comments /tmp/agent-obs.yaml | grep -q "$pat"
+          done
+          ! strip_comments /tmp/agent-obs.yaml | grep -q 'privileged: true'
+          # 令牌守卫：agent.enabled=true 但无令牌（existingSecret 绕开必填校验）→ 渲染期拒绝
+          if helm template manage k8s/manage --set existingSecret=ext --set agent.enabled=true \
+            >/dev/null 2>/tmp/agent-notoken.err; then
+            echo "agent 无令牌应渲染失败"; exit 1
+          fi
+          grep -q "agent.registerToken" /tmp/agent-notoken.err
           echo "template smoke OK"
 
   validate-compose:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: docker compose config（默认 + mysql + clickhouse profile）
+      - name: docker compose config（默认 + mysql + clickhouse + observability profile）
         run: |
           cd docker
           cp .env.example .env.ci
@@ -159,6 +220,13 @@ jobs:
           docker compose --env-file .env.ci config > /dev/null
           docker compose --env-file .env.ci --profile mysql config > /dev/null
           docker compose --env-file .env.ci --profile clickhouse config > /dev/null
+          docker compose --env-file .env.ci --profile observability config > /tmp/compose-obs.yaml
+          # 观测档安全默认值（issue #4）：默认渲染无 agent 服务、无 BPF 能力；
+          # observability 档显式声明 CAP_BPF，且任何档位不得出现 privileged: true
+          ! docker compose --env-file .env.ci config | grep -qE 'manage-agent|CAP_BPF'
+          docker compose --env-file .env.ci --profile observability config | grep -q 'CAP_BPF'
+          docker compose --env-file .env.ci --profile observability config | grep -q 'CAP_PERFMON'
+          ! docker compose --env-file .env.ci --profile observability config | grep -q 'privileged: true'
           rm .env.ci
 
   website-build:

@@ -1,0 +1,41 @@
+# manage-agent 配置 —— compose observability 档（docker/compose.yaml 文件尾）。
+# 用法：cp agent-config.example.yaml agent-config.yaml && vim agent-config.yaml
+#   register_token 与同目录 .env 的 AGENT_REGISTER_TOKEN 保持一致。
+#
+# 与 systemd 安装（scripts/install-agent.sh 自动生成）的差异：
+#   base_url 走 compose 网络内的 manage-service 服务名；容器内 DNS 可用。
+#   state_file 落在容器内 /opt/manage-agent/data（compose 未持久化该目录，
+#   重建容器会重新注册 —— 观测档本意是采集，资产身份变化可接受；
+#   需要稳定身份时自行加命名卷挂 /opt/manage-agent/data）。
+gateway_addrs: []
+heartbeat_interval_sec: 60
+
+data_dir: /opt/manage-agent/data
+plugins_conf_dir: /opt/manage-agent/plugin-conf
+
+log:
+  level: info
+  output: stdout
+
+control_plane:
+  enabled: true
+  base_url: "http://manage-service:18080"
+  register_token: "REPLACE_WITH_AGENT_REGISTER_TOKEN"
+  agent_token: ""
+  ca_file: ""
+  insecure_skip_verify: false
+  heartbeat_interval_sec: 60
+  apply_repositories: true
+  # compose 单机观测档：不做仓库下发/运维落盘（宿主机路径未挂载进容器）
+  repo_apply_root: ""
+  state_file: "/opt/manage-agent/data/http-agent-state.json"
+  execute_commands: false
+  command_host_root: ""
+  enable_ops: false
+  allow_plugin_management: false
+  allow_upgrade: false
+  allow_restart: false
+  allow_package_install: false
+  enable_metrics: true
+  metrics_interval_sec: 60
+  enable_inventory: false

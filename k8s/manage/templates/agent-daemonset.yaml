@@ -1,0 +1,118 @@
+# manage-agent DaemonSet（可选，默认关闭：agent.enabled=false 不渲染本文件）。
+#
+# 通用形态（issue #4 部署档位）：
+#   - Minimal（默认 observability.enabled=false）：capabilities drop ALL、
+#     无 hostPID、无宿主机挂载 —— 仅容器内采集与控制面通信，零特权；
+#   - Observability（observability.enabled=true）：显式注入 CAP_BPF/CAP_PERFMON、
+#     hostPID 与只读 /sys 挂载，供 ebpf-sensor 插件加载内核探针
+#     （探针开关另由 agent.observability.sensorEnable 控制，两级默认都关）。
+#     内核 <5.8 没有 CAP_BPF 语义，用 agent.observability.extraCapabilities
+#     显式追加 CAP_SYS_ADMIN；内核兼容范围见 docs/deploy-k8s.md 第 10 节。
+#
+# 已知边界（诚实声明）：
+#   - 上游 manage-agent 镜像只含主程序，不含 ebpf_sensor 插件二进制 —— chart 把
+#     插件配置（默认关闭）与能力面准备好后，插件二进制经 agent.extraVolumes/
+#     extraVolumeMounts 挂入（如 hostPath 到节点上 build.sh 的产物路径），或等
+#     上游镜像随插件打包；
+#   - 资产名上报为 Pod 名（非特权 Pod 无法像 43 变体那样 unshare UTS 改名）；
+#   - agent.state 在 emptyDir：Pod 重建即重新注册（观测档可接受，需稳定身份
+#     自行把 agent-data 换成 hostPath）。
+#
+# 43 离线集群的特权变体（hostNetwork + 挂宿主根 + UTS 改名等）不归本 chart 管，
+# 见 k8s/base/manage-agent.yaml（kustomize 路径）。
+{{- if .Values.agent.enabled }}
+{{- $fullname := include "manage.fullname" . }}
+{{- $obs := .Values.agent.observability }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $fullname }}-agent
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "manage.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: agent
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "manage.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: agent
+    spec:
+      {{- with .Values.agent.nodeSelector }}
+      nodeSelector:
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      {{- with .Values.agent.tolerations }}
+      tolerations:
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      {{- if $obs.enabled }}
+      # BPF 事件携带的是宿主机 pid，读 /proc 补全 victim/进程元数据必须与
+      # 宿主机同一 pid 命名空间，否则元数据张冠李戴。
+      hostPID: true
+      {{- end }}
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: manage-agent
+          image: "{{ .Values.image.registry }}/manage-agent:{{ .Values.agent.imageTag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["-config", "/opt/manage-agent/config.yaml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              {{- if $obs.enabled }}
+              # 内核 ≥5.8 的 eBPF 最小能力集；不是 privileged（CI 有渲染断言：
+              # 任何档位都不得渲染出 privileged: true）
+              add:
+                - CAP_BPF
+                - CAP_PERFMON
+                {{- range $obs.extraCapabilities }}
+                - {{ . }}
+                {{- end }}
+              {{- end }}
+          volumeMounts:
+            - name: agent-data
+              mountPath: /opt/manage-agent/data
+            - name: agent-config
+              mountPath: /opt/manage-agent
+              readOnly: true
+            {{- if $obs.enabled }}
+            - name: host-sys
+              mountPath: /sys
+              readOnly: true
+            {{- end }}
+{{- with .Values.agent.extraVolumeMounts }}
+{{ toYaml . | indent 12 }}
+{{- end }}
+          resources:
+{{ toYaml .Values.agent.resources | indent 12 }}
+      volumes:
+        - name: agent-data
+          emptyDir: {}
+        - name: agent-config
+          projected:
+            sources:
+              - secret:
+                  name: {{ $fullname }}-agent-config
+              - configMap:
+                  name: {{ $fullname }}-agent-plugins
+        {{- if $obs.enabled }}
+        - name: host-sys
+          hostPath:
+            path: /sys
+            type: Directory
+        {{- end }}
+{{- with .Values.agent.extraVolumes }}
+{{ toYaml . | indent 8 }}
+{{- end }}
+{{- end }}

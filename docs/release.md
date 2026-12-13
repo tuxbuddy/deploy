@@ -51,7 +51,7 @@ compatibility:                # 协议级兼容矩阵
 | ai-agent | ai | VERSION 文件 | 2.1.0（tag v2.1.0） | 三处一致，正面样例 |
 | bianque | ai | Go ldflags（version=dev） | rolling | 仓内常量 extapi/mcpserver 0.1.0 |
 | system-monitor | observability | Cargo.toml workspace version | 0.1.0 | MCP 2025-06-18 / bpf-event/v1 |
-| manage | docs | k8s/manage/Chart.yaml | 0.3.0（chart-v0.3.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
+| manage | docs | k8s/manage/Chart.yaml | 0.4.0（chart-v0.4.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
 | ai | docs | — | — | AI Suite 部署与产品站集中仓 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
@@ -68,7 +68,7 @@ compatibility:                # 协议级兼容矩阵
 | bpf_event_schema | system-monitor ↔ manage-agent | `bpf-event/v1`（黄金向量双语言同跑防漂移） |
 | mcp_contract | system-monitor ↔ ai-agent / ai-service | MCP `2025-06-18` / JSON-RPC `2.0` |
 | evidence_contract | system-monitor ↔ manage-service / ai-service | `evidence-contract/v1` |
-| chart_images | manage ↔ manage-service / manage-frontend | chart 0.3.0 ↔ 镜像 tag（values.image.*Tag） |
+| chart_images | manage ↔ manage-service / manage-frontend | chart 0.4.0 ↔ 镜像 tag（values.image.*Tag） |
 
 `verified_pairs` 是「**实际验证过的版本组合**」登记表，语义：
 
@@ -78,6 +78,23 @@ compatibility:                # 协议级兼容矩阵
   意味着该组合**尚未被验证过**，升级时需自行组合验证。
 - 契约升级流程：两侧新版本落地 → 组合验证通过 → 补录 verified_pairs →
   更新 `current`。禁止只改一侧。
+
+**eBPF 特性与内核矩阵（issue #4）**：ebpf-sensor 探针的行为强依赖目标内核
+（版本 / BTF / ringbuf，见 [deploy-k8s.md](deploy-k8s.md) 第 10 节兼容表），
+补录时同样以**实际运行证据**为准：
+
+- 证据来源：`ebpf-kernel-matrix` workflow（nightly/manual，不在 PR 路径）产出的
+  `matrix-report.md` / `matrix-result.json`——每档位含 doctor 能力决策、探针
+  attach/降级的结构化事件、SIGKILL 后 `bpftool` 无残留断言；自有环境跑
+  `scripts/ci/ebpf-kernel-matrix.sh` 所得等价证据亦可。
+- 补录纪律：矩阵通过（降级档 + 全量档断言全绿）之前 `verified_pairs` 保持为空
+  ——**不编造**；补录时覆盖的内核档位写在对应组织级 Release 的 PR 描述里，
+  列表本身仍只登记版本对。
+- 离线包可选纳入预编译探针：`./scripts/build-offline-bundle.sh --ebpf-sensor
+  <manage-agent plugins/ebpf-sensor build.sh 产物目录>`（未传时自动探测兄弟仓
+  产物，`--no-ebpf-sensor` 关闭）。BPF ELF 字节码随 Go 二进制一并进 sha256
+  清单与签名流程（见「供应链」节），签名覆盖即覆盖探针；插件默认配置
+  `enable: false` 随包携带（安全默认值）。
 
 ## 校验：check-release-consistency.py
 

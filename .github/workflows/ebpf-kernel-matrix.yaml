@@ -1,0 +1,86 @@
+# eBPF 多内核集成测试矩阵（issue manage#4）—— nightly / 手动触发，不在 PR 路径。
+#
+# QEMU 软件仿真可跑（无 /dev/kvm 自动 -accel tcg，慢但成立）；脚本内部对
+# 「降级档（Debian 11 / 5.10）」与「全量档（Ubuntu 24.04 / 6.8）」分别断言：
+# doctor 能力决策 → 探针 attach/降级结构化事件 → SIGKILL 后 bpftool 无残留。
+# PR 默认 CI（ci.yaml 的 bpf-bindings-check + lint-chart 断言）覆盖构建侧与
+# 部署侧；本 job 覆盖运行侧跨内核证据。
+#
+# 传感器来源：从 manage-agent 源码构建（插件 build.sh 为纯 Go 静态编译，
+# BPF 对象预编译入库，无需 clang），再经 build-offline-bundle.sh 组装成
+# 离线包目录交给矩阵脚本 —— 同时验证「离线包产出可直接装载预编译探针」。
+name: ebpf-kernel-matrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 both）
+        default: both
+      keep-vm:
+        description: 调试：验证后保留 VM
+        type: boolean
+        default: false
+  schedule:
+    # 每天 21:30 UTC（北京 05:30）夜间跑，避开 PR 高峰
+    - cron: "30 21 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  kernel-matrix:
+    runs-on: ubuntu-latest
+    # tcg 软件仿真下两次云镜像启动 + apt 安装，上限给足
+    timeout-minutes: 60
+    continue-on-error: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: manage
+      - name: 检出 manage-agent（传感器源码）
+        uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-agent
+          path: manage-agent
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: manage-agent/go.mod
+      - name: 安装 QEMU / cloud-image-utils / jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 cloud-image-utils jq
+          qemu-system-x86_64 --version | head -1
+      - name: 构建 ebpf-sensor 插件（预编译 BPF 对象，无需 clang）
+        working-directory: manage-agent/plugins/ebpf-sensor
+        run: bash build.sh
+      - name: 组装离线包（--no-images --no-chart，纳入预编译探针与默认关闭配置）
+        working-directory: manage
+        run: |
+          set -euo pipefail
+          # 插件目录直接指向 build.sh 产物（配置发现按 bin/{plugins/ebpf_sensor,plugin-conf} 布局）
+          ls -l ../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor
+          ls -l ../manage-agent/bin/plugin-conf/ebpf_sensor.yml
+          bash scripts/build-offline-bundle.sh --no-images --no-chart \
+            --out dist/offline-bundle-matrix \
+            --ebpf-sensor ../manage-agent/bin/plugins/ebpf_sensor
+      - name: "运行内核矩阵（tier: ${{ inputs.tier || 'both' }}）"
+        working-directory: manage
+        env:
+          TIER: ${{ inputs.tier || 'both' }}
+          KEEP_VM: ${{ inputs.keep-vm && '--keep-vm' || '' }}
+        run: |
+          set -euo pipefail
+          args=(--bundle dist/offline-bundle-matrix --out dist/ebpf-kernel-matrix)
+          if [ -n "$TIER" ] && [ "$TIER" != "both" ]; then args+=(--tier "$TIER"); fi
+          if [ -n "$KEEP_VM" ]; then args+=("$KEEP_VM"); fi
+          bash scripts/ci/ebpf-kernel-matrix.sh "${args[@]}"
+      - name: 上传证据 artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ebpf-kernel-matrix-evidence
+          path: |
+            manage/dist/ebpf-kernel-matrix/evidence/
+          if-no-files-found: warn
+          retention-days: 30

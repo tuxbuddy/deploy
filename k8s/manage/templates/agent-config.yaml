@@ -1,0 +1,70 @@
+# manage-agent 配置（可选，agent.enabled=false 不渲染）。
+#
+# Secret：agent 主配置 —— 令牌渲染进 Secret 不落明文到 values 文件
+# （与 k8s/agent-config.template.yaml 的 43 流程同纪律）。
+# ConfigMap：ebpf-sensor 插件配置，默认关闭（enable 取
+# agent.observability.sensorEnable，默认 false）——「配置就绪、探针不启用」，
+# 打开能力档后再显式放开探针。
+{{- if .Values.agent.enabled }}
+{{- $fullname := include "manage.fullname" . }}
+{{- $token := .Values.agent.registerToken | default .Values.secrets.agentRegisterToken }}
+{{- if not $token }}
+{{- fail "agent.enabled=true 需要 agent.registerToken 或 secrets.agentRegisterToken（agent 注册共享令牌）" }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $fullname }}-agent-config
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: agent
+stringData:
+  config.yaml: |
+    gateway_addrs: []
+    heartbeat_interval_sec: 60
+    data_dir: /opt/manage-agent/data
+    plugins_conf_dir: /opt/manage-agent/plugin-conf
+    log:
+      level: info
+      output: stdout
+    control_plane:
+      enabled: true
+      # 集群内 Service DNS；release 名不同前缀会变（manage.fullname）
+      base_url: "http://{{ $fullname }}-service:18080"
+      register_token: "{{ $token }}"
+      insecure_skip_verify: false
+      heartbeat_interval_sec: 60
+      apply_repositories: false
+      state_file: "/opt/manage-agent/data/http-agent-state.json"
+      execute_commands: false
+      command_host_root: ""
+      enable_ops: false
+      allow_plugin_management: false
+      allow_upgrade: false
+      allow_restart: false
+      allow_package_install: false
+      enable_metrics: true
+      metrics_interval_sec: 60
+      enable_inventory: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-agent-plugins
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: agent
+data:
+  # 与上游 manage-agent plugins/ebpf-sensor/ebpf_sensor.yml 同构；
+  # 常驻探针模式（#7 插件生命周期）落地前 enable 只影响插件 cron 周期执行：
+  # false = 仅能力探测可手动跑，true = 按下方 cron 周期执行 args。
+  ebpf_sensor.yml: |
+    name: ebpf_sensor
+    cron: "@every 1h"
+    exec_path: /opt/manage-agent/plugins/ebpf_sensor/ebpf_sensor
+    args: -doctor
+    timeout: 30
+    enable: {{ .Values.agent.observability.sensorEnable }}
+    run_on_boot: false
+    version: v0.2.0
+{{- end }}

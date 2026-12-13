@@ -10,6 +10,8 @@
 #   --tag TAG            镜像/chart tag（默认 latest，与 REGISTRY/TAG 环境变量等价）
 #   --registry PREFIX    镜像仓库前缀（默认 ghcr.io/tuxbuddy）
 #   --agent-dist DIR     agent 二进制目录（默认 ./agent-dist，不存在则跳过并提示）
+#   --ebpf-sensor PATH   ebpf-sensor 插件（目录或二进制路径；issue #4，可选）
+#   --no-ebpf-sensor     不纳入 ebpf-sensor 插件（默认：兄弟仓 build.sh 产物存在时自动纳入）
 #   --no-chart           不打包 Helm chart（无 helm 时自动降级为跳过并提示）
 #   --no-images          跳过镜像导出（复用已有目录做二次组装时用）
 #
@@ -18,6 +20,8 @@
 #     images/*.tar.gz                 docker save 三件套（service/frontend/ai-service）+ 可选 agent
 #     manage-chart-<ver>.tgz          helm package 产物（--no-chart 时缺省）
 #     agent/                          agent 二进制 + 各自 sha256
+#       plugins/ebpf_sensor/ebpf_sensor   可选：eBPF 观测插件二进制（预编译探针，目标节点零编译依赖）
+#       plugin-conf/ebpf_sensor.yml       可选：插件默认配置（enable: false，安全默认值）
 #     compose.yaml                    从仓库 docker/ 原样携带（.env 需现场填写）
 #     .env.example                    密钥/端口模板
 #     install-offline.sh              离线一键部署：docker load → 写 .env → compose up → /health
@@ -32,26 +36,92 @@ REGISTRY="${REGISTRY:-ghcr.io/tuxbuddy}"
 TAG="${TAG:-latest}"
 OUT=""
 AGENT_DIST="agent-dist"
+EBPF_SENSOR=""
+NO_EBPF_SENSOR=0
 DO_IMAGES=1
 DO_CHART=1
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --out)        OUT="$2"; shift 2 ;;
-        --tag)        TAG="$2"; shift 2 ;;
-        --registry)   REGISTRY="$2"; shift 2 ;;
-        --agent-dist) AGENT_DIST="$2"; shift 2 ;;
-        --no-images)  DO_IMAGES=0; shift ;;
-        --no-chart)   DO_CHART=0; shift ;;
-        *) echo "未知参数：${1}（支持 --out --tag --registry --agent-dist --no-images --no-chart）" >&2; exit 1 ;;
+        --out)            OUT="$2"; shift 2 ;;
+        --tag)            TAG="$2"; shift 2 ;;
+        --registry)       REGISTRY="$2"; shift 2 ;;
+        --agent-dist)     AGENT_DIST="$2"; shift 2 ;;
+        --ebpf-sensor)    EBPF_SENSOR="$2"; shift 2 ;;
+        --no-ebpf-sensor) NO_EBPF_SENSOR=1; shift ;;
+        --no-images)      DO_IMAGES=0; shift ;;
+        --no-chart)       DO_CHART=0; shift ;;
+        *) echo "未知参数：${1}（支持 --out --tag --registry --agent-dist --ebpf-sensor --no-ebpf-sensor --no-images --no-chart）" >&2; exit 1 ;;
     esac
 done
+
+# 入参校验前置（错误路径在 stdout 产生任何输出之前失败，见 selftest 纪律）
+resolve_ebpf_sensor_bin() {
+    local src="$1" bin
+    if [ -d "$src" ]; then
+        bin="$src/ebpf_sensor"
+    else
+        bin="$src"
+    fi
+    if [ ! -f "$bin" ]; then
+        echo "--ebpf-sensor 找不到 ebpf_sensor 二进制：$bin" >&2
+        exit 1
+    fi
+    echo "$bin"
+}
+if [ -n "$EBPF_SENSOR" ]; then
+    EBPF_SENSOR="$(resolve_ebpf_sensor_bin "$EBPF_SENSOR")"
+fi
 
 OUT="${OUT:-$ROOT/dist/offline-bundle-$TAG}"
 mkdir -p "$OUT/images" "$OUT/agent"
 
 echo "==> 组装目录：${OUT}（registry=${REGISTRY} tag=${TAG}）"
+
+# ---- 0.5 ebpf-sensor 插件（issue #4，可选；放最前，错误路径不依赖 docker）----
+# --ebpf-sensor <目录或二进制路径> 显式指定；未传时自动探测兄弟仓
+# plugins/ebpf-sensor build.sh 的产物（存在才纳入，--no-ebpf-sensor 关闭自动）。
+# 默认配置 ebpf_sensor.yml（enable: false 安全默认值）与二进制同源复制：
+# build.sh 把它产出到 bin/plugin-conf/，这里按「二进制同级的 ../plugin-conf/」找。
+include_ebpf_sensor() {
+    # $1 已过 resolve_ebpf_sensor_bin 校验（真实二进制路径）
+    local bin="$1" cfg
+    # 默认配置与二进制的相对位置兼容两种布局：build.sh 产物是
+    #   bin/plugins/ebpf_sensor/ + bin/plugin-conf/（隔一级），
+    # 手工指定的目录形态常见 <dir>/ebpf_sensor + <dir>/../plugin-conf/
+    local bindir
+    bindir="$(dirname "$bin")"
+    cfg=""
+    for cand in "$bindir/../../plugin-conf/ebpf_sensor.yml" \
+        "$bindir/../plugin-conf/ebpf_sensor.yml"; do
+        if [ -f "$cand" ]; then
+            cfg="$cand"
+            break
+        fi
+    done
+    echo "==> 收集 ebpf-sensor 插件（预编译探针，目标节点零编译依赖；探针默认关闭）"
+    mkdir -p "$OUT/agent/plugins/ebpf_sensor"
+    cp "$bin" "$OUT/agent/plugins/ebpf_sensor/ebpf_sensor"
+    chmod 0755 "$OUT/agent/plugins/ebpf_sensor/ebpf_sensor"
+    if [ -f "$cfg" ]; then
+        mkdir -p "$OUT/agent/plugin-conf"
+        cp "$cfg" "$OUT/agent/plugin-conf/ebpf_sensor.yml"
+    else
+        echo "note: 未找到插件默认配置（${cfg}），离线包只有二进制" >&2
+    fi
+}
+
+if [ "$NO_EBPF_SENSOR" = 0 ]; then
+    if [ -n "$EBPF_SENSOR" ]; then
+        include_ebpf_sensor "$EBPF_SENSOR"
+    elif [ -f "$ROOT/../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor" ]; then
+        echo "note: 检测到兄弟仓 ebpf-sensor 构建产物，自动纳入离线包（--no-ebpf-sensor 可关闭）" >&2
+        include_ebpf_sensor "$ROOT/../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor"
+    else
+        echo "note: 无 ebpf-sensor 插件产物（不阻塞；需要时在 manage-agent 仓跑 plugins/ebpf-sensor/build.sh 后重跑，或 --ebpf-sensor 指定路径）" >&2
+    fi
+fi
 
 # ---- 1. 镜像导出（docker save | gzip；镜像需已在本地）----
 if [ "$DO_IMAGES" = 1 ]; then

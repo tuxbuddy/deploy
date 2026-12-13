@@ -86,6 +86,41 @@ frontend:
       cpu: 500m
       memory: 256Mi
 
+# ===== manage-agent（可选 DaemonSet，默认不在集群内部署）=====
+# 多数场景 agent 用 systemd 装在宿主机（docs/agent-install.md）；43 离线集群的
+# 特权 DaemonSet 变体见 k8s/base/manage-agent.yaml（kustomize 路径，不归本 chart
+# 管）。chart 提供的是「默认零特权 + 显式观测档」的通用形态（issue #4）。
+agent:
+  enabled: false
+  imageTag: latest            # 升级时改成具体版本号（:latest + IfNotPresent 不重拉）
+  nodeSelector: {}            # 例：kubernetes.io/arch: amd64（按架构/内核收敛节点）
+  tolerations: []
+  # 注册令牌：留空则回退 secrets.agentRegisterToken；两者都空且 enabled=true 时
+  # 渲染期直接报错（agent 无法注册）。
+  registerToken: ""
+  # eBPF 观测档（issue #4）：observability.enabled=true 才注入 CAP_BPF/CAP_PERFMON、
+  # hostPID 与只读内核挂载（/sys）。默认渲染零能力、零特权。
+  # 内核 <5.8 没有 CAP_BPF 语义，eBPF 需要 CAP_SYS_ADMIN：用 extraCapabilities
+  # 显式追加（不隐式给）。内核兼容范围与降级行为见 docs/deploy-k8s.md 第 10 节。
+  observability:
+    enabled: false
+    extraCapabilities: []     # 例：["CAP_SYS_ADMIN"]（旧内核）
+    # ebpf-sensor 插件配置里的 enable（探针真正开始加载 BPF 的开关）。
+    # 与 enabled 区分：enabled 决定容器「能不能」加载（能力/挂载），这里决定
+    # 「要不要」加载 —— 两级默认都关，安全默认值在 CI 里有渲染断言把关。
+    sensorEnable: false
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  # 追加卷/挂载：如把节点上预置的 ebpf_sensor 插件二进制挂进容器
+  # （上游 agent 镜像暂不含插件二进制，见 docs/deploy-k8s.md 第 10 节）
+  extraVolumes: []           # 原样透传到 Pod
+  extraVolumeMounts: []      # 原样透传到 manage-agent 容器
+
 ingress:
   enabled: true
   className: nginx

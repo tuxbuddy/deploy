@@ -110,6 +110,9 @@ expect_fail "sign-artifacts 缺子命令" "缺少子命令"        bash scripts/
 expect_fail "sign-artifacts 未知命令" "缺少子命令"        bash scripts/sign-artifacts.sh bogus
 expect_fail "push-helm 非 oci 前缀"  "必须是 oci:// 前缀" bash scripts/push-helm-oci.sh --registry https://bad.example
 expect_fail "push-helm 缺 chart"     "chart 不存在"       bash scripts/push-helm-oci.sh --chart /nonexistent
+# ebpf-sensor 插件收集在镜像导出之前（issue #4），错误路径不需要 docker
+expect_fail "offline-bundle ebpf-sensor 路径不存在" "找不到 ebpf_sensor 二进制" \
+    bash scripts/build-offline-bundle.sh --no-images --no-chart --ebpf-sensor /nonexistent
 # checksums 不依赖 cosign，真实执行路径可直接测
 TMPDIR_SELFTEST="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_SELFTEST"' EXIT

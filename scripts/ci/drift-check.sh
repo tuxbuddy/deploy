@@ -90,7 +90,7 @@ else
 	SET_ARGS=(--set "existingSecret=drift-check-placeholder")
 	if [ -n "$VALUES_FILE" ]; then SET_ARGS+=(--values "$VALUES_FILE"); fi
 	for kv in "${EXTRA_SETS[@]+"${EXTRA_SETS[@]}"}"; do SET_ARGS+=(--set "$kv"); done
-	echo "==> helm template 渲染（namespace=$NS）"
+	echo "==> helm template 渲染（namespace=${NS}）"
 	helm template manage "$ROOT/k8s/manage" --namespace "$NS" "${SET_ARGS[@]}" > "$RENDERED"
 fi
 
@@ -101,7 +101,7 @@ fi
 OBJECTS="$(grep -c '^kind:' "$RENDERED" || true)"
 
 # ---- 对拍（kubectl diff：0 一致 / 1 有差异 / >1 执行失败）----
-echo "==> kubectl diff（server-side dry-run，不改动集群；对象数 $OBJECTS）"
+echo "==> kubectl diff（server-side dry-run，不改动集群；对象数 ${OBJECTS}）"
 DIFF_OUT="$(kubectl diff --namespace "$NS" --request-timeout=60s -f "$RENDERED" 2>"$OUT_DIR/diff.stderr")" \
 	&& RC=0 || RC=$?
 printf '%s\n' "$DIFF_OUT" > "$OUT_DIR/diff.txt"
@@ -121,7 +121,7 @@ case $RC in
 		exit 2
 		;;
 	*)
-		{ echo "对拍执行失败（kubectl diff 退出码 $RC）"; cat "$OUT_DIR/diff.stderr" >&2; } >&2
+		{ echo "对拍执行失败（kubectl diff 退出码 ${RC}）"; cat "$OUT_DIR/diff.stderr" >&2; } >&2
 		exit 3
 		;;
 esac

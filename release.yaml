@@ -104,9 +104,9 @@ repos:
     version_kind: semver
     version_source: helm_chart
     version_file: k8s/manage/Chart.yaml
-    version: 0.3.0
+    version: 0.4.0
     # Chart appVersion 目前为 "latest"；组件镜像版本由 values.image.*Tag 决定。
-    image_tag: chart-v0.3.0
+    image_tag: chart-v0.4.0
 
   - repo: ai
     role: docs
@@ -131,6 +131,10 @@ repos:
 # `verified_pairs` 记录「实际验证过的组件版本组合」，由组织级发布流程在组合验证
 # 通过后补录（格式见 docs/release.md）。当前尚无登记条目 —— 在首次组织级
 # Release 完成组合验证前，保持为空列表，不编造。
+# eBPF 相关（issue #4）：涉及探针行为的组合（bpf_event_schema 等）补录前需要
+# 内核矩阵证据（ebpf-kernel-matrix workflow 的 matrix-report.md：Debian 11/5.10
+# 降级档 + Ubuntu 24.04/6.8 全量档，doctor 决策 + attach/降级事件 + bpftool 无
+# 残留断言全绿）；矩阵未跑通前相关条目同样保持为空。
 compatibility:
   - name: agent_protocol
     between: [manage-service, manage-agent]
@@ -194,7 +198,7 @@ compatibility:
     between: [manage, manage-service, manage-frontend]
     description: Helm chart 与组件镜像的兼容声明；chart 通过 values.image.*Tag 拉起组件
     contract: chart version ↔ image tag
-    current: "chart 0.3.0 / image k3s43（滚动）"
+    current: "chart 0.4.0 / image k3s43（滚动）"
     source:
       - k8s/manage/Chart.yaml
       - k8s/manage/values.yaml

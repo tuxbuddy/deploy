@@ -10,6 +10,7 @@
 # 可选组件（默认不启用）：
 #   docker compose --profile mysql up -d        # 用 MySQL 替代 SQLite
 #   docker compose --profile clickhouse up -d   # 指标写入 ClickHouse
+#   docker compose --profile observability up -d  # manage-agent + eBPF 观测档（见文件尾）
 
 # 固定 compose 项目名：不随目录名（docker）变化，卷名稳定为 manage_*
 name: manage
@@ -138,6 +139,45 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
+
+  # ===== eBPF 观测档（Observability profile，issue #4）=====
+  # 默认 `docker compose up -d` 不拉起 agent、不授予任何特权；显式
+  #   docker compose --profile observability up -d
+  # 才会创建。档位声明的是「内核级观测所需的能力与只读挂载」：
+  #   CAP_BPF/CAP_PERFMON   内核 ≥5.8 的 BPF 系统调用与采样权限
+  #                         （<5.8 没有 CAP_BPF 语义，需改用 CAP_SYS_ADMIN，见下）
+  #   /sys 只读             BTF（/sys/kernel/btf）、tracefs、cgroup
+  #   pid: host             /proc 呈现宿主机进程（BPF 事件里的 host pid 才能对上）
+  # 探针本体默认关闭：ebpf-sensor 插件配置 enable: false 随挂载进容器；把
+  # plugin-conf 里的 enable 改 true 才真正加载 BPF 程序。内核兼容范围与降级行为
+  # 见 docs/deploy-docker.md 第 8 节。
+  manage-agent:
+    image: ghcr.io/tuxbuddy/manage-agent:latest
+    build:
+      context: ../../manage-agent
+      dockerfile: Dockerfile
+    profiles: ["observability"]
+    pid: "host"
+    cap_add:
+      - CAP_BPF
+      - CAP_PERFMON
+      # 内核 <5.8 时取消下行注释（CAP_BPF 在旧内核不存在，eBPF 需要 CAP_SYS_ADMIN）
+      # - CAP_SYS_ADMIN
+    volumes:
+      # agent 配置：cp agent-config.example.yaml agent-config.yaml 后编辑
+      # （register_token 与 .env 的 AGENT_REGISTER_TOKEN 保持一致）
+      - ./agent-config.yaml:/opt/manage-agent/config.yaml:ro
+      # ebpf-sensor 插件：agent 镜像只含主程序；插件二进制 + 默认关闭的配置由
+      # manage-agent 仓一条命令产出（无 clang 依赖，BPF 对象已预编译入库）：
+      #   cd ../../manage-agent/plugins/ebpf-sensor && bash build.sh
+      # 产物路径即下面两个挂载源；未构建时 agent 正常运行，仅观测不可用。
+      - ../../manage-agent/bin/plugin-conf:/opt/manage-agent/plugin-conf:ro
+      - ../../manage-agent/bin/plugins/ebpf_sensor:/opt/manage-agent/plugins/ebpf_sensor:ro
+      - /sys:/sys:ro    # BTF / tracefs / cgroup（只读）
+    depends_on:
+      manage-service:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   manage-data:
