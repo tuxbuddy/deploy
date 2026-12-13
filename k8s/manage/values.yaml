@@ -166,3 +166,34 @@ clickhouse:
     limits:
       cpu: "2"
       memory: 4Gi
+
+# ===== 可选监控栈（issue #10）：轻量堆叠 Prometheus + Grafana，默认关闭 =====
+# 只做抓取与看板：Deployment + Service + ConfigMap 形态，**不引入 prometheus-operator /
+# ServiceMonitor 等 CRD**（chart 零 CRD 依赖；需要告警路由 / 长期存储 / 企业级能力时
+# 外接既有监控栈，ServiceMonitor 替代路径见 docs/monitoring.md）。
+# 抓取拓扑：manage-service Service DNS :18080/metrics + 自监控；agent Pod 发现
+# 以注释态写在 ConfigMap 里（agent 指标面缺省只绑 127.0.0.1:19714，放开前抓取
+# 必然失败——前提与限源警示见 docs/monitoring.md 与 manage-agent#51 D2-A）。
+# 数据卷用 emptyDir：Pod 重启指标历史清空（诚实声明；生产请外接既有监控栈）。
+monitoring:
+  enabled: false
+  prometheus:
+    retention: 15d        # TSDB 保留期（--storage.tsdb.retention.time）
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+  grafana:
+    # Grafana 初始 admin 口令：留空回退 chart Secret 的 ADMIN_INITIAL_PASSWORD
+    # （= 控制台 admin 初始口令，登录 Grafana 后请改密）；显式设置则覆盖。
+    adminPassword: ""
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi

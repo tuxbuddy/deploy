@@ -12,6 +12,7 @@
 | + ClickHouse 指标库 | `--set clickhouse.enabled=true` | `--profile clickhouse` |
 | 两者都启用 | 两个开关同时给 | 两个 profile 同时启用 |
 | + eBPF 观测档（agent） | `--set agent.enabled=true --set agent.observability.enabled=true` | `--profile observability`（见第 10 节） |
+| + 监控栈（Prometheus/Grafana） | `--set monitoring.enabled=true` | `-f compose.monitoring.yaml --profile monitoring`（见第 11 节） |
 
 组件开关打开后自动接线：`DB_*` 指向集群内 MySQL、`CLICKHOUSE_URL` 指向集群内 ClickHouse，无需手工对环境变量。推荐把参数写进 values 文件而不是散落在命令行（可重复、可审计）。
 
@@ -195,6 +196,9 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `agent.observability.extraCapabilities` | `[]` | 旧内核（<5.8）显式追加 `CAP_SYS_ADMIN` |
 | `agent.nodeSelector` / `tolerations` | 空 | 收敛观测节点（如按内核版本打标） |
 | `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 挂入 ebpf_sensor 插件二进制等（上游镜像暂不含插件） |
+| `monitoring.enabled` | `false` | 可选监控栈（轻量 Prometheus + Grafana，见第 11 节） |
+| `monitoring.prometheus.retention` | `15d` | Prometheus TSDB 保留期 |
+| `monitoring.grafana.adminPassword` | 空 | 留空回退 Secret 的 `ADMIN_INITIAL_PASSWORD`（控制台 admin 初始口令） |
 
 完整字段见 [k8s/manage/values.yaml](../k8s/manage/values.yaml)（含注释）。
 
@@ -282,6 +286,33 @@ helm template manage k8s/manage \
   --set secrets.authJwtSecret=... --set secrets.adminInitialPassword=... \
   --set agent.enabled=true --set agent.observability.enabled=true
 ```
+
+## 11. 监控栈（monitoring.enabled）
+
+`monitoring.enabled=true`（默认 **false**，chart ≥ 0.6.0）时渲染一套**轻量堆叠**
+Prometheus + Grafana（Deployment + Service + ConfigMap，不引入任何 CRD——
+prometheus-operator / ServiceMonitor 替代路径见 [monitoring.md](monitoring.md) 第 2 节）：
+
+```yaml
+monitoring:
+  enabled: true
+  # grafana: adminPassword: "<单独设口令>"   # 留空回退 Secret 的 ADMIN_INITIAL_PASSWORD
+```
+
+```bash
+helm upgrade manage ./k8s/manage -n manage -f my-values.yaml
+kubectl -n manage port-forward svc/manage-grafana 3000:3000
+```
+
+- **抓取**：`<release>-service:18080/metrics`（Service DNS）+ Prometheus 自监控；
+  agent Pod 发现以注释态写在 `<release>-prometheus-config` 里——agent 指标面缺省
+  只绑 `127.0.0.1:19714`，放开 `metrics.listen` 并限源（manage-agent#51 D2-A）
+  前抓取必然失败，放开步骤见 [monitoring.md](monitoring.md)。
+- **看板**：`manage-agent.json`（34 面板，兄弟仓原样拷贝）与 `manage-service.json`
+  随 chart 携带并 provisioning 导入；来源与指标名出处见 [monitoring.md](monitoring.md)
+  「看板来源」。
+- **边界**：数据卷为 emptyDir，Pod 重启指标历史清空；生产告警/长期存储外接
+  既有监控栈（C 路径），见 [monitoring.md](monitoring.md) 已知边界。
 
 ## 常见问题
 

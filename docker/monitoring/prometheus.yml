@@ -1,0 +1,39 @@
+# manage 套件 Prometheus 抓取配置（compose monitoring 档，issue #10）。
+# 服务 DNS 走 compose 默认网络（项目名固定 manage，见 docker/compose.yaml 的 name: 字段）。
+# 校验：promtool check config（CI validate-compose 亦跑，见 .github/workflows/ci.yaml）。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # 控制面：oekit/metrics 门面 GET /metrics（bootstrap 挂载，SkipPaths 免审计日志）
+  - job_name: manage-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['manage-service:18080']
+
+  # Prometheus 自监控
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # manage-agent：file_sd 目录（docker/monitoring/targets/*.yaml，可热更新）。
+  # ⚠ 前提（manage-agent#51 D2-A）：agent 指标面缺省只绑 127.0.0.1:19714，
+  #   同一 docker 网络内的容器化 agent 必须把配置 metrics.listen 放开到
+  #   0.0.0.0:19714（或网卡地址）并限源后才能被抓取；宿主机跨机抓取见下方静态示例。
+  #   放开与限源的完整警示见 docs/monitoring.md 与 manage-agent/docs/metrics.md。
+  # 30s 间隔：agent 侧指标变化不快，30s 足够且开销减半（metrics.md §快速开始）。
+  - job_name: manage-agent
+    scrape_interval: 30s
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/*.yaml
+        refresh_interval: 30s
+
+  # 跨机（宿主机 systemd agent）静态抓取示例——取消注释并按实际地址填写。
+  # 同样以「目标机 metrics.listen 放开到网卡地址 + 防火墙/安全组限源」为前提，
+  # 端点只读、只含指标但仍是攻击面，不建议无防护暴露到公网：
+  # - job_name: manage-agent-static
+  #   scrape_interval: 30s
+  #   static_configs:
+  #     - targets: ['node1:19714', 'node2:19714']

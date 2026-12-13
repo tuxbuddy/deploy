@@ -11,6 +11,8 @@
 #   docker compose --profile mysql up -d        # 用 MySQL 替代 SQLite
 #   docker compose --profile clickhouse up -d   # 指标写入 ClickHouse
 #   docker compose --profile observability up -d  # manage-agent + eBPF 观测档（见文件尾）
+#   docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring up -d
+#                                               # Prometheus + Grafana 监控档（overlay，issue #10）
 
 # 固定 compose 项目名：不随目录名（docker）变化，卷名稳定为 manage_*
 name: manage

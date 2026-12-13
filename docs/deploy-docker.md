@@ -50,6 +50,9 @@ docker compose --profile mysql up -d
 # ClickHouse 指标库
 vim .env    # CLICKHOUSE_URL=http://clickhouse:8123
 docker compose --profile clickhouse up -d
+
+# Prometheus + Grafana 监控栈（overlay，见第 9 节 / monitoring.md）
+docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring up -d
 ```
 
 ## 4. 远程发布节点（repository-node）
@@ -148,6 +151,22 @@ docker compose --profile observability up -d
 
 - 降级永远显式可见且不影响 agent 心跳/资产上报；内核矩阵（Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档）的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh` 在 CI nightly/manual 持续产出。
 - 离线包可携带预编译探针（目标节点零编译依赖）：`./scripts/build-offline-bundle.sh --ebpf-sensor <build.sh 产物目录>`，见 [release.md](release.md)。
+
+## 9. 监控栈（--profile monitoring）
+
+给两侧指标面（service `:18080/metrics`、agent `:19714/metrics`）配 Prometheus +
+Grafana 抓取与看板（overlay `docker/compose.monitoring.yaml`，默认不启用）：
+
+```bash
+cd docker
+vim .env                       # 设置 GRAFANA_ADMIN_PASSWORD（缺省 admin 仅限本机）
+docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring up -d
+# Grafana http://127.0.0.1:3000/（看板已 provisioning 导入）；Prometheus :9090
+```
+
+抓取拓扑（服务 DNS 直抓，不经 Nginx）、agent file_sd 目标、**agent 跨机抓取的
+loopback 放开 + 限源前置**（manage-agent#51 D2-A）与告警规则入口见
+[monitoring.md](monitoring.md)（含 Helm / 自备栈两种替代形态与看板来源）。
 
 ## 常见问题
 

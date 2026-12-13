@@ -1,0 +1,80 @@
+# 监控档（Monitoring profile，issue #10）：Prometheus + Grafana 抓取与看板 overlay。
+#
+# 用法（overlay 合并进 base；不带本文件时 base 行为完全不变）：
+#   docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring up -d
+#   浏览器打开 http://127.0.0.1:3000/ （Grafana，admin / .env 的 GRAFANA_ADMIN_PASSWORD）
+#            http://127.0.0.1:9090/ （Prometheus 查询界面）
+#   可与其它档叠加：-f compose.yaml -f compose.edge.yaml -f compose.monitoring.yaml \
+#                   --profile edge --profile monitoring up -d
+#
+# 抓取拓扑（见 docker/monitoring/prometheus.yml，服务 DNS 走 compose 默认网络，
+# 项目名固定为 manage，见 compose.yaml 的 name: 字段）：
+#   manage-service  manage-service:18080/metrics（oekit/metrics 门面，免审计日志）
+#   prometheus      自监控 localhost:9090/metrics
+#   manage-agent    file_sd：docker/monitoring/targets/agents.yaml（缺省空列表）
+#     ⚠ agent 指标面缺省只绑 127.0.0.1:19714（manage-agent#51 D2-A）：同网络容器化
+#     agent 要被抓取，需配置 metrics.listen 放开到 0.0.0.0:19714 并限源；
+#     跨机（宿主机 systemd agent）静态示例与放开/限源前提见 prometheus.yml 注释
+#     与 docs/monitoring.md。
+#
+# 看板来源（provenance，详见 docs/monitoring.md「看板来源」）：
+#   manage-agent.json   自兄弟仓 manage-agent 的 docs/dashboards/manage-agent.json
+#                       原样拷贝（跨仓挂载不可用，故入库；源 commit 见 docs/monitoring.md）
+#   manage-service.json 本仓最小内置看板（面板指标名逐一核对自 manage-service 源码）
+#
+# 资源预算（声明值，与 edge 档同风格；mem_limit/cpus 由 compose 强制执行）：
+#   prometheus ≤ 512m 内存 + 0.5 CPU；grafana ≤ 256m 内存 + 0.25 CPU；
+#   合计 ≤ 768m 内存 + 0.75 CPU（不含 manage 套件本体）。
+# 版本钉死（不用 latest）：prom/prometheus:v3.17.0、grafana/grafana:13.3.3。
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: ["monitoring"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      # TSDB 保留期：默认 15d，可用 .env 的 PROMETHEUS_RETENTION 覆盖（如 30d）
+      - "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}"
+    mem_limit: 512m
+    cpus: 0.5
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # file_sd 目标目录：按需增删 *.yaml（同网络容器化 agent 的抓取目标）
+      - ./monitoring/targets:/etc/prometheus/targets:ro
+      - prometheus-data:/prometheus
+    ports:
+      # 只绑回环（可用 .env 的 MONITORING_BIND 改成网卡地址供跨机访问）
+      - "${MONITORING_BIND:-127.0.0.1}:9090:9090"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    profiles: ["monitoring"]
+    environment:
+      # 初始 admin 口令：请在 .env 里设置 GRAFANA_ADMIN_PASSWORD（缺省 admin 仅限本机试跑）
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    mem_limit: 256m
+    cpus: 0.25
+    volumes:
+      # provisioning：数据源（→ prometheus 服务 DNS）+ 看板目录提供器
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      # 看板 JSON（manage-agent.json / manage-service.json）
+      - ./monitoring/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${MONITORING_BIND:-127.0.0.1}:3000:3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  prometheus-data:
+  grafana-data:

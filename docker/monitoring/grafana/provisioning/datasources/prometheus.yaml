@@ -1,0 +1,11 @@
+# Grafana 数据源 provisioning（compose monitoring 档，issue #10）。
+# url 走 compose 服务 DNS（prometheus 服务名，见 docker/compose.monitoring.yaml）。
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

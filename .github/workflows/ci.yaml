@@ -224,6 +224,16 @@ jobs:
             echo "agent 无令牌应渲染失败"; exit 1
           fi
           grep -q "agent.registerToken" /tmp/agent-notoken.err
+          # ===== 监控栈（issue #10）：默认不渲染，monitoring.enabled=true 才出现 =====
+          # 断言同样滤注释行：模板头注释含 prometheus/grafana 字面量会假阳
+          ! strip_comments /tmp/base.yaml | grep -qE 'prom/prometheus|grafana/grafana'
+          helm template manage k8s/manage $V --set monitoring.enabled=true > /tmp/monitoring.yaml
+          grep -q 'prom/prometheus:v3.17.0' /tmp/monitoring.yaml
+          grep -q 'grafana/grafana:13.3.3' /tmp/monitoring.yaml
+          # 抓取配置（manage-service Service DNS）与看板 ConfigMap 随开随渲染
+          grep -q 'job_name: manage-service' /tmp/monitoring.yaml
+          grep -q 'manage-agent.json' /tmp/monitoring.yaml
+          ! strip_comments /tmp/monitoring.yaml | grep -q 'privileged: true'
           echo "template smoke OK"
 
   validate-compose:
@@ -256,6 +266,19 @@ jobs:
           ! grep -q 'manage-frontend' /tmp/compose-edge.yaml
           ! grep -q 'ai-service' /tmp/compose-edge.yaml
           ! docker compose --env-file .env.ci -f compose.yaml -f compose.edge.yaml config | grep -q 'manage-agent'
+          # ===== 监控档（issue #10）：overlay + profile 双闸门；不激活默认不变 =====
+          docker compose --env-file .env.ci -f compose.yaml -f compose.monitoring.yaml --profile monitoring config > /tmp/compose-monitoring.yaml
+          # 版本钉死（防 latest 漂移）+ 资源预算（mem_limit 声明）渲染到位
+          grep -q 'prom/prometheus:v3.17.0' /tmp/compose-monitoring.yaml
+          grep -q 'grafana/grafana:13.3.3' /tmp/compose-monitoring.yaml
+          grep -q 'mem_limit' /tmp/compose-monitoring.yaml
+          # profile 未激活 / 不带 overlay：监控服务一律不出现（base 行为不变）
+          ! docker compose --env-file .env.ci -f compose.yaml -f compose.monitoring.yaml config | grep -qE 'prometheus|grafana'
+          ! docker compose --env-file .env.ci config | grep -qE 'prometheus|grafana'
+          # prometheus.yml 语法 + file_sd 目标文件（targets/*.yaml）校验
+          docker run --rm -v "$PWD/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/monitoring/targets:/etc/prometheus/targets:ro" \
+            --entrypoint promtool prom/prometheus:v3.17.0 check config /etc/prometheus/prometheus.yml
           rm .env.ci
 
   website-build:

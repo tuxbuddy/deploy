@@ -1,0 +1,293 @@
+{{- if .Values.monitoring.enabled }}
+{{- $fullname := include "manage.fullname" . }}
+# ===== 可选监控栈（issue #10）：轻量堆叠 Prometheus + Grafana =====
+# 形态：Deployment + Service + ConfigMap，不引入 prometheus-operator / ServiceMonitor
+# 等 CRD（chart 零 CRD 依赖；operator 替代路径与自备栈接入见 docs/monitoring.md）。
+# 抓取：manage-service Service DNS :18080/metrics + Prometheus 自监控；agent Pod
+# 发现以注释态写在 prometheus.yml 里（agent 指标面缺省只绑 127.0.0.1:19714，
+# 放开 metrics.listen 并限源前抓取必然失败——前提见 docs/monitoring.md 与
+# manage-agent#51 D2-A）。数据卷 emptyDir：Pod 重启指标历史清空（诚实声明）。
+# 看板：files/dashboards/*.json（由 scripts/sync-k8s-configs.sh 自
+# docker/monitoring/dashboards/ 拷入；manage-agent.json 来源见 docs/monitoring.md）。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-prometheus-config
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+
+    scrape_configs:
+      # Prometheus 自监控
+      - job_name: prometheus
+        static_configs:
+          - targets: ['localhost:9090']
+
+      # 控制面：oekit/metrics 门面 GET /metrics（免审计日志）
+      - job_name: manage-service
+        metrics_path: /metrics
+        static_configs:
+          - targets: ['{{ $fullname }}-service:18080']
+
+      # manage-agent Pod 发现（默认注释态）：chart 的 agent DaemonSet 缺省不声明
+      # 19714 端口，且 agent 指标面缺省只绑 127.0.0.1（manage-agent#51 D2-A）——
+      # 放开 agent 配置 metrics.listen 到 0.0.0.0:19714 并限源后，取消注释启用：
+      # - job_name: manage-agent
+      #   scrape_interval: 30s
+      #   kubernetes_sd_configs:
+      #     - role: pod
+      #   relabel_configs:
+      #     - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
+      #       action: keep
+      #       regex: agent
+      #     - sourceLabels: [__meta_kubernetes_pod_ip]
+      #       targetLabel: __address__
+      #       replacement: '$1:19714'
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-prometheus
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: prometheus
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "manage.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: prometheus
+  ports:
+    - name: http
+      port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-prometheus
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: prometheus
+spec:
+  replicas: 1
+  # 单写者 TSDB（emptyDir）：升级先停后起，避免双写
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "manage.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: prometheus
+  template:
+    metadata:
+      labels:
+{{ include "manage.labels" . | indent 8 }}
+        app.kubernetes.io/component: prometheus
+    spec:
+      containers:
+        - name: prometheus
+          image: "prom/prometheus:v3.17.0"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.retention.time={{ .Values.monitoring.prometheus.retention }}
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+{{ toYaml .Values.monitoring.prometheus.resources | indent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-prometheus-config
+            items:
+              - key: prometheus.yml
+                path: prometheus.yml
+        # 指标历史不持久（Pod 重启清空）：生产外接既有监控栈，见 docs/monitoring.md
+        - name: data
+          emptyDir: {}
+---
+# Grafana 数据源 + 看板目录 provider（provisioning 挂载）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-grafana-provisioning
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ $fullname }}-prometheus:9090
+        isDefault: true
+        editable: false
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: manage
+        folder: Manage
+        type: file
+        disableDeletion: false
+        editable: true
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards
+          foldersFromFilesStructure: false
+---
+# 看板 JSON（唯一源 docker/monitoring/dashboards/，sync-k8s-configs.sh 拷入；
+# manage-agent.json 为兄弟仓原样拷贝，来源见 docs/monitoring.md「看板来源」）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-grafana-dashboards
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  manage-agent.json: |
+{{ .Files.Get "files/dashboards/manage-agent.json" | indent 4 }}
+  manage-service.json: |
+{{ .Files.Get "files/dashboards/manage-service.json" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-grafana
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: grafana
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "manage.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: grafana
+  ports:
+    - name: http
+      port: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-grafana
+  labels:
+{{ include "manage.labels" . | indent 4 }}
+    app.kubernetes.io/component: grafana
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "manage.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: grafana
+  template:
+    metadata:
+      labels:
+{{ include "manage.labels" . | indent 8 }}
+        app.kubernetes.io/component: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: "grafana/grafana:13.3.3"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            {{- if .Values.monitoring.grafana.adminPassword }}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              value: {{ .Values.monitoring.grafana.adminPassword | quote }}
+            {{- else }}
+            # 缺省回退 chart Secret 的 ADMIN_INITIAL_PASSWORD（= 控制台 admin
+            # 初始口令；登录 Grafana 后请改密）。键缺失时 optional 不阻断启动
+            # （此时 Grafana 回落 admin/admin，属已知边界，见 docs/monitoring.md）。
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "manage.secretName" . }}
+                  key: ADMIN_INITIAL_PASSWORD
+                  optional: true
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+{{ toYaml .Values.monitoring.grafana.resources | indent 12 }}
+          volumeMounts:
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
+            - name: prov-datasource
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: prov-dashboards
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/grafana
+      volumes:
+        - name: dashboards
+          configMap:
+            name: {{ $fullname }}-grafana-dashboards
+            items:
+              - key: manage-agent.json
+                path: manage-agent.json
+              - key: manage-service.json
+                path: manage-service.json
+        - name: prov-datasource
+          configMap:
+            name: {{ $fullname }}-grafana-provisioning
+            items:
+              - key: datasource.yaml
+                path: prometheus.yaml
+        - name: prov-dashboards
+          configMap:
+            name: {{ $fullname }}-grafana-provisioning
+            items:
+              - key: provider.yaml
+                path: manage.yaml
+        # grafana.db（用户/会话）不持久：看板与数据源均为 provisioning 只读注入，
+        # 重启丢失的仅是本机用户改动（诚实声明，见 docs/monitoring.md）
+        - name: data
+          emptyDir: {}
+{{- end }}

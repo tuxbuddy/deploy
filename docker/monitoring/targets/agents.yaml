@@ -1,0 +1,12 @@
+# manage-agent 的 file_sd 目标组列表（YAML 形态支持注释，故不用 JSON）。
+# 缺省为空列表 = 不抓任何 agent（agent 指标面缺省只绑 127.0.0.1:19714，
+# 见 manage-agent#51 D2-A；放开 metrics.listen 并限源后才填目标）。
+#
+# 同一 docker 网络内的容器化 agent 示例（agent 配置 metrics.listen 放开到
+# 0.0.0.0:19714 后生效；容器内 agent 需在 monitoring/observability 等档位拉起）：
+# - targets: ['manage-agent:19714']
+#   labels:
+#     env: compose
+#
+# 跨机宿主机 agent 的静态示例见 ../prometheus.yml 末尾注释块。
+[]

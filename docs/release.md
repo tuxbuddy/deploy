@@ -14,7 +14,7 @@ CI 校验其结构与声明版本的可解析性。
 ```yaml
 schema: release-manifest/v1   # 清单自身格式版本
 release: 0.1.0                # 组织级组合版本，与任一组件版本解耦
-updated: "2026-12-13"         # 最近一次人工核对各仓版本事实的日期
+updated: "2026-12-14"         # 最近一次人工核对各仓版本事实的日期
 repos:                        # 每个 tuxbuddy 仓库一条
   - repo: manage-agent
     role: agent               # control-plane | agent | frontend | ai | observability | docs
@@ -40,7 +40,7 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-13 核对）
+## 当前版本事实来源（2026-12-14 核对）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ compatibility:                # 协议级兼容矩阵
 | ai-agent | ai | VERSION 文件 | 2.1.0（tag v2.1.0） | 三处一致，正面样例 |
 | bianque | ai | Go ldflags（version=dev） | rolling | 仓内常量 extapi/mcpserver 0.1.0 |
 | system-monitor | observability | Cargo.toml workspace version | 0.1.0 | MCP 2025-06-18 / bpf-event/v1 |
-| manage | docs | k8s/manage/Chart.yaml | 0.5.0（chart-v0.5.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
+| manage | docs | k8s/manage/Chart.yaml | 0.6.0（chart-v0.6.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
 | ai | docs | — | — | AI Suite 部署与产品站集中仓 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
@@ -68,7 +68,7 @@ compatibility:                # 协议级兼容矩阵
 | bpf_event_schema | system-monitor ↔ manage-agent | `bpf-event/v1`（黄金向量双语言同跑防漂移） |
 | mcp_contract | system-monitor ↔ ai-agent / ai-service | MCP `2025-06-18` / JSON-RPC `2.0` |
 | evidence_contract | system-monitor ↔ manage-service / ai-service | `evidence-contract/v1` |
-| chart_images | manage ↔ manage-service / manage-frontend | chart 0.5.0 ↔ 镜像 tag（values.image.*Tag） |
+| chart_images | manage ↔ manage-service / manage-frontend | chart 0.6.0 ↔ 镜像 tag（values.image.*Tag） |
 
 `verified_pairs` 是「**实际验证过的版本组合**」登记表，语义：
 

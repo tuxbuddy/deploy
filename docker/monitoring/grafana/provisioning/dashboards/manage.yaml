@@ -1,0 +1,19 @@
+# Grafana 看板目录 provider（compose monitoring 档，issue #10）。
+#
+# 看板来源（provenance，详见 docs/monitoring.md「看板来源」）：
+#   manage-agent.json   自兄弟仓 manage-agent 仓 docs/dashboards/manage-agent.json
+#                       原样拷贝（34 面板；跨仓文件挂载不可用故入库）。
+#                       源 commit：6b3f9f5a62952014a004e1ff8b134215558a3ca8
+#   manage-service.json 本仓新建的最小看板（面板指标名逐一核对自 manage-service
+#                       源码：oekit/metrics 门面 + app_http_* 中间件 + 审计队列水位）。
+apiVersion: 1
+providers:
+  - name: manage
+    folder: Manage
+    type: file
+    disableDeletion: false
+    editable: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false
