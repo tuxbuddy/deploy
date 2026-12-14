@@ -137,8 +137,16 @@ helm -n manage test manage          # 冒烟：控制面 /health + 控制台首�
 ## 7. 备份与恢复
 
 ```bash
-# 备份（SQLite + 发布树 + 物料）
-kubectl -n manage exec deploy/manage-service -- tar czf - -C /data . > manage-data-$(date +%F).tgz
+# 备份（SQLite + 发布树 + 物料）：先写临时名，tar -tzf 校验通过才改名。
+# 不要在同一条 exec 里先 ls/echo 再 tar——辅助输出会成为归档文件头，产物按
+# 交付形态直接不可用（issue #13 的 218 字节损坏即此形态，且没有任何环节校验）
+kubectl -n manage exec deploy/manage-service -- tar czf - -C /data . > manage-data-$(date +%F).tgz.partial
+if tar -tzf manage-data-$(date +%F).tgz.partial >/dev/null; then
+    mv manage-data-$(date +%F).tgz.partial manage-data-$(date +%F).tgz
+else
+    rm -f manage-data-$(date +%F).tgz.partial
+    echo "备份校验失败，已删除半成品" >&2
+fi
 
 # 恢复：停 service → 临时 Pod 挂同一 PVC 拷入解包 → 恢复 service
 kubectl -n manage scale deploy/manage-service --replicas=0

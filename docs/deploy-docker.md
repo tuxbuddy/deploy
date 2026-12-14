@@ -96,6 +96,9 @@ docker compose up -d          # 滚动重建；数据库 schema 启动时自动�
 # 或手工备份（SQLite + 发布树 + 物料）；compose 项目名固定为 manage（docker/compose.yaml 的 name: 字段）
 docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
     tar czf /backup/manage-data-$(date +%F).tgz -C /data .
+# 手工备份也要写后校验：损坏/混入杂讯时删掉重来，别交付坏件（issue #13）
+tar -tzf manage-data-$(date +%F).tgz >/dev/null \
+    || { rm -f manage-data-$(date +%F).tgz; echo "备份校验失败，已删除半成品" >&2; }
 
 # 一键恢复：停服务 → 还原卷 → （有 mysql dump 时）重建库导入 → 拉起并等 /health
 # 非交互环境（CI / 脚本）必须带 --yes；交互执行会先确认
@@ -107,6 +110,7 @@ docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
 
 已知取舍：
 
+- **备份产物自带写后校验**：backup.sh 先写 `.partial` 临时名，`tar -tzf`（dump 用 `gzip -t`）通过才改名为最终产物并写 `.sha256` 旁车，失败删半成品非零退出；restore.sh 在停服务/清卷**之前**核对旁车与结构，坏备份不会先毁掉现有数据（issue #13）。
 - **ClickHouse 指标不在备份内**：指标可由 agent 重新上报重建，恢复后指标为空，重建时长 ≈ 各 agent 的常规上报周期（分钟级）；确需即时补齐按 `clickhouse-backup` 流程另行处理，不在脚本范围内。
 - **MySQL 只备份 `manage` 库**（mysqldump 单库）；恢复时 restore.sh 先重建库再导入 dump，mysql 容器未运行时跳过并保留 dump 待手工处理。
 - 全链路（含升级）E2E 覆盖范围见 `scripts/ci/fullchain-e2e.sh` 头注释；Kubernetes 部署的备份恢复见 [deploy-k8s.md](deploy-k8s.md) 第 7 节。

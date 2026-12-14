@@ -121,7 +121,10 @@ else
 fi
 # checksums 不依赖 cosign，真实执行路径可直接测
 TMPDIR_SELFTEST="$(mktemp -d)"
-trap 'rm -rf "$TMPDIR_SELFTEST"' EXIT
+# backup.sh 校验链自测（docker 桩）的工作区；与上面共用一条 EXIT trap，
+# 后设 trap 会覆盖前者——合并写进同一条，避免重蹈 trap 互相覆盖的坑
+TMPDIR_BACKUP="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR_SELFTEST" "$TMPDIR_BACKUP"' EXIT
 echo hi > "$TMPDIR_SELFTEST/a.txt"
 (cd "$TMPDIR_SELFTEST" && bash "$ROOT/scripts/sign-artifacts.sh" checksums a.txt >/dev/null) \
     && ok "sign-artifacts checksums" || fail "sign-artifacts checksums"
@@ -140,6 +143,111 @@ expect_fail "restore 时间戳不存在"  "备份文件不存在"   \
 # shellcheck disable=SC2016
 expect_fail "restore 非交互拒绝"    "非交互环境拒绝"   bash -c 'exec bash "$0" "$1" </dev/null' "$ROOT/scripts/restore.sh" "$TMPDIR_RESTORE"
 rm -rf "$TMPDIR_RESTORE"
+
+echo "== backup.sh 写后校验 / stdout 纪律 / temp+rename（docker 桩，无 docker 依赖）=="
+# docker 桩：解析 backup.sh 的 `docker run -v <目录>:/backup ... tar czf /backup/<名>`，
+# 在宿主目录里产出归档。DOCKER_STUB_MODE：
+#   ok      合法 gzip 归档（默认）
+#   corrupt 复刻 issue #13 损坏形态——ls -l 文本在前、gzip 魔数在后，tar -tzf 必须拒绝
+#   empty   复刻现网 0 字节件
+# `docker compose ps` 一律退出 1（= mysql 未运行，跳过 dump 分支）。
+STUB_BIN="$TMPDIR_BACKUP/bin"
+mkdir -p "$STUB_BIN"
+cat > "$STUB_BIN/docker" <<'STUBEOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "${1:-}" = run ] || exit 1   # compose ps 等 → 非 0 = mysql 未运行
+shift
+host_out="" arch=""
+for arg in "$@"; do
+    case "$arg" in
+        *:/backup) host_out="${arg%:/backup}" ;;
+        /backup/*) arch="$arg" ;;
+    esac
+done
+[ -n "$host_out" ] && [ -n "$arch" ] || { echo "docker 桩：参数解析失败" >&2; exit 1; }
+target="$host_out/$(basename "$arch")"
+case "${DOCKER_STUB_MODE:-ok}" in
+    ok)
+        d="$(mktemp -d)"
+        echo "sqlite-payload" > "$d/app.db"
+        tar czf "$target" -C "$d" .
+        rm -rf "$d" ;;
+    corrupt)
+        { printf '%s\n' '-rw-r--r--    1 root     root     619974656 Dec 14 10:21 /data/app.db'
+          printf '\037\213'; } > "$target" ;;
+    empty) : > "$target" ;;
+    *) echo "docker 桩：未知 DOCKER_STUB_MODE=${DOCKER_STUB_MODE}" >&2; exit 1 ;;
+esac
+STUBEOF
+chmod +x "$STUB_BIN/docker"
+
+# 1) 成功路径：stdout 恰好一行 = 归档路径；进度在 stderr；无 .partial 残留
+BK_OK="$TMPDIR_BACKUP/ok"
+mkdir -p "$BK_OK"
+if BK_STDOUT="$(env PATH="$STUB_BIN:$PATH" bash scripts/backup.sh "$BK_OK" 2>"$TMPDIR_BACKUP/ok.err")"; then
+    ok "backup 成功（docker 桩）"
+else
+    fail "backup 成功（docker 桩）"
+fi
+first="${BK_STDOUT%%$'\n'*}"
+if [ "$first" = "$BK_STDOUT" ]; then
+    case "$first" in
+        "$BK_OK"/manage-data-*.tgz) ok "backup stdout 只有归档路径一行" ;;
+        *) fail "backup stdout 不是归档路径：[$BK_STDOUT]" ;;
+    esac
+else
+    fail "backup stdout 混入多行输出：[$BK_STDOUT]"
+fi
+if [ -n "$first" ] && [ -f "$first" ]; then ok "归档产物在场"; else fail "归档产物缺失：[$first]"; fi
+if [ -n "$first" ] && [ -f "$first.sha256" ]; then
+    ok ".sha256 旁车生成"
+else
+    fail ".sha256 旁车缺失"
+fi
+grep -q "==> 备份" "$TMPDIR_BACKUP/ok.err" && ok "进度输出走 stderr" || fail "进度未走 stderr"
+if [ -z "$(find "$BK_OK" -maxdepth 1 \( -name '*.partial*' -o -name '*.tmp' \) -print)" ]; then
+    ok "成功后无 .partial/.tmp 半成品（temp+rename）"
+else
+    fail "残留半成品：$(find "$BK_OK" -maxdepth 1 \( -name '*.partial*' -o -name '*.tmp' \) -print)"
+fi
+
+# 2) 损坏归档（issue #13 形态）：写后校验 fail loudly，且不留下任何产物/半成品
+BK_BAD="$TMPDIR_BACKUP/corrupt"
+mkdir -p "$BK_BAD"
+expect_fail "backup 损坏归档被写后校验拦下" "校验失败" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=corrupt bash scripts/backup.sh "$BK_BAD"
+if [ -z "$(ls -A "$BK_BAD")" ]; then
+    ok "校验失败不留下最终产物/半成品（temp+rename）"
+else
+    fail "校验失败仍残留：$(ls -A "$BK_BAD")"
+fi
+
+# 3) 空归档（现网 0 字节件形态）：同样拦下且不落产物
+BK_EMPTY="$TMPDIR_BACKUP/empty"
+mkdir -p "$BK_EMPTY"
+expect_fail "backup 空归档被拦下" "校验失败" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=empty bash scripts/backup.sh "$BK_EMPTY"
+if [ -z "$(ls -A "$BK_EMPTY")" ]; then
+    ok "空归档不留下产物"
+else
+    fail "空归档仍残留：$(ls -A "$BK_EMPTY")"
+fi
+
+echo "== restore.sh 解包前校验（先校验后破坏；校验在任何 docker 调用之前）=="
+BK_R1="$TMPDIR_BACKUP/restore-corrupt"
+mkdir -p "$BK_R1"
+echo "junk-not-a-tar" > "$BK_R1/manage-data-2099-01-01-000000.tgz"
+expect_fail "restore 损坏备份解包前拦截" "校验失败" \
+    bash scripts/restore.sh "$BK_R1" 2099-01-01-000000 --yes
+BK_R2="$TMPDIR_BACKUP/restore-sha256"
+mkdir -p "$BK_R2/src"
+echo y > "$BK_R2/src/f"
+tar czf "$BK_R2/manage-data-2099-01-01-000001.tgz" -C "$BK_R2/src" .
+echo "0000000000000000000000000000000000000000000000000000000000000000  manage-data-2099-01-01-000001.tgz" \
+    > "$BK_R2/manage-data-2099-01-01-000001.tgz.sha256"
+expect_fail "restore sha256 不匹配拦截" "sha256" \
+    bash scripts/restore.sh "$BK_R2" 2099-01-01-000001 --yes
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "== 自测失败：$FAILURES 项 =="
