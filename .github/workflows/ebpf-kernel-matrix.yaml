@@ -8,6 +8,9 @@
 # 在 scripts/ci/kernel-matrix-tiers.yaml（issue manage#12 的机器可读源），
 # 脚本经 scripts/ci/kernel-matrix-tiers.py 读取；改矩阵只改源文件，
 # scripts/ci/selftest.sh 的 --self-test 跑漂移闸（schema/dump 对账/逐档接受性）。
+# arm64 档（issue manage#11）由独立 job kernel-matrix-arm64 跑：nightly
+# schedule 两 job 并行（各自 60m 上限），dispatch tier=arm64 时只跑 arm64
+# job（x86 job 跳过），保证既有 x86 两档+perf 的 60m 预算不被挤占。
 # PR 默认 CI（ci.yaml 的 bpf-bindings-check + lint-chart 断言）覆盖构建侧与
 # 部署侧；本 job 覆盖运行侧跨内核证据。
 # 手动 dispatch 可勾选 perf（默认 false）追加常驻开销压测阶段（manage-agent #52）：
@@ -25,8 +28,9 @@ on:
     inputs:
       tier:
         # 档位 id 以 scripts/ci/kernel-matrix-tiers.yaml 为准（脚本拒收未知 id
-        # 即红）；both = 源文件 default_run 档位（old+new）
-        description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 both；定义见 scripts/ci/kernel-matrix-tiers.yaml）
+        # 即红）；both = 源文件 default_run 档位（old+new）；arm64（#11）由
+        # 独立 job kernel-matrix-arm64 跑，其余档位 dispatch 时该 job 跳过
+        description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 arm64=Ubuntu24.04/6.8 aarch64 档(#11) both=old+new；定义见 scripts/ci/kernel-matrix-tiers.yaml）
         default: both
       perf:
         # issue manage-agent #52：常驻开销压测（RSS/CPU 门槛 + 按需探针回落曲线），
@@ -48,6 +52,9 @@ permissions:
 
 jobs:
   kernel-matrix:
+    # x86 两档（档位源 default_run）：schedule 必跑；dispatch tier=arm64 时
+    # 本 job 跳过（arm64 由独立 job 跑，避免两档+arm64 串行挤爆 60m 上限）
+    if: github.event_name == 'schedule' || inputs.tier != 'arm64'
     runs-on: ubuntu-latest
     # tcg 软件仿真下两次云镜像启动 + apt 安装，上限给足
     timeout-minutes: 60
@@ -103,6 +110,74 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ebpf-kernel-matrix-evidence
+          path: |
+            manage/dist/ebpf-kernel-matrix/evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # arm64 真实运行档（issue manage#11）：与 x86 同判据（doctor → attach →
+  # SIGKILL 残留对拍 → blockio/vfs/irq 正确性场景），独立 job 跑——
+  # tcg 下 aarch64 云镜像启动更慢，独立 job 让 nightly 两 job 并行、各自
+  # 60m 上限（--tier both 仍只含 x86 两档，arm64 不挤占其预算）。
+  # 传感器按 arm64 交叉编译（CGO_ENABLED=0 纯 Go，GOARCH=arm64 即可）；
+  # QEMU 需 qemu-system-aarch64 + EFI 固件（arm64 云镜像仅 EFI 启动，
+  # qemu-efi-aarch64 提供 QEMU_EFI.fd，档位源文件 qemu.firmware 首选）。
+  kernel-matrix-arm64:
+    # schedule → nightly 必跑；dispatch 且 tier=arm64 → 跑；其余 dispatch 跳过
+    if: github.event_name == 'schedule' || inputs.tier == 'arm64'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: manage
+      - name: 检出 manage-agent（传感器源码）
+        uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-agent
+          path: manage-agent
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: manage-agent/go.mod
+      - name: 安装 QEMU aarch64 / EFI 固件 / cloud-image-utils / jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm qemu-efi-aarch64 cloud-image-utils jq
+          qemu-system-aarch64 --version | head -1
+          ls -l /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+      - name: 构建 ebpf-sensor 插件（arm64 交叉编译，纯 Go 无 CGO）
+        working-directory: manage-agent/plugins/ebpf-sensor
+        env:
+          GOARCH: arm64
+        run: bash build.sh
+      - name: 组装离线包（--no-images --no-chart，纳入预编译探针与默认关闭配置）
+        working-directory: manage
+        run: |
+          set -euo pipefail
+          # 交叉编译产物对拍：确认打进离线包的是 aarch64 二进制（防 GOARCH 未生效）
+          ls -l ../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor
+          file ../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor | grep -E 'aarch64|ARM aarch64'
+          bash scripts/build-offline-bundle.sh --no-images --no-chart \
+            --out dist/offline-bundle-matrix-arm64 \
+            --ebpf-sensor ../manage-agent/bin/plugins/ebpf_sensor
+      - name: "运行内核矩阵（tier: arm64 / perf: ${{ inputs.perf || false }}）"
+        working-directory: manage
+        env:
+          PERF: ${{ inputs.perf && '1' || '' }}
+          KEEP_VM: ${{ inputs.keep-vm && '--keep-vm' || '' }}
+        run: |
+          set -euo pipefail
+          # 正确性场景脚本来自 manage-agent 默认分支检出（≥35c7487）
+          ls -l ../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh
+          args=(--tier arm64 --bundle dist/offline-bundle-matrix-arm64 --out dist/ebpf-kernel-matrix)
+          if [ -n "$KEEP_VM" ]; then args+=("$KEEP_VM"); fi
+          bash scripts/ci/ebpf-kernel-matrix.sh "${args[@]}"
+      - name: 上传证据 artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ebpf-kernel-matrix-evidence-arm64
           path: |
             manage/dist/ebpf-kernel-matrix/evidence/
           if-no-files-found: warn

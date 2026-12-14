@@ -270,7 +270,7 @@ chart 提供可选的 manage-agent DaemonSet（`agent.enabled`，默认 **false*
 | 事件通道 ringbuf | ≥5.8 | — | <5.8 自动回退 `perf_buffer` |
 
 - 内核是否有 BTF 看 `/sys/kernel/btf/vmlinux` 是否存在；各探针的实际决策以 `ebpf_sensor -doctor` 的结构化 JSON 为准（能力探测 + 每探针 `enabled/quality/transport/reason`），**降级永远显式可见**，不影响 agent 心跳/任务。
-- 内核矩阵的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh`（nightly/manual workflow，QEMU 云镜像：Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档）持续产出；首次真实运行结果见 workflow artifact。
+- 内核矩阵的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh`（nightly/manual workflow，QEMU 云镜像：Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档 + Ubuntu 24.04/6.8 arm64 跨架构档 #11，档位定义见 [kernel-matrix-tiers.yaml](../scripts/ci/kernel-matrix-tiers.yaml)）持续产出；首次真实运行结果见 workflow artifact。
 - seccomp：较老 container runtime 的默认 seccomp 策略可能拦截 `bpf(2)`——表现为 doctor 报 `bpf_syscall=false`，升级 runtime 或按需调整 seccomp；doctor 会如实报告，不会崩溃。
 
 ### 已知边界（诚实声明）

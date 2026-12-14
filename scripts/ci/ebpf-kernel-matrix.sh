@@ -2,8 +2,9 @@
 # ebpf-kernel-matrix.sh — 多内核 eBPF 集成测试矩阵（issue manage#4，VM 级）。
 #
 # 为什么是 VM：容器共享宿主机内核，覆盖不了 4.19 / 5.10 / 6.x 的 eBPF 加载与
-# 降级行为；本脚本用 QEMU 起 2 个云镜像档位（有 /dev/kvm 自动用 KVM 加速，
-# 否则软件仿真 -accel tcg 兜底）：
+# 降级行为；本脚本用 QEMU 起云镜像档位（x86 档有 /dev/kvm 自动用 KVM 加速，
+# 否则软件仿真 -accel tcg 兜底；加速策略随档位定义在
+# scripts/ci/kernel-matrix-tiers.yaml —— arm64 档在 x86 宿主恒 tcg）：
 #
 #   old  Debian 11（内核 5.10，ringbuf 有 / BTF 视构建可能在）——「降级档」：
 #        无 BTF 依赖的基线探针（sched_runqlat / blockio_latency，经典
@@ -11,6 +12,12 @@
 #        降级，降级必须可见（doctor 决策 + probe.status 事件留证据）。
 #   new  Ubuntu 24.04（内核 6.8）——「全量档」：doctor 判定可用的探针全部
 #        attach（attach 失败即 FAIL——矩阵的职责就是抓这类内核相关回归）。
+#   arm64 Ubuntu 24.04（内核 6.8，aarch64，issue manage#11）——跨架构档：
+#        qemu-system-aarch64 + virt 机型 + EFI 固件（arm64 云镜像仅 EFI 启动），
+#        cloud-init seed 作 virtio 盘；期望按架构实况（manage-agent #47/#48：
+#        vfs 运行期 vmstat-only、irq GICv3 ≥256 走 out_of_range 计数器，均
+#        不败档），静态 expect 见档位源文件注释；nightly 由 workflow 独立
+#        job 跑（--tier both 仍只含 x86 两档）。
 #
 # 每个 VM 内的验证（对应 issue 验收）：
 #   1) ebpf_sensor -doctor        → 能力探测 JSON（bpf_syscall/btf/ringbuf/…）
@@ -135,8 +142,9 @@ usage() {
                     [--self-test] [--dump-tiers] [--keep-vm] [--ssh-timeout SEC]
                     [--probe-window SEC] [--port-base N] [--perf] [--perf-soak SEC]
   --tier          档位 id（档位定义见 scripts/ci/kernel-matrix-tiers.yaml：
-                  old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档）
-                  | both（默认 = 源文件 default_run 档位）
+                  old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档
+                  arm64=Ubuntu24.04/6.8 aarch64 跨架构档 #11）
+                  | both（默认 = 源文件 default_run 档位，当前 old+new）
   --bundle DIR    离线安装包目录（agent/plugins/ebpf_sensor/ebpf_sensor 为传感器来源）
   --sensor PATH   直接指定 ebpf_sensor 二进制（优先于 --bundle）
   --scenarios PATH  correctness-scenarios.sh（正确性场景脚本；缺省
@@ -863,6 +871,45 @@ self_test() {
 '{"phase":"runner-started","probe":["profile"],"record":"probe.status"}
 '
 
+	# K/L: arm64 档 expect 对账（issue #11）——doctor/事件按档位源文件
+	#    expect.attach 动态生成（改源文件夹具自动跟随；档位不存在时跳过，
+	#    不被具体档位名绑架）：
+	#    K: 全部 expect.attach 探针 enabled+started → 必 PASS
+	#    L: 末位探针 disabled+skipped（模拟架构能力缺失）→ 动态判定只记
+	#       PASS-DEGRADED，仅 expect 静态期望判 FAIL（证明 expect 生效）
+	local arm_in_matrix=0
+	# 进程替换避免 pipefail 下 grep -q 提前退出的竞态（同档位校验处）
+	if grep -qxF arm64 < <(tier_ids); then
+		arm_in_matrix=1
+	fi
+	if [ "$arm_in_matrix" = 1 ]; then
+		local arm_sup arm_last arm_p arm_doc arm_ev v_doc v_ev
+		arm_sup="$(tier_field arm64 expect_attach)"
+		arm_last="${arm_sup##* }"
+		arm_doc='{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"arm64","checks":[]},"probes":['
+		arm_ev=""
+		v_doc='{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"arm64","checks":[]},"probes":['
+		v_ev=""
+		for arm_p in $arm_sup; do
+			arm_doc="$arm_doc{\"probe\":\"$arm_p\",\"enabled\":true,\"quality\":\"valid\"},"
+			arm_ev="$arm_ev{\"phase\":\"started\",\"probe\":\"$arm_p\",\"record\":\"probe.status\"}
+"
+			if [ "$arm_p" = "$arm_last" ]; then
+				v_doc="$v_doc{\"probe\":\"$arm_p\",\"enabled\":false,\"quality\":\"unsupported\",\"reason\":\"no arm64 tracepoint\"},"
+				v_ev="$v_ev{\"phase\":\"skipped\",\"probe\":\"$arm_p\",\"reason\":\"no arm64 tracepoint\",\"record\":\"probe.status\"}
+"
+			else
+				v_doc="$v_doc{\"probe\":\"$arm_p\",\"enabled\":true,\"quality\":\"valid\"},"
+				v_ev="$v_ev{\"phase\":\"started\",\"probe\":\"$arm_p\",\"record\":\"probe.status\"}
+"
+			fi
+		done
+		mk_fixture "arm64-expect-ok" "${arm_doc%,}]}" "$arm_ev"
+		mk_fixture "arm64-expect-violation" "${v_doc%,}]}" "$v_ev"
+		printf '6.8.0-test\naarch64\n' > "$root/arm64-expect-ok/ebpf-matrix/kernel.txt"
+		printf '6.8.0-test\naarch64\n' > "$root/arm64-expect-violation/ebpf-matrix/kernel.txt"
+	fi
+
 	check() { # $1=夹具名 $2=期望档位 $3=期望结果(pass|fail) $4=需包含的断言子串（可空）
 		local rc=0
 		assert_tier "$2" "$root/$1" >/dev/null 2>&1 || rc=$?
@@ -901,6 +948,10 @@ self_test() {
 	check "perf-fail" new fail "FAIL PERF 退出方式=forced"
 	check "perf-fail" old pass "info PERF 对照档"
 	check "zero-attach" new fail "零 attach"
+	if [ "$arm_in_matrix" = 1 ]; then
+		check "arm64-expect-ok" arm64 pass
+		check "arm64-expect-violation" arm64 fail "档位预期 supported 探针被 doctor 判不可用"
+	fi
 
 	# ---- 档位源文件漂移闸（issue #12 判据2：CI 报告与源文件可对账）----
 	# 1) schema/结构校验（必填字段 / 枚举 / id 唯一 / 架构-镜像对拍 / 场景集）
@@ -923,38 +974,49 @@ self_test() {
 		fail=$((fail + 1))
 	fi
 	# 3) 每个档位 id 都能被 --tier 接受（dry-run 级，不起 QEMU）——
-	#    档位源新增 id 而脚本拒收（或反之）在此判红
-	local t
+	#    档位源新增 id 而脚本拒收（或反之）在此判红；同时校验非默认机型档
+	#    （qemu.machine 非空，如 arm64 的 virt）的干跑 QEMU 行含 -machine
+	local t t_dry qm_chk bl bl_txt
 	for t in $list_ids; do
-		if bash "$0" --dry-run --tier "$t" >/dev/null 2>&1; then
+		t_dry="$(bash "$0" --dry-run --tier "$t" 2>/dev/null)" || t_dry=""
+		if [ -n "$t_dry" ]; then
 			echo "self-test ok: --dry-run --tier $t 被接受"
 			pass=$((pass + 1))
 		else
 			echo "self-test FAIL: --dry-run --tier $t 被拒（档位源 ↔ 脚本接受性漂移）" >&2
 			fail=$((fail + 1))
 		fi
-	done
-	# 4) 干跑文案中的静态数字/探针列表与档位源一致（防「改源忘改文案」）：
-	#    - 判定语义行的基线探针列表 == 各档 probes.baseline_attach
-	#    - perf 行的 soak 秒数 == 各 default_run 档 perf.soak_s
-	local dry_out dry_perf bl bl_txt s_txt
-	dry_out="$(bash "$0" --dry-run 2>/dev/null)" || dry_out=""
-	for t in $list_ids; do
-		bl="$(tier_field "$t" baseline_attach)"
-		if [ -n "$bl" ]; then
-			bl_txt="（$(printf '%s' "$bl" | tr ' ' '/')）"
-			case "$dry_out" in
-				*"$bl_txt"*)
-					echo "self-test ok: 干跑文案含 $t 基线探针 $bl_txt"
+		qm_chk="$(tier_field "$t" qemu_machine)"
+		if [ -n "$qm_chk" ]; then
+			case "$t_dry" in
+				*"-machine $qm_chk"*)
+					echo "self-test ok: --tier $t 干跑含 -machine $qm_chk"
 					pass=$((pass + 1))
 					;;
 				*)
-					echo "self-test FAIL: 干跑文案缺 $t 基线探针 ${bl_txt}（改 probes.baseline_attach 需同步干跑文案）" >&2
+					echo "self-test FAIL: --tier $t 干跑缺 -machine ${qm_chk}（改 qemu.machine 需同步干跑文案）" >&2
+					fail=$((fail + 1))
+					;;
+			esac
+		fi
+		# 干跑文案的基线探针列表 == 本档 probes.baseline_attach（防「改源忘改文案」）
+		bl="$(tier_field "$t" baseline_attach)"
+		if [ -n "$bl" ]; then
+			bl_txt="（$(printf '%s' "$bl" | tr ' ' '/')）"
+			case "$t_dry" in
+				*"$bl_txt"*)
+					echo "self-test ok: --tier $t 干跑含基线探针 $bl_txt"
+					pass=$((pass + 1))
+					;;
+				*)
+					echo "self-test FAIL: --tier $t 干跑缺基线探针 ${bl_txt}（改 probes.baseline_attach 需同步干跑文案）" >&2
 					fail=$((fail + 1))
 					;;
 			esac
 		fi
 	done
+	# 4) perf 干跑文案的 soak 秒数 == 各 default_run 档 perf.soak_s
+	local dry_perf s_txt
 	dry_perf="$(bash "$0" --dry-run --perf 2>/dev/null)" || dry_perf=""
 	for t in $(python3 "$TIERS_PY" default-list); do
 		s_txt="$t=$(tier_field "$t" perf_soak)"

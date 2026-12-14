@@ -108,3 +108,65 @@ tiers:
     perf:
       gate: hard
       soak_s: 420
+
+  # ---- arm64：Ubuntu 24.04 / 内核 6.8 / aarch64（issue manage#11）----
+  # x86 runner 无 aarch64 KVM → accel.kvm 空（恒 tcg 软件仿真）；QEMU virt
+  # 机型 + EFI 固件（arm64 云镜像仅 EFI 启动，grubaa64.efi）+ cloud-init
+  # seed 作 virtio 盘（virt 机型无 IDE，不走 -cdrom）。
+  #
+  # 期望探针（依据 manage-agent #47/#48 的架构实况，注释即出处）：
+  #   - sched_runqlat / blockio_latency / oom_events / reclaim_skbdrop：
+  #     经典 tracepoint、BTF-free（features.DefaultRequirements）→ 应 attach；
+  #   - tcp_retrans：NeedsBTF + ≥5.5 —— Ubuntu arm64 6.8 generic 带
+  #     /sys/kernel/btf/vmlinux → 应 attach（与 x86 new 档同口径）；
+  #   - vfs_pagefault：arm64 连页故障 tracepoint 都没有（arch/arm64/mm/fault.c
+  #     无 trace_*，manage-agent#47）→ 运行期 pf_mode=vmstat-only、事件 labels
+  #     source=proc-vmstat+degraded；但探针本体依赖的 syscalls 组必备
+  #     tracepoint 齐全，doctor 判可用且应 attach —— 运行期降级不改 doctor
+  #     决策，故 expect.degrade 为空；
+  #   - irq_wakeup：irq_handler_entry/exit 在 arm64 存在 → 应 attach；GICv3
+  #     irq≥256 走 out_of_range 计数器（manage-agent#48 修复，显式降级非静默）
+  #     → irq 场景对账带 degraded 备注、不败档；
+  #   - offcpu / profile_oncpu / fs_ext4：不在三场景对账范围，不设静态期望
+  #     （动态判定照跑，不列入 expect 即不对账）。
+  #
+  # perf.gate=info：arm64 首跑在 tcg 仿真下未实证，先按对照档口径只记
+  # info 不败档（同 old 档），真实跑测达标后再收紧为 hard。
+  # default_run=false：--tier both 保持 x86 两档（单 job 60m 上限），arm64
+  # 由 workflow 独立 job 跑（nightly schedule 必跑 + dispatch tier=arm64）。
+  - id: arm64
+    label: ubuntu-24.04 (kernel 6.8) arm64 档
+    arch: arm64
+    distro: ubuntu-24.04
+    kernel: "6.8"
+    semantics: full
+    default_run: false
+    image:
+      url: https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img
+      format: qcow2
+    qemu:
+      binary: qemu-system-aarch64
+      machine: virt
+      accel:
+        # x86 宿主无法 KVM aarch64 → 禁用（恒 tcg）；若未来 arm64 KVM 宿主
+        # 再填 "-enable-kvm -cpu host"
+        kvm: ""
+        tcg: "-accel tcg,thread=multi -cpu max"
+      seed_attach: virtio-disk
+      # EFI 固件候选（按序取第一个存在的；CI 装 qemu-efi-aarch64 命中第一条）
+      firmware:
+        - /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+        - /usr/share/AAVMF/AAVMF_CODE.fd
+        - /usr/share/AAVMF/AAVMF_CODE.no-secboot.fd
+        - /usr/share/qemu/edk2-aarch64-code.fd
+    probes:
+      baseline_attach: [sched_runqlat, blockio_latency]
+      min_attached: 1
+    expect:
+      supported: [sched_runqlat, blockio_latency, tcp_retrans, oom_events, reclaim_skbdrop, vfs_pagefault, irq_wakeup]
+      attach: [sched_runqlat, blockio_latency, tcp_retrans, oom_events, reclaim_skbdrop, vfs_pagefault, irq_wakeup]
+      degrade: []
+    scenarios: [blockio, vfs, irq]
+    perf:
+      gate: info
+      soak_s: 420
