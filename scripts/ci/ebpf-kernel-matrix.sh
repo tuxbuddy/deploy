@@ -60,6 +60,9 @@
 #
 # 判定语义（逐探针对账，不硬编码数量等式——探针集合随上游演进自动适应）：
 #   doctor(enabled)  + started 事件            → PASS-ATTACHED（真 attach）
+#   首发 degraded 事件（任意 doctor 决策）      → PASS-DEGRADED（已 attach 的
+#     运行期降级注记——#47 vmstat-only 等先于 started 发出，first-status-wins
+#     取首发；run 49216178418 实证，不落「状态缺失」假 FAIL）
 #   doctor(enabled)  + failed(reason) 事件     → FAIL（预期 attach 却加载失败）
 #   doctor(enabled)  + 无事件且 runner 已实现   → FAIL（窗口内状态缺失）
 #   doctor(enabled)  + 无事件且 runner 未实现   → NOTE（上游未接入，不对账）
@@ -958,6 +961,25 @@ self_test() {
 "
 			fi
 		done
+		#    M: vfs 首发 degraded（#47 vmstat-only 注记先于 started，run
+		#       49216178418 实况）→ 不判「状态缺失」、PASS-DEGRADED 计入降级
+		#       计数器、expect.attach 视 degraded 为 attach 达成 → 整档 PASS
+		local d_doc d_ev
+		d_doc='{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"arm64","checks":[]},"probes":['
+		d_ev=""
+		for arm_p in $arm_sup; do
+			d_doc="$d_doc{\"probe\":\"$arm_p\",\"enabled\":true,\"quality\":\"valid\"},"
+			if [ "$arm_p" = "vfs_pagefault" ]; then
+				d_ev="$d_ev{\"phase\":\"degraded\",\"probe\":\"$arm_p\",\"reason\":\"attach exceptions:page_fault_user unavailable: memory.user_faults 归因记录缺失\",\"record\":\"probe.status\"}
+{\"phase\":\"started\",\"probe\":\"$arm_p\",\"record\":\"probe.status\"}
+"
+			else
+				d_ev="$d_ev{\"phase\":\"started\",\"probe\":\"$arm_p\",\"record\":\"probe.status\"}
+"
+			fi
+		done
+		mk_fixture "arm64-degraded-first" "${d_doc%,}]}" "$d_ev"
+		printf '6.8.0-test\naarch64\n' > "$root/arm64-degraded-first/ebpf-matrix/kernel.txt"
 		mk_fixture "arm64-expect-ok" "${arm_doc%,}]}" "$arm_ev"
 		mk_fixture "arm64-expect-violation" "${v_doc%,}]}" "$v_ev"
 		printf '6.8.0-test\naarch64\n' > "$root/arm64-expect-ok/ebpf-matrix/kernel.txt"
@@ -1005,6 +1027,7 @@ self_test() {
 	if [ "$arm_in_matrix" = 1 ]; then
 		check "arm64-expect-ok" arm64 pass
 		check "arm64-expect-violation" arm64 fail "档位预期 supported 探针被 doctor 判不可用"
+		check "arm64-degraded-first" arm64 pass "PASS-DEGRADED vfs_pagefault"
 	fi
 
 	# M: ssh 等待有界自爆（stub 伪 ssh 挂死 + 伪 timeout 按期杀；对应
@@ -1388,7 +1411,13 @@ run_tier() {
 # 事件 phase/reason 查询：单名 probe 事件（runner-started 的 probe 是数组，
 # 类型守卫会滤掉）。jq 全量读完再取首行——管道接 head 会在 pipefail 下吃
 # SIGPIPE 假失败。
-phase_of() { # $1=probe 名 $2=probe.out → started|failed|skipped|空
+# phase_of 口径：first-status-wins——取该探针首个 probe.status 相位（历史
+# 口径，不改判定基序）。首发 degraded 语义为「已 attach 的运行期降级」：
+# manage-agent#47 vfs 的 page_fault_user 无 arm64 tracepoint → vmstat-only
+# 注记先于 started 发出（run 49216178418 实证：degraded→started 两连发），
+# offcpu 则是 started 先、degraded 后——两种次序都按首发判，但 degraded
+# 不再落入 default→「状态缺失」的假 FAIL（同 offcpu 首相位坑）。
+phase_of() { # $1=probe 名 $2=probe.out → started|failed|skipped|degraded|空
 	local all
 	all="$(jq -r --arg p "$1" 'select(.record=="probe.status" and ((.probe|type)=="string") and .probe==$p) | .phase' \
 		"$2" 2>/dev/null)" || all=""
@@ -1448,6 +1477,17 @@ assert_tier() {
 				verdict="PASS-DEGRADED"
 				n_degraded=$((n_degraded + 1))
 				;;
+			degraded)
+				# 首发 degraded = 已 attach 的运行期降级注记（#47 vmstat-only
+				# 等）：计入既有降级计数器（不败档、不进 fail）——探针本体已
+				# 挂载（first-status-wins 下其后的 started 不再取）；reason 取
+				# 该 degraded 事件自带的降级说明
+				verdict="PASS-DEGRADED"
+				n_degraded=$((n_degraded + 1))
+				rs="$(jq -r --arg p "$nm" 'select(.record=="probe.status" and ((.probe|type)=="string") and .probe==$p and .phase=="degraded") | .reason // ""' \
+					"$art/probe.out" 2>/dev/null)" || rs=""
+				if [ -z "$rs" ]; then rs="已 attach 的运行期降级（首发 degraded）"; fi
+				;;
 			*)
 				# 无事件：runner 未实现 → NOTE；已实现且 doctor 判可用 → FAIL（状态缺失）
 				impl=0
@@ -1505,12 +1545,16 @@ assert_tier() {
 	bl="$(tier_field "$tier" baseline_attach)"
 	if [ -n "$bl" ]; then
 		for bp in $bl; do
-			if [ "$(phase_of "$bp" "$art/probe.out")" = "started" ]; then
-				echo "PASS-BASELINE-ATTACH ${bp}（无 BTF 依赖，本档必须 attach）" >> "$art/assertions.txt"
-			else
-				echo "FAIL 基线探针未 attach: ${bp}（无 BTF 依赖，任何 ≥4.19 内核都应可用）" >> "$art/assertions.txt"
-				ok=0
-			fi
+			# started 或首发 degraded（已 attach 带降级）都算基线达成
+			case "$(phase_of "$bp" "$art/probe.out")" in
+				started|degraded)
+					echo "PASS-BASELINE-ATTACH ${bp}（无 BTF 依赖，本档必须 attach）" >> "$art/assertions.txt"
+					;;
+				*)
+					echo "FAIL 基线探针未 attach: ${bp}（无 BTF 依赖，任何 ≥4.19 内核都应可用）" >> "$art/assertions.txt"
+					ok=0
+					;;
+			esac
 		done
 	fi
 	min_att="$(tier_field "$tier" min_attached)"
@@ -1526,7 +1570,8 @@ assert_tier() {
 	# 档位静态期望（#12：档位源文件 expect.*；仅非空列表生效——旧/新两档为空，
 	# 保持 doctor×事件 的动态判定语义；arm64 等档位按架构实况设置）：
 	#   supported doctor 必须判可用（架构能力回归即红）
-	#   attach     必须 attach 成功（started 事件）
+	#   attach     必须 attach 达成（started 事件；首发 degraded=已 attach 带
+	#              降级同样满足——manage-agent#47 vmstat-only 实况）
 	#   degrade    doctor 必须判不可用（结构化降级符合预期）
 	local exp_s exp_a exp_d p p_en p_ph
 	exp_s="$(tier_field "$tier" expect_supported)"
@@ -1542,10 +1587,13 @@ assert_tier() {
 	done
 	for p in $exp_a; do
 		p_ph="$(phase_of "$p" "$art/probe.out")"
-		if [ "$p_ph" != "started" ]; then
-			echo "FAIL 档位预期 attach 探针未 attach: ${p}（事件=${p_ph:-none}，档位源文件 expect.attach）" >> "$art/assertions.txt"
-			ok=0
-		fi
+		case "$p_ph" in
+			started|degraded) ;; # degraded=已 attach 带降级（#47），视为 attach 达成
+			*)
+				echo "FAIL 档位预期 attach 探针未 attach: ${p}（事件=${p_ph:-none}，档位源文件 expect.attach）" >> "$art/assertions.txt"
+				ok=0
+				;;
+		esac
 	done
 	for p in $exp_d; do
 		p_en="$(jq -r --arg p "$p" '.probes[] | select(.probe==$p) | .enabled' \
@@ -1793,7 +1841,7 @@ if [ "$DRY_RUN" = 1 ]; then
 	fi
 	echo "传感器: $SENSOR_BIN"
 	echo "判定语义: 逐探针对账（doctor 决策 × probe.status 事件），无数量等式；"
-	echo "  started→PASS-ATTACHED；failed/skipped→按 doctor 决策 PASS-DEGRADED 或 FAIL；"
+	echo "  started→PASS-ATTACHED；degraded(已 attach 的运行期降级)→PASS-DEGRADED；failed/skipped→按 doctor 决策 PASS-DEGRADED 或 FAIL；"
 	echo "  doctor 判可用+runner 已实现+无事件→FAIL(状态缺失)；runner 未实现→NOTE。"
 	echo "  旧档额外要求基线探针（sched_runqlat/blockio_latency）ATTACHED。"
 	echo "正确性场景阶段（排在 SIGKILL/残留对拍之后，每档）:"

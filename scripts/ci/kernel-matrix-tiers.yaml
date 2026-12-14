@@ -37,7 +37,9 @@
 #                 doctor×事件 的动态判定语义 —— 旧/新两档即此口径，判据对账
 #                 由 correctness 场景与动态判定承担）：
 #                   supported  doctor 必须判可用（架构能力回归即红）
-#                   attach     必须 attach 成功（started 事件）
+#                   attach     必须 attach 达成（started 事件；首发 degraded=
+#                              已 attach 带降级，同样满足——manage-agent#47
+#                              vmstat-only 注记先于 started，run 49216178418）
 #                   degrade    doctor 必须判不可用（结构化降级符合预期）
 #   scenarios     每档运行的正确性场景（correctness-scenarios.sh 的 PROBE 集，
 #                 限 blockio/vfs/irq）
@@ -127,7 +129,9 @@ tiers:
   #     无 trace_*，manage-agent#47）→ 运行期 pf_mode=vmstat-only、事件 labels
   #     source=proc-vmstat+degraded；但探针本体依赖的 syscalls 组必备
   #     tracepoint 齐全，doctor 判可用且应 attach —— 运行期降级不改 doctor
-  #     决策，故 expect.degrade 为空；
+  #     决策，故 expect.degrade 为空；首发 probe.status degraded 注记先于
+  #     started（run 49216178418 实证），主机侧 degraded=已 attach 带降级、
+  #     计入 expect.attach 达成与降级计数器（不判「状态缺失」）；
   #   - irq_wakeup：irq_handler_entry/exit 在 arm64 存在 → 应 attach；GICv3
   #     irq≥256 走 out_of_range 计数器（manage-agent#48 修复，显式降级非静默）
   #     → irq 场景对账带 degraded 备注、不败档；
