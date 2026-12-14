@@ -30,7 +30,10 @@ for pair in server:ai-service diaglite:diaglite diagagent:diagagent; do
   pkg="${pair%%:*}"
   out="${pair#*:}"
   LDFLAGS="-s -w -X main.version=$version -X main.commit=$commit -X main.buildDate=$build_date"
-  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GOTOOLCHAIN=local \
+  # GOTOOLCHAIN 默认 auto：ai-service 的 go.mod 要求 go >= 1.27.5，本机 Go 落后一个补丁版时
+  # GOTOOLCHAIN=local 会直接失败（go.mod requires go >= 1.27.5）。需要钉死本机工具链时
+  # 显式 GOTOOLCHAIN=local 调用本脚本。
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" \
     go build -buildvcs=false -trimpath -ldflags "$LDFLAGS" -o "$ROOT/ai-dist/$out" "./cmd/$pkg"
 done
 echo "   完成：ai-service / diaglite / diagagent"
