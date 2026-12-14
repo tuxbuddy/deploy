@@ -19,7 +19,23 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   echo "另一个 manage-service 发布正在进行（${LOCK}）" >&2
   exit 1
 fi
-trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+# 清理必须挂在同一个 EXIT trap 上。早期版本给锁装一个 trap、给临时构建树又装一个，
+# 后一个直接覆盖前一个：锁目录于是每轮发布都留在 .deploy-state 里，下一次发布被自己的
+# 残留锁挡住（2026-12-14 实测 11:39、14:29 两轮均残留，需手工清锁才能继续）。
+# BUILD_TMP 只装 mktemp 出来的临时树——ALLOW_DIRTY=1 时 BUILD_SRC 指向源码仓本身，
+# 绝不能进清理清单，否则会 rm -rf 掉 manage-service 工作区。
+BUILD_TMP=""
+cleanup() {
+  # 先切出待删目录：脚本后面 cd 进了临时构建树，清理时 cwd 仍在其中，删除会因
+  # "目录正被占用"失败（本机 rm 是可恢复删除（rename 进回收站），对 cwd 所在目录 rename
+  # 直接失败；实测残留 .deploy-state/build.XXXXXX 6.4M）。切走后删除才生效。
+  cd "$ROOT" 2>/dev/null || cd / 2>/dev/null || true
+  if [ -n "$BUILD_TMP" ]; then
+    rm -rf "$BUILD_TMP" >/dev/null 2>&1 || true
+  fi
+  rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup EXIT
 
 commit="$(cd "$SERVICE" && git rev-parse --short HEAD)"
 build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -38,7 +54,8 @@ else
   # 临时目录放在部署仓自己的 state 目录下：/tmp 上的 rm -rf 会被本机的 trash 包装拦截，
   # 导致发布成功后脚本仍以非 0 退出（实测 exit 64）。清理失败也一律忽略。
   BUILD_SRC="$(mktemp -d "$STATE_DIR/build.XXXXXX")"
-  trap 'rm -rf "$BUILD_SRC" >/dev/null 2>&1 || true' EXIT
+  # 交给统一的 EXIT trap 清理（见上方 cleanup）；这里不要再装第二个 trap。
+  BUILD_TMP="$BUILD_SRC"
   git archive HEAD | tar -x -C "$BUILD_SRC"
   if [ -n "$(git status --porcelain)" ]; then
     echo "   工作区有未提交改动 → 已忽略，按干净 HEAD 构建"
