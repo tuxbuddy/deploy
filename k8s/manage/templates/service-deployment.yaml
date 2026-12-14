@@ -85,6 +85,10 @@ spec:
             # release 模式强制校验：JWT 密钥、admin 初始密码、agent 注册令牌都不能用开发默认值
             - name: SERVER_MODE
               value: release
+            # 栈内库缺省 auto(全新安装可初始化;迁移锁保证多副本安全);
+            # 外部数据库生产按 docs 设 skip + 显式 make migrate(见 values.migrationMode)。
+            - name: MIGRATION_MODE
+              value: {{ .Values.migrationMode | default "auto" | quote }}
             - name: CONFIG_PATH
               value: /etc/manage/config.yaml
             - name: DB_DRIVER

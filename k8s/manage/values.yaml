@@ -141,6 +141,10 @@ ingress:
   tls: []
 
 # ===== 可选组件（对应 compose 的 profile）=====
+# 启动期迁移:auto(缺省,栈内库由栈管生命周期,迁移锁保证多副本安全) | skip(外部数据库生产:
+# 需先显式 make migrate,启动只做 VerifySchema 拒绝不匹配)。
+migrationMode: auto
+
 mysql:
   enabled: false
   storage:

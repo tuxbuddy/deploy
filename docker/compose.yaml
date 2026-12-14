@@ -28,6 +28,10 @@ services:
       SERVER_PORT: "18080"
       # release 模式强制校验：JWT 密钥、admin 初始密码、agent 注册令牌都不能用开发默认值
       SERVER_MODE: release
+      # 栈内库(compose 自带 sqlite/mysql)由栈管生命周期:缺省 auto 允许全新安装初始化;
+      # 迁移锁(schema_migration_locks)保证多副本并发安全。外部数据库生产部署按
+      # docs 设 MIGRATION_MODE=skip + 显式 make migrate。
+      MIGRATION_MODE: ${MIGRATION_MODE:-auto}
       CONFIG_PATH: /etc/manage/config.yaml
       DB_DRIVER: ${DB_DRIVER:-sqlite}
       DB_NAME: ${DB_NAME:-/data/app.db}
