@@ -4,6 +4,10 @@
 # 「降级档（Debian 11 / 5.10）」与「全量档（Ubuntu 24.04 / 6.8）」分别断言：
 # doctor 能力决策 → 探针 attach/降级结构化事件 → SIGKILL 后 bpftool 无残留
 # → 正确性场景对账（correctness-scenarios.sh：blockio/vfs/irq 与 /proc 差值）。
+# 档位定义（镜像 URL / QEMU 形态 / 期望探针 / 场景集 / perf 门槛与 soak）外置
+# 在 scripts/ci/kernel-matrix-tiers.yaml（issue manage#12 的机器可读源），
+# 脚本经 scripts/ci/kernel-matrix-tiers.py 读取；改矩阵只改源文件，
+# scripts/ci/selftest.sh 的 --self-test 跑漂移闸（schema/dump 对账/逐档接受性）。
 # PR 默认 CI（ci.yaml 的 bpf-bindings-check + lint-chart 断言）覆盖构建侧与
 # 部署侧；本 job 覆盖运行侧跨内核证据。
 # 手动 dispatch 可勾选 perf（默认 false）追加常驻开销压测阶段（manage-agent #52）：
@@ -20,7 +24,9 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 both）
+        # 档位 id 以 scripts/ci/kernel-matrix-tiers.yaml 为准（脚本拒收未知 id
+        # 即红）；both = 源文件 default_run 档位（old+new）
+        description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 both；定义见 scripts/ci/kernel-matrix-tiers.yaml）
         default: both
       perf:
         # issue manage-agent #52：常驻开销压测（RSS/CPU 门槛 + 按需探针回落曲线），

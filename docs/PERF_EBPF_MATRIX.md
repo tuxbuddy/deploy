@@ -13,6 +13,11 @@
 
 ## 档位 ↔ 场景对应
 
+> 档位定义（镜像 URL、QEMU 形态、期望探针、场景集、`perf.gate`/`perf.soak_s`）
+> 外置在 [`scripts/ci/kernel-matrix-tiers.yaml`](../scripts/ci/kernel-matrix-tiers.yaml)
+> （issue manage#12 的机器可读源，`scripts/ci/ebpf-kernel-matrix.sh --dump-tiers`
+> 可导出 JSON 对账）；下表的**硬判 / info 对照**语义即源文件的 `perf.gate: hard / info`。
+
 | issue 场景 | 矩阵档位 | 内核/发行版 | soak 内容 |
 | --- | --- | --- | --- |
 | 全量档（eBPF 常驻探针全开 + 遥测上报） | **new**（硬门槛） | Ubuntu 24.04 / 内核 6.8 | `-probe all` 常驻 + 周期遥测输出 + 轻负载窗 |

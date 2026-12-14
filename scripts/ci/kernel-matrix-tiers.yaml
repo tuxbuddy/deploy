@@ -1,0 +1,110 @@
+# 内核矩阵档位定义 —— 机器可读唯一源（issue manage#12）。
+#
+# scripts/ci/ebpf-kernel-matrix.sh 与 .github/workflows/ebpf-kernel-matrix.yaml
+# 都以本文件为准：增删档位 / 换镜像 / 调期望只改本文件，不改脚本（判据1）。
+# 消费入口：python3 scripts/ci/kernel-matrix-tiers.py（list / default-list /
+#   get / dump / check）；bash 侧经 tier_field 读取。
+# 解析：PyYAML 优先，缺失回退 scripts/mini_yaml.py 的 MiniYaml 子集
+#   （发行清单 check-release-consistency.py 同一实现，无新增系统依赖）。
+# 漂移闸（判据2）：--self-test 对本文件做 schema 校验 + dump/list 对账 +
+#   逐档 dry-run 接受性检查 + 干跑文案数字对账 + expect/min_attached 夹具；
+#   matrix-result.json 记录本文件 sha256 供 CI 报告对账。
+#
+# 字段语义：
+#   id            档位 CLI 值（--tier <id>|both；both = 本文件 default_run 档位）
+#   label         报告展示名（summary.json label / matrix-report.md 表格）
+#   arch/distro/kernel  架构与被测内核（报告维度；arch 必须出现在 image.url 里）
+#   semantics     档位语义：degrade=降级档 / full=全量档（文档与报告用）
+#   default_run   是否纳入 --tier both（nightly x86 两档；arm64 由独立 job 单跑）
+#   image         云镜像 URL + 格式（缓存到 $OUT/images/，qemu-img resize +6G；
+#                 校验和暂未做——URL 均为官方 https 发布目录）
+#   qemu          QEMU 形态：
+#                   binary        qemu-system-x86_64 / qemu-system-aarch64
+#                   machine       平台机型（空 = QEMU 默认，x86 即 pc）
+#                   accel.kvm     KVM 参数串；空 = 该档禁用 KVM（目标架构 ≠ 宿主
+#                                 架构时必须为空，如 arm64 档在 x86 runner 恒 tcg）
+#                   accel.tcg     软件仿真参数串（无 /dev/kvm 时的兜底）
+#                   seed_attach   cloud-init seed 挂载：cdrom | virtio-disk
+#                   firmware      EFI 启动架构的固件候选路径（按序取第一个存在的；
+#                                 空 = 无固件参数，纯 BIOS/UEFI 自带平台）
+#   probes        档位附加断言（主机侧 assert_tier 读取）：
+#                   baseline_attach 必须 ATTACHED 的基线探针（无 BTF 依赖，任何
+#                                   ≥4.19 内核都应可用；降级档与 arm64 档设置）
+#                   min_attached    最少 attach 数（0 = 不额外要求；全量档 = 1）
+#   expect        静态期望（仅非空列表生效；空 = 不作静态对账，保持
+#                 doctor×事件 的动态判定语义 —— 旧/新两档即此口径，判据对账
+#                 由 correctness 场景与动态判定承担）：
+#                   supported  doctor 必须判可用（架构能力回归即红）
+#                   attach     必须 attach 成功（started 事件）
+#                   degrade    doctor 必须判不可用（结构化降级符合预期）
+#   scenarios     每档运行的正确性场景（correctness-scenarios.sh 的 PROBE 集，
+#                 限 blockio/vfs/irq）
+#   perf          gate=hard 超限写 FAIL PERF 败档 / gate=info 只记 info 对照；
+#                 soak_s 缺省 soak 秒数（可被 PERF_SOAK_S / --perf-soak 覆盖）
+schema: ebpf-kernel-matrix-tiers/v1
+tiers:
+  # ---- old：Debian 11 / 内核 5.10（issue manage#4 降级档）----
+  # 无 BTF 依赖的基线探针必须 attach；BTF 依赖探针按 sensor 结构化决策降级，
+  # 降级必须可见（doctor 决策 + probe.status 事件留证据）。
+  - id: old
+    label: debian-11 (kernel 5.10) 降级档
+    arch: amd64
+    distro: debian-11
+    kernel: "5.10"
+    semantics: degrade
+    default_run: true
+    image:
+      url: https://cloud.debian.org/images/cloud/bullseye/latest/debian-11-generic-amd64.qcow2
+      format: qcow2
+    qemu:
+      binary: qemu-system-x86_64
+      machine: ""
+      accel:
+        kvm: "-enable-kvm -cpu host"
+        tcg: "-accel tcg,thread=multi -cpu max"
+      seed_attach: cdrom
+      firmware: []
+    probes:
+      baseline_attach: [sched_runqlat, blockio_latency]
+      min_attached: 0
+    expect:
+      supported: []
+      attach: []
+      degrade: []
+    scenarios: [blockio, vfs, irq]
+    perf:
+      gate: info
+      soak_s: 240
+
+  # ---- new：Ubuntu 24.04 / 内核 6.8（issue manage#4 全量档）----
+  # doctor 判定可用的探针全部 attach（attach 失败即 FAIL——矩阵的职责就是
+  # 抓这类内核相关回归）；perf 门槛硬判（manage-agent #52 判据1/2/3）。
+  - id: new
+    label: ubuntu-24.04 (kernel 6.8) 全量档
+    arch: amd64
+    distro: ubuntu-24.04
+    kernel: "6.8"
+    semantics: full
+    default_run: true
+    image:
+      url: https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img
+      format: qcow2
+    qemu:
+      binary: qemu-system-x86_64
+      machine: ""
+      accel:
+        kvm: "-enable-kvm -cpu host"
+        tcg: "-accel tcg,thread=multi -cpu max"
+      seed_attach: cdrom
+      firmware: []
+    probes:
+      baseline_attach: []
+      min_attached: 1
+    expect:
+      supported: []
+      attach: []
+      degrade: []
+    scenarios: [blockio, vfs, irq]
+    perf:
+      gate: hard
+      soak_s: 420

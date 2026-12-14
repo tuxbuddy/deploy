@@ -73,11 +73,21 @@
 # （bash -n / shellcheck / --dry-run / --self-test），VM 级真实运行以 CI 结果
 # 为准；首跑（run 49067116670）已验证基建链路，判定语义按其证据重构。
 #
+# 档位定义外置（issue manage#12）：镜像 URL / QEMU 形态 / 基线与期望探针 /
+# 场景集 / perf 门槛与 soak 全部在 scripts/ci/kernel-matrix-tiers.yaml，
+# 经 scripts/ci/kernel-matrix-tiers.py（list/get/dump/check）读取——增删档位
+# 只改源文件，不改本脚本；--dump-tiers 输出机器可读视图供对账，--self-test
+# 内置漂移闸（schema 校验 + dump/list 对账 + 逐档 dry-run 接受性 + 文案数字
+# 对账 + expect/min_attached 夹具），matrix-result.json 记录源文件 sha256。
+# 解析依赖 python3（PyYAML 优先，缺失回退 scripts/mini_yaml.py 的 MiniYaml，
+# 与发行清单 check-release-consistency.py 同一实现，无新增系统依赖）。
+#
 # 用法：
 #   scripts/ci/ebpf-kernel-matrix.sh --dry-run                       # 打印执行计划（不下载不启动）
 #   scripts/ci/ebpf-kernel-matrix.sh --self-test                     # 用夹具验证判定语义（无需 QEMU）
-#   scripts/ci/ebpf-kernel-matrix.sh                                 # 全部档位（默认）
-#   scripts/ci/ebpf-kernel-matrix.sh --tier new                      # 只跑一个档位（old|new|both）
+#   scripts/ci/ebpf-kernel-matrix.sh                                 # 全部 default_run 档位（默认）
+#   scripts/ci/ebpf-kernel-matrix.sh --tier new                      # 只跑一个档位（id 见档位源文件；both=默认）
+#   scripts/ci/ebpf-kernel-matrix.sh --dump-tiers                    # 打印档位源文件机器可读视图（JSON）
 #   scripts/ci/ebpf-kernel-matrix.sh --bundle dist/offline-bundle-x  # 传感器取自离线包
 #   scripts/ci/ebpf-kernel-matrix.sh --sensor PATH                   # 直接指定 ebpf_sensor 二进制
 #   scripts/ci/ebpf-kernel-matrix.sh --out DIR --ssh-timeout 1500 --probe-window 25
@@ -93,6 +103,7 @@ BUNDLE_DIR=""
 SENSOR_BIN=""
 DRY_RUN=0
 SELF_TEST=0
+DUMP_TIERS=0
 KEEP_VM=0
 SSH_TIMEOUT=1500     # tcg 软件仿真下云镜像首次启动 + cloud-init 可慢至十几分钟
 PROBE_WINDOW=25      # SIGKILL 前的就绪等待窗口（秒）：tcg 下探针加载约慢 10 倍
@@ -107,7 +118,7 @@ RUN_FAILURES=0
 CURRENT_QEMU_PID=""
 # perf 压测阶段（issue manage-agent #52；--perf / PERF=1 选择性启用，默认关）
 PERF="${PERF:-0}"
-PERF_SOAK_S="${PERF_SOAK_S:-}"   # soak 秒数；缺省按档位 new=420 / old=240
+PERF_SOAK_S="${PERF_SOAK_S:-}"   # soak 秒数；缺省按档位源文件 perf.soak_s（new=420 / old=240）
 # perf 时间线常量——与 REMOTE_TEST 远端段内的 PS/LL/SS/TL 硬编码保持一致
 PROFILE_S=60            # profile_oncpu -profile-duration：按需采样到时限自动卸载
 LOAD_LEN=60             # 轻负载窗（ping 洪泛 + fsync 突发）秒数
@@ -119,40 +130,41 @@ die() { echo "[matrix] $*" >&2; exit 1; }
 
 usage() {
 	cat >&2 <<'EOF'
-用法: scripts/ci/ebpf-kernel-matrix.sh [--tier old|new|both] [--out DIR]
+用法: scripts/ci/ebpf-kernel-matrix.sh [--tier ID|both] [--out DIR]
                     [--bundle DIR | --sensor PATH] [--scenarios PATH] [--dry-run]
-                    [--self-test] [--keep-vm] [--ssh-timeout SEC]
+                    [--self-test] [--dump-tiers] [--keep-vm] [--ssh-timeout SEC]
                     [--probe-window SEC] [--port-base N] [--perf] [--perf-soak SEC]
-  --tier          old（Debian 11 / 5.10 降级档）| new（Ubuntu 24.04 / 6.8 全量档）| both（默认）
+  --tier          档位 id（档位定义见 scripts/ci/kernel-matrix-tiers.yaml：
+                  old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档）
+                  | both（默认 = 源文件 default_run 档位）
   --bundle DIR    离线安装包目录（agent/plugins/ebpf_sensor/ebpf_sensor 为传感器来源）
   --sensor PATH   直接指定 ebpf_sensor 二进制（优先于 --bundle）
   --scenarios PATH  correctness-scenarios.sh（正确性场景脚本；缺省
                   ../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh）
   --dry-run       只打印执行计划（镜像 URL / QEMU 命令 / VM 内步骤），不下载不启动
-  --self-test     用内置夹具验证逐探针判定语义（无需 QEMU/jq 之外的依赖）
+  --self-test     用内置夹具验证逐探针判定语义 + 档位源漂移闸（无需 QEMU/jq 之外依赖）
+  --dump-tiers    打印档位源文件的机器可读视图（JSON）后退出，供对账/漂移检查
   --probe-window  SIGKILL 前的就绪等待窗口秒数（默认 25；TTL 45s 兜底）
   --keep-vm       验证后不关 VM（调试用；脚本收尾的 trap 仍会杀掉 QEMU 进程）
   --perf          perf 常驻开销压测阶段（issue manage-agent #52；等价 PERF=1，
                   每档 +5~9 分钟：RSS/CPU 门槛 + 按需探针卸载回落曲线）
-  --perf-soak SEC perf soak 秒数（缺省 new=420 / old=240；亦可用 PERF_SOAK_S 环境变量）
+  --perf-soak SEC perf soak 秒数（缺省按档位源文件 perf.soak_s；亦可用 PERF_SOAK_S 环境变量）
 EOF
 }
 
-tier_image_url() {
-	case "$1" in
-		old) echo "https://cloud.debian.org/images/cloud/bullseye/latest/debian-11-generic-amd64.qcow2" ;;
-		new) echo "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img" ;;
-		*) return 1 ;;
-	esac
+# 档位字段读取（#12：定义外置到 scripts/ci/kernel-matrix-tiers.yaml，
+# 本脚本不再硬编码 case；python 侧错误已在 stderr，这里补上下文后退出）
+tier_field() { # $1=档位 id $2=字段（见 kernel-matrix-tiers.py 的 GETTERS）
+	python3 "$TIERS_PY" get "$1" "$2" \
+		|| die "档位源读取失败：$1.$2（${TIERS_FILE}）"
 }
 
-tier_label() {
-	case "$1" in
-		old) echo "debian-11 (kernel 5.10) 降级档" ;;
-		new) echo "ubuntu-24.04 (kernel 6.8) 全量档" ;;
-		*) return 1 ;;
-	esac
+tier_ids() { # 全部档位 id（文件顺序）
+	python3 "$TIERS_PY" list
 }
+
+tier_image_url() { tier_field "$1" image_url; }
+tier_label() { tier_field "$1" label; }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -168,16 +180,44 @@ while [ $# -gt 0 ]; do
 		--perf-soak)    [ $# -ge 2 ] || die "缺参数值：--perf-soak"; PERF_SOAK_S="$2"; shift 2 ;;
 		--dry-run)      DRY_RUN=1; shift ;;
 		--self-test)    SELF_TEST=1; shift ;;
+		--dump-tiers)   DUMP_TIERS=1; shift ;;
 		--keep-vm)      KEEP_VM=1; shift ;;
 		-h|--help)      usage; exit 1 ;;
 		*)              usage; die "未知参数：$1" ;;
 	esac
 done
 
-case "$TIER" in
-	old|new|both) ;;
-	*) die "--tier 只支持 old|new|both" ;;
-esac
+# ---- 仓根与档位源（#12：档位定义外置，先于一切档位相关校验就位）----
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+TIERS_FILE="$ROOT/scripts/ci/kernel-matrix-tiers.yaml"
+TIERS_PY="$ROOT/scripts/ci/kernel-matrix-tiers.py"
+[ -f "$TIERS_PY" ] || die "缺少档位源消费入口：$TIERS_PY"
+[ -f "$TIERS_FILE" ] || die "缺少档位源文件：$TIERS_FILE"
+if ! command -v python3 >/dev/null 2>&1; then
+	die "缺少依赖：python3（档位源文件解析；PyYAML 可选，缺失回退 scripts/mini_yaml.py）"
+fi
+
+# --dump-tiers：档位源文件的机器可读视图（对账/漂移检查用），随后即退出
+if [ "$DUMP_TIERS" = 1 ]; then
+	python3 "$TIERS_PY" dump
+	exit 0
+fi
+
+# 档位校验：id 以档位源文件为准（改矩阵只改源文件；拼写错误在此快速失败）
+if [ "$TIER" != "both" ]; then
+	# 进程替换而非管道：pipefail 下 grep -q 提前退出会让 tier_ids 吃 SIGPIPE 假失败
+	if ! grep -qxF "$TIER" < <(tier_ids); then
+		die "--tier 只支持 both 或档位源文件中的 id（可用：$(tier_ids | tr '\n' ' ')；源：${TIERS_FILE}）"
+	fi
+fi
+# 本次执行的档位序列：both → 源文件 default_run 档位（文件顺序），否则单档
+if [ "$TIER" = "both" ]; then
+	RUN_TIERS="$(python3 "$TIERS_PY" default-list)"
+else
+	RUN_TIERS="$TIER"
+fi
+[ -n "$RUN_TIERS" ] || die "档位序列为空（default_run 至少要有一个档位）：$TIERS_FILE"
+
 case "$PROBE_WINDOW" in
 	''|*[!0-9]*) die "--probe-window 需要正整数秒" ;;
 esac
@@ -190,7 +230,6 @@ case "$PERF_SOAK_S" in
 	*[!0-9]*) die "--perf-soak/PERF_SOAK_S 需要正整数秒" ;;
 esac
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT_DIR="${OUT_DIR:-$ROOT/dist/ebpf-kernel-matrix}"
 EVID="$OUT_DIR/evidence"
 
@@ -237,14 +276,30 @@ resolve_scenarios() {
 	fi
 }
 
-# ---- QEMU 加速：有 /dev/kvm 用 KVM，否则软件仿真（tcg，慢但可跑）----
-qemu_accel_args() {
-	if [ -c /dev/kvm ] && [ -w /dev/kvm ]; then
-		echo "-enable-kvm -cpu host"
+# ---- QEMU 加速：档位源文件 accel 参数串（#12）----
+# 有 /dev/kvm 且该档 accel.kvm 非空 → KVM；否则 tcg 兜底。accel.kvm 为空的
+# 档位恒走 tcg（目标架构 ≠ 宿主架构时 KVM 不可用，如 arm64 档在 x86 runner）。
+qemu_accel_args() { # $1=档位 id
+	local kvm
+	kvm="$(tier_field "$1" accel_kvm)"
+	if [ -n "$kvm" ] && [ -c /dev/kvm ] && [ -w /dev/kvm ]; then
+		echo "$kvm"
 	else
-		# thread=multi：tcg 多线程（MTTCG），x86 目标支持
-		echo "-accel tcg,thread=multi -cpu max"
+		tier_field "$1" accel_tcg
 	fi
+}
+
+# ---- EFI 固件解析（仅 firmware 候选非空的档位，如 arm64）----
+# 按序取第一个存在的候选路径；候选列表为空 → 无输出（该档不需要固件参数）。
+resolve_firmware() { # $1=档位 id → stdout固件路径（无则空）
+	local c
+	for c in $(tier_field "$1" firmware); do
+		if [ -f "$c" ]; then
+			echo "$c"
+			return 0
+		fi
+	done
+	return 0
 }
 
 cleanup_qemu() {
@@ -258,7 +313,9 @@ trap cleanup_qemu EXIT
 
 # ---- VM 内脚本（经 ssh 管道送入 `sudo bash -s -- <args>`）----
 # 参数：$1=传感器路径 $2=TTL秒 $3=聚合窗口 $4=档位 $5=就绪窗口秒
-#       $6=正确性场景负载秒（CORRECTNESS_DURATION）$7=正确性聚合窗口秒。
+#       $6=正确性场景负载秒（CORRECTNESS_DURATION）$7=正确性聚合窗口秒
+#       $8=PERF标志 $9=perf soak秒 $10=正确性场景集（逗号分隔，档位源文件
+#       scenarios；逗号避免经 ssh 命令串分词）。
 # 全程在同一 ssh 会话内完成：传感器后台进程生命周期保持在会话内，SIGKILL
 # 与 bpftool 对拍同会话执行，避免 logout 的会话清理干扰。
 # probe.status 为 Go encoding/json 输出（map 键按字典序、紧凑无空格）：
@@ -276,6 +333,7 @@ set -u
 SENSOR="$1"; TTL_S="$2"; INTERVAL="$3"; TIER="$4"; WINDOW="$5"
 COR_DUR="$6"; COR_INT="$7"
 PERF="${8:-0}"; SOAK_S="${9:-0}"
+SCEN="${10:-blockio,vfs,irq}"
 ART=/var/tmp/ebpf-matrix
 mkdir -p "$ART"
 exec 2>"$ART/remote.err"
@@ -436,7 +494,7 @@ fi
 # 翻译出的 ok/FAIL CORRECTNESS 行进 assertions.txt，主机侧 assert_tier 计入
 # correctness_ok/correctness_fail（FAIL 必败档、SKIP 不计）——本会话退出码
 # 只保留 A3/A4 残留语义，正确性判定统一走主机侧，保证 summary.json 完整。
-echo "==> 正确性场景（correctness-scenarios.sh，PROBE=blockio/vfs/irq，各 ${COR_DUR}s 负载）"
+echo "==> 正确性场景（correctness-scenarios.sh，PROBE=$(echo "$SCEN" | tr "," "/")，各 ${COR_DUR}s 负载）"
 # fio：blockio 场景首选负载；装不上只降级脚本内置 dd 回退（不判失败）。
 FIO_OK=0
 if apt-get install -y fio >> "$ART/apt-fio.log" 2>&1; then
@@ -450,7 +508,7 @@ if [ "$FIO_OK" = 1 ]; then
 else
 	note "info CORRECTNESS prereq fio 不可用（apt 日志 $ART/apt-fio.log），blockio 降级 dd 回退——不判失败"
 fi
-for CP in blockio vfs irq; do
+for CP in $(echo "$SCEN" | tr "," " "); do
 	COD="$ART/correctness/$CP"
 	mkdir -p "$COD"
 	COR_LOG="$ART/correctness-$CP.txt"
@@ -637,9 +695,11 @@ cat "$ART/assertions.txt"
 exit $RC
 '
 
-# ---- --self-test：用夹具验证逐探针判定语义（无需 QEMU）----
+# ---- --self-test：用夹具验证逐探针判定语义 + 档位源漂移闸（无需 QEMU）----
 # 夹具目录结构与真实 evidence 相同（doctor.json / probe.out / kernel.txt /
-# summary.env / assertions.txt），直接走 assert_tier 同一代码路径。
+# summary.env / assertions.txt），直接走 assert_tier 同一代码路径；随后跑
+# 档位源文件漂移闸（schema 校验 / dump-list 对账 / 逐档 dry-run 接受性 /
+# 干跑文案数字对账）。
 self_test() {
 	local root pass=0 fail=0
 	root="$(mktemp -d "${TMPDIR:-/tmp}/ebpf-matrix-selftest.XXXXXX")"
@@ -794,6 +854,15 @@ self_test() {
 '
 	mk_perf "perf-fail" 70000 2.50 forced 0
 
+	# J: 全量档零 attach（min_attached 来自档位源文件 probes.min_attached=1）：
+	#    doctor 判可用但 runner 未接入 → NOTE（动态判定不败档），仅
+	#    min_attached 断言 FAIL——证明门槛读源文件而非硬编码 old/new 分支
+	mk_fixture "zero-attach" \
+'{"supported":true,"report":{"kernel_release":"6.8.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["profile"],"record":"probe.status"}
+'
+
 	check() { # $1=夹具名 $2=期望档位 $3=期望结果(pass|fail) $4=需包含的断言子串（可空）
 		local rc=0
 		assert_tier "$2" "$root/$1" >/dev/null 2>&1 || rc=$?
@@ -831,6 +900,75 @@ self_test() {
 	check "perf-fail" new fail "FAIL PERF cpu_steady"
 	check "perf-fail" new fail "FAIL PERF 退出方式=forced"
 	check "perf-fail" old pass "info PERF 对照档"
+	check "zero-attach" new fail "零 attach"
+
+	# ---- 档位源文件漂移闸（issue #12 判据2：CI 报告与源文件可对账）----
+	# 1) schema/结构校验（必填字段 / 枚举 / id 唯一 / 架构-镜像对拍 / 场景集）
+	if python3 "$TIERS_PY" check; then
+		echo "self-test ok: 档位源文件 schema 校验"
+		pass=$((pass + 1))
+	else
+		echo "self-test FAIL: 档位源文件 schema 校验未过（${TIERS_FILE}）" >&2
+		fail=$((fail + 1))
+	fi
+	# 2) dump（--dump-tiers 的 JSON 视图）与 list 的档位 id 对账
+	local dump_ids list_ids
+	dump_ids="$(python3 "$TIERS_PY" dump 2>/dev/null | jq -r '.tiers[].id' 2>/dev/null)" || dump_ids=""
+	list_ids="$(tier_ids 2>/dev/null)" || list_ids=""
+	if [ -n "$dump_ids" ] && [ "$dump_ids" = "$list_ids" ]; then
+		echo "self-test ok: dump/list 档位一致（$(printf '%s' "$dump_ids" | tr '\n' ' ')）"
+		pass=$((pass + 1))
+	else
+		echo "self-test FAIL: dump/list 档位不一致：dump=[$dump_ids] list=[$list_ids]" >&2
+		fail=$((fail + 1))
+	fi
+	# 3) 每个档位 id 都能被 --tier 接受（dry-run 级，不起 QEMU）——
+	#    档位源新增 id 而脚本拒收（或反之）在此判红
+	local t
+	for t in $list_ids; do
+		if bash "$0" --dry-run --tier "$t" >/dev/null 2>&1; then
+			echo "self-test ok: --dry-run --tier $t 被接受"
+			pass=$((pass + 1))
+		else
+			echo "self-test FAIL: --dry-run --tier $t 被拒（档位源 ↔ 脚本接受性漂移）" >&2
+			fail=$((fail + 1))
+		fi
+	done
+	# 4) 干跑文案中的静态数字/探针列表与档位源一致（防「改源忘改文案」）：
+	#    - 判定语义行的基线探针列表 == 各档 probes.baseline_attach
+	#    - perf 行的 soak 秒数 == 各 default_run 档 perf.soak_s
+	local dry_out dry_perf bl bl_txt s_txt
+	dry_out="$(bash "$0" --dry-run 2>/dev/null)" || dry_out=""
+	for t in $list_ids; do
+		bl="$(tier_field "$t" baseline_attach)"
+		if [ -n "$bl" ]; then
+			bl_txt="（$(printf '%s' "$bl" | tr ' ' '/')）"
+			case "$dry_out" in
+				*"$bl_txt"*)
+					echo "self-test ok: 干跑文案含 $t 基线探针 $bl_txt"
+					pass=$((pass + 1))
+					;;
+				*)
+					echo "self-test FAIL: 干跑文案缺 $t 基线探针 ${bl_txt}（改 probes.baseline_attach 需同步干跑文案）" >&2
+					fail=$((fail + 1))
+					;;
+			esac
+		fi
+	done
+	dry_perf="$(bash "$0" --dry-run --perf 2>/dev/null)" || dry_perf=""
+	for t in $(python3 "$TIERS_PY" default-list); do
+		s_txt="$t=$(tier_field "$t" perf_soak)"
+		case "$dry_perf" in
+			*"$s_txt"*)
+				echo "self-test ok: perf 干跑文案含 $s_txt"
+				pass=$((pass + 1))
+				;;
+			*)
+				echo "self-test FAIL: perf 干跑文案缺 ${s_txt}（改 perf.soak_s 需同步干跑文案）" >&2
+				fail=$((fail + 1))
+				;;
+		esac
+	done
 
 	rm -rf "$root"
 	if [ "$fail" -gt 0 ]; then
@@ -857,23 +995,28 @@ run_tier() {
 	local tier="$1" port="$2"
 	local dir="$EVID/$tier"
 	mkdir -p "$dir" "$OUT_DIR/images"
-	local url img seed accel
+	local url img seed accel img_fmt qbin qmachine seed_kind fw_list fw
 	url="$(tier_image_url "$tier")"
 	img="$OUT_DIR/images/$(basename "$url")"
 	seed="$OUT_DIR/images/seed-$tier.img"
+	img_fmt="$(tier_field "$tier" image_format)"
+	qbin="$(tier_field "$tier" qemu_binary)"
+	qmachine="$(tier_field "$tier" qemu_machine)"
+	seed_kind="$(tier_field "$tier" seed_attach)"
 	CURRENT_QEMU_PID=""
 
 	log "[$tier] $(tier_label "$tier")"
 
-	# 1) 镜像（缓存 + 断点续传；qcow2 放大 6G 供 VM 内 apt 安装用）。
-	#    缓存在共享 images/ 目录（不进 evidence artifact——首跑 1.4GB 的教训）。
+	# 1) 镜像（缓存 + 断点续传；格式按档位源文件 image.format，放大 6G 供
+	#    VM 内 apt 安装用）。缓存在共享 images/ 目录（不进 evidence artifact
+	#    ——首跑 1.4GB 的教训）。
 	if [ ! -f "$img" ]; then
 		log "[$tier] 下载镜像 $url"
 		curl -fL --retry 3 -C - -o "$img" "$url"
 	else
 		log "[$tier] 复用已缓存镜像 $img"
 	fi
-	qemu-img resize -f qcow2 "$img" +6G >/dev/null
+	qemu-img resize -f "$img_fmt" "$img" +6G >/dev/null
 
 	# 2) cloud-init seed（临时 key；ci 用户免密 sudo）
 	{
@@ -889,21 +1032,50 @@ run_tier() {
 	echo "instance-id: ebpf-matrix-$tier-$(date +%s)" > "$dir/meta-data"
 	cloud-localds "$seed" "$dir/user-data" "$dir/meta-data"
 
-	# 3) 启动 QEMU（串口进 console.log 便于排查启动失败）
-	accel="$(qemu_accel_args)"
+	# 3) 启动 QEMU（串口进 console.log 便于排查启动失败）。binary / machine /
+	#    加速 / seed 挂载 / EFI 固件均来自档位源文件——arm64 档即
+	#    qemu-system-aarch64 + -machine virt + EFI 固件 + seed 作 virtio 盘。
+	accel="$(qemu_accel_args "$tier")"
+	fw_list="$(tier_field "$tier" firmware)"
+	fw="$(resolve_firmware "$tier")"
+	if [ -n "$fw_list" ] && [ -z "$fw" ]; then
+		echo "[$tier] 找不到 EFI 固件（候选：${fw_list}；安装 qemu-efi-aarch64 或调整档位源文件 qemu.firmware）" >&2
+		RUN_FAILURES=$((RUN_FAILURES + 1))
+		return 0
+	fi
+	local seed_disp=""
+	if [ "$seed_kind" = "virtio-disk" ]; then
+		seed_disp="-drive file=$seed,format=raw,if=virtio"
+	else
+		seed_disp="-cdrom $seed"
+	fi
 	log "[$tier] 启动 QEMU（accel: $(echo "$accel" | cut -d' ' -f1)）"
 	{
-		echo "qemu-system-x86_64 $accel -m $VM_MEM_MB -smp $VM_CPUS \\"
-		echo "  -drive file=$img,format=qcow2,if=virtio -cdrom $seed \\"
+		echo "$qbin $accel${qmachine:+ -machine $qmachine}${fw:+ -bios $fw} -m $VM_MEM_MB -smp $VM_CPUS \\"
+		echo "  -drive file=$img,format=$img_fmt,if=virtio $seed_disp \\"
 		echo "  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$port-:22 -device virtio-net-pci,netdev=n0 \\"
 		echo "  -display none -serial file:$dir/console.log"
 	} > "$dir/qemu-cmd.txt"
-	# shellcheck disable=SC2086  # accel/-cpu 为成对参数，按词展开
-	qemu-system-x86_64 $accel -m "$VM_MEM_MB" -smp "$VM_CPUS" \
-		-drive "file=$img,format=qcow2,if=virtio" \
-		-cdrom "$seed" \
-		-netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n0 \
-		-display none -serial "file:$dir/console.log" &
+	# 参数组装：accel/machine/bios 为档位源文件给出的参数串，按词展开
+	# （set -- 后逐项 append，seed/镜像路径保持引号不拆词）
+	# shellcheck disable=SC2086  # accel 为成对参数串
+	set -- "$qbin" $accel
+	if [ -n "$qmachine" ]; then
+		set -- "$@" -machine "$qmachine"
+	fi
+	if [ -n "$fw" ]; then
+		set -- "$@" -bios "$fw"
+	fi
+	set -- "$@" -m "$VM_MEM_MB" -smp "$VM_CPUS" -drive "file=$img,format=$img_fmt,if=virtio"
+	if [ "$seed_kind" = "virtio-disk" ]; then
+		set -- "$@" -drive "file=$seed,format=raw,if=virtio"
+	else
+		set -- "$@" -cdrom "$seed"
+	fi
+	set -- "$@" -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$port-:22" \
+		-device virtio-net-pci,netdev=n0 \
+		-display none -serial "file:$dir/console.log"
+	"$@" &
 	CURRENT_QEMU_PID=$!
 
 	# 4) 等 ssh（tcg 下可能很慢；-n 显式置于 destination 前）
@@ -932,27 +1104,26 @@ run_tier() {
 	# 5) 二进制 + 场景脚本入 VM + 远端验证（单会话；参数经 bash -s -- 传入）
 	scp "${SSH_OPTS[@]}" -P "$port" "$SENSOR_BIN" "ci@127.0.0.1:/tmp/ebpf_sensor" >/dev/null
 	scp "${SSH_OPTS[@]}" -P "$port" "$SCENARIOS_SCRIPT" "ci@127.0.0.1:/tmp/correctness-scenarios.sh" >/dev/null
-	# perf 压测（PERF=1）：soak 秒数缺省按档位（new=420 / old=240），可被
+	# perf 压测（PERF=1）：soak 秒数缺省按档位源文件 perf.soak_s，可被
 	# PERF_SOAK_S / --perf-soak 覆盖；soak 为 0 时远端 perf 段整体跳过。
 	local perf_flag="$PERF" perf_soak=0
 	if [ "$PERF" = 1 ]; then
 		perf_soak="${PERF_SOAK_S:-}"
 		if [ -z "$perf_soak" ]; then
-			if [ "$tier" = new ]; then
-				perf_soak=420
-			else
-				perf_soak=240
-			fi
+			perf_soak="$(tier_field "$tier" perf_soak)"
 		fi
 	fi
+	# 正确性场景集来自档位源文件 scenarios（逗号分隔传给远端，避免命令串分词）
+	local scen_csv
+	scen_csv="$(tier_field "$tier" scenarios | tr ' ' ',')"
 	local perf_desc=""
 	if [ "$PERF" = 1 ]; then
 		perf_desc=" → perf 压测 soak ${perf_soak}s"
 	fi
-	log "[$tier] 运行 VM 内验证（doctor → probe → 就绪等待 ${PROBE_WINDOW}s → SIGKILL → bpftool 对拍 → 正确性场景 blockio/vfs/irq${perf_desc}）"
+	log "[$tier] 运行 VM 内验证（doctor → probe → 就绪等待 ${PROBE_WINDOW}s → SIGKILL → bpftool 对拍 → 正确性场景 $(echo "$scen_csv" | tr ',' '/')${perf_desc}）"
 	local tier_rc=0
 	set +e
-	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier $PROBE_WINDOW $CORRECTNESS_DURATION $CORRECTNESS_INTERVAL $perf_flag $perf_soak"
+	printf '%s\n' "$REMOTE_TEST" | vm_ssh "$port" "sudo bash -s -- /tmp/ebpf_sensor 45 10s $tier $PROBE_WINDOW $CORRECTNESS_DURATION $CORRECTNESS_INTERVAL $perf_flag $perf_soak $scen_csv"
 	tier_rc=$?
 	set -e
 
@@ -1096,24 +1267,64 @@ assert_tier() {
 			echo "NOTE probe $extra: 事件存在但 doctor 未列出（命名口径漂移？）" >> "$art/assertions.txt"
 		done
 
-	# 档位附加预期：
-	#   旧档：无 BTF 依赖的基线探针必须 ATTACHED（任何 ≥4.19 内核都应可用）
-	#   全量档：至少 1 个 attach（全部降级的 6.8 不叫全量档）
-	if [ "$tier" = old ]; then
-		local bp
-		for bp in sched_runqlat blockio_latency; do
+	# 档位附加预期（#12：全部读档位源文件 probes.*，不再硬编码 old/new 分支）：
+	#   baseline_attach 无 BTF 依赖的基线探针必须 ATTACHED（任何 ≥4.19 内核
+	#                   都应可用；降级档与 arm64 档在源文件中设置）
+	#   min_attached    至少 attach 该数量（全量档 = 1：全部降级的 6.8 不叫全量档）
+	local bl min_att bp
+	bl="$(tier_field "$tier" baseline_attach)"
+	if [ -n "$bl" ]; then
+		for bp in $bl; do
 			if [ "$(phase_of "$bp" "$art/probe.out")" = "started" ]; then
-				echo "PASS-BASELINE-ATTACH ${bp}（无 BTF 依赖，降级档也必须 attach）" >> "$art/assertions.txt"
+				echo "PASS-BASELINE-ATTACH ${bp}（无 BTF 依赖，本档必须 attach）" >> "$art/assertions.txt"
 			else
 				echo "FAIL 基线探针未 attach: ${bp}（无 BTF 依赖，任何 ≥4.19 内核都应可用）" >> "$art/assertions.txt"
 				ok=0
 			fi
 		done
 	fi
-	if [ "$tier" = new ] && [ "$n_attached" -eq 0 ]; then
-		echo "FAIL 全量档零 attach：doctor 判可用探针无一 attached" >> "$art/assertions.txt"
+	min_att="$(tier_field "$tier" min_attached)"
+	if [ "$min_att" -gt 0 ] && [ "$n_attached" -lt "$min_att" ]; then
+		if [ "$n_attached" -eq 0 ]; then
+			echo "FAIL 全量档零 attach：doctor 判可用探针无一 attached" >> "$art/assertions.txt"
+		else
+			echo "FAIL 档位 attach 数不足：${n_attached} < ${min_att}（档位源文件 probes.min_attached）" >> "$art/assertions.txt"
+		fi
 		ok=0
 	fi
+
+	# 档位静态期望（#12：档位源文件 expect.*；仅非空列表生效——旧/新两档为空，
+	# 保持 doctor×事件 的动态判定语义；arm64 等档位按架构实况设置）：
+	#   supported doctor 必须判可用（架构能力回归即红）
+	#   attach     必须 attach 成功（started 事件）
+	#   degrade    doctor 必须判不可用（结构化降级符合预期）
+	local exp_s exp_a exp_d p p_en p_ph
+	exp_s="$(tier_field "$tier" expect_supported)"
+	exp_a="$(tier_field "$tier" expect_attach)"
+	exp_d="$(tier_field "$tier" expect_degrade)"
+	for p in $exp_s; do
+		p_en="$(jq -r --arg p "$p" '.probes[] | select(.probe==$p) | .enabled' \
+			"$art/doctor.json" 2>/dev/null)" || p_en=""
+		if [ "$p_en" != "true" ]; then
+			echo "FAIL 档位预期 supported 探针被 doctor 判不可用: ${p}（实际=${p_en:-未列出}，档位源文件 expect.supported）" >> "$art/assertions.txt"
+			ok=0
+		fi
+	done
+	for p in $exp_a; do
+		p_ph="$(phase_of "$p" "$art/probe.out")"
+		if [ "$p_ph" != "started" ]; then
+			echo "FAIL 档位预期 attach 探针未 attach: ${p}（事件=${p_ph:-none}，档位源文件 expect.attach）" >> "$art/assertions.txt"
+			ok=0
+		fi
+	done
+	for p in $exp_d; do
+		p_en="$(jq -r --arg p "$p" '.probes[] | select(.probe==$p) | .enabled' \
+			"$art/doctor.json" 2>/dev/null)" || p_en=""
+		if [ "$p_en" != "false" ]; then
+			echo "FAIL 档位预期降级探针 doctor 判定不符: ${p}（期望 enabled=false，实际=${p_en:-未列出}，档位源文件 expect.degrade）" >> "$art/assertions.txt"
+			ok=0
+		fi
+	done
 
 	# 正确性场景对账行（远端 correctness-scenarios.sh 翻译，见文件头判定语义）：
 	# FAIL CORRECTNESS 必败档；ok CORRECTNESS（含场景 SKIP）只计数不败档；
@@ -1131,13 +1342,13 @@ assert_tier() {
 	# ---- perf 常驻开销压测判定（issue manage-agent #52；PERF=1 时远端产出）----
 	# 证据：perf-sensor.csv（10s/行，phase=pre/ondemand/recovery/steady/load/
 	# ttlunload）+ perf.env（时间线/退出方式）+ perf-probe.out（profile.artifact
-	# 卸载产物）。门槛语义：
-	#   new 全量档硬判——判据1 rss_peak≤50MiB；判据2 cpu_steady≤1%（单核，
-	#   稳态窗 recovery+steady ≥300s 均值）；判据3 按需 profile_oncpu 到时限
-	#   卸载（profile.artifact）+ RSS 回落、TTL 卸载后 memlock 回落、SIGTERM
-	#   优雅退出、稳态采样不缺行；任一超限写 FAIL PERF 行（档位必败）。
-	#   old 降级档同口径只记 info 对照——降级路径不同，产品门槛（1.0 发布门槛
-	#   #4）针对全量档；对照数值进 summary.json/perf 曲线供跨档比较。
+	# 卸载产物）。门槛语义（#12：hard/info 由档位源文件 perf.gate 决定）：
+	#   gate=hard（全量档）硬判——判据1 rss_peak≤50MiB；判据2 cpu_steady≤1%
+	#   （单核，稳态窗 recovery+steady ≥300s 均值）；判据3 按需 profile_oncpu
+	#   到时限卸载（profile.artifact）+ RSS 回落、TTL 卸载后 memlock 回落、
+	#   SIGTERM 优雅退出、稳态采样不缺行；任一超限写 FAIL PERF 行（档位必败）。
+	#   gate=info（降级档）同口径只记 info 对照——降级路径不同，产品门槛
+	#   （1.0 发布门槛 #4）针对全量档；对照数值进 summary.json/perf 曲线供跨档比较。
 	local perf_json=""
 	if [ -f "$art/perf-sensor.csv" ] && [ -f "$art/perf.env" ]; then
 		local pm kv kk vv
@@ -1228,7 +1439,9 @@ assert_tier() {
 		echo "info PERF metrics rows=$rows rss_peak=${rss_peak_mib}MiB rss_steady_mean=${rss_mean_mib}MiB lck_steady_mean=${lck_mean_mib}MiB lck_after_max=${lck_after_max_kb}KB cpu_steady=${cpu_steady_pct}% cpu_steady_max=${cpu_steady_max_pct}% cpu_ondemand_max=${cpu_ondemand_max_pct}% cpu_load=${cpu_load_pct}% sys_steady=${sys_steady_pct}% sys_load=${sys_load_pct}% recover_s=$recover_s profile_started=$prof_started profile_unloaded=$prof_art exit_mode=$exit_mode" >> "$art/assertions.txt"
 
 		local perf_ok=1
-		if [ "$tier" = new ]; then
+		local perf_gate
+		perf_gate="$(tier_field "$tier" perf_gate)"
+		if [ "$perf_gate" = "hard" ]; then
 			# 判据2 前置：稳态采样不缺行（缺行=传感器中途退出，无法出 5 分钟均值）
 			if [ "$st_n" -lt 10 ]; then
 				echo "FAIL PERF 稳态采样不足：recovery/steady 行=$st_n < 10（传感器可能中途退出，明细 perf-sensor.csv）" >> "$art/assertions.txt"
@@ -1286,8 +1499,8 @@ assert_tier() {
 			"$([ "$prof_started" -gt 0 ] && echo true || echo false)" \
 			"$([ "$prof_art" -gt 0 ] && echo true || echo false)" \
 			"$exit_mode" \
-			"$([ "$tier" = new ] && { [ "$perf_ok" = 1 ] && echo pass || echo fail; } || echo info)" \
-			"$([ "$tier" = new ] && echo true || echo false)")"
+			"$([ "$perf_gate" = hard ] && { [ "$perf_ok" = 1 ] && echo pass || echo fail; } || echo info)" \
+			"$([ "$perf_gate" = hard ] && echo true || echo false)")"
 	fi
 
 	# 档位 summary.json（机器可读证据）
@@ -1296,6 +1509,7 @@ assert_tier() {
 		echo "  \"tier\": \"$tier\","
 		echo "  \"label\": \"$(tier_label "$tier")\","
 		echo "  \"kernel\": \"$(head -1 "$art/kernel.txt")\","
+		echo "  \"arch\": \"$(tail -1 "$art/kernel.txt")\","
 		echo "  \"supported\": $(jq -r '.supported' "$art/doctor.json"),"
 		echo "  \"attached\": $n_attached,"
 		echo "  \"degraded\": $n_degraded,"
@@ -1319,7 +1533,7 @@ assert_tier() {
 	return 1
 }
 
-# ---- --self-test：只需 jq（判定逻辑与 QEMU 无关）----
+# ---- --self-test：只需 jq + python3（判定逻辑与 QEMU 无关）----
 if [ "$SELF_TEST" = 1 ]; then
 	if ! command -v jq >/dev/null 2>&1; then
 		die "缺少依赖：jq（--self-test 需要；CI ubuntu runner 自带）"
@@ -1340,7 +1554,8 @@ if [ "$DRY_RUN" = 1 ]; then
 	fi
 	echo "== eBPF 内核矩阵执行计划（dry-run，不下载不启动）=="
 	echo "输出目录: ${OUT_DIR}（镜像缓存 $OUT_DIR/images/，不进 artifact）"
-	echo "QEMU 加速: $(qemu_accel_args)"
+	FIRST_TIER="$(printf '%s\n' "$RUN_TIERS" | head -1)"
+	echo "QEMU 加速: $(qemu_accel_args "$FIRST_TIER")"
 	echo "VM 规格: ${VM_CPUS} vCPU / ${VM_MEM_MB}MB / ssh 经 hostfwd 127.0.0.1:${PORT_BASE}(+1)"
 	echo "ssh 等待上限: ${SSH_TIMEOUT}s；探针 TTL 45s / 聚合窗口 10s / 就绪窗口 ${PROBE_WINDOW}s；SIGKILL 后 bpftool prog/map 对拍"
 	echo "传感器: $SENSOR_BIN"
@@ -1351,7 +1566,7 @@ if [ "$DRY_RUN" = 1 ]; then
 	echo "正确性场景阶段（排在 SIGKILL/残留对拍之后，每档）:"
 	echo "  脚本: ${SCENARIOS_SCRIPT}（scp 到 VM /tmp/correctness-scenarios.sh，SENSOR_BIN=VM 内传感器）"
 	echo "  前置: apt 装 fio（失败仅降级脚本内置 dd 回退，记 info 行不判失败）；losetup/python3/ping 云镜像自带"
-	echo "  场景: PROBE=blockio/vfs/irq 各 DURATION=${CORRECTNESS_DURATION}s 负载 + ${CORRECTNESS_INTERVAL}s 聚合窗口"
+	echo "  场景: PROBE=$(tier_field "$FIRST_TIER" scenarios | tr ' ' '/') 各 DURATION=${CORRECTNESS_DURATION}s 负载 + ${CORRECTNESS_INTERVAL}s 聚合窗口"
 	echo "        （尾窗 flush=2×INTERVAL+2=12s；三场景合计 ≈3 分钟/档，两档 +6 分钟）"
 	echo "  对账: blockio→/proc/diskstats 差值+撞键计数；vfs→pgmajfault 差值+标签护栏；"
 	echo "        irq→/proc/softirqs+/proc/interrupts 差值逐 vec/IRQ"
@@ -1371,22 +1586,35 @@ if [ "$DRY_RUN" = 1 ]; then
 		echo "perf 压测阶段: 跳过（PERF=0；--perf 或 PERF=1 启用，工作流 workflow_dispatch 的 perf 输入）"
 	fi
 	i=0
-	for t in old new; do
-		if [ "$TIER" = both ] || [ "$TIER" = "$t" ]; then
-			i=$((i + 1))
-			echo "---- 档位 $i: $(tier_label "$t") ----"
-			echo "  镜像: $(tier_image_url "$t")（缓存到 $OUT_DIR/images/，qemu-img resize +6G）"
-			echo "  cloud-init: cloud-localds 生成 seed（临时 ed25519 key，ci 用户免密 sudo）"
-			echo "  QEMU: qemu-system-x86_64 $(qemu_accel_args) -m ${VM_MEM_MB} -smp ${VM_CPUS} \\"
-			echo "        -drive file=<image>,format=qcow2,if=virtio -cdrom <seed> -display none \\"
-			echo "        -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$((PORT_BASE + i - 1))-:22 -device virtio-net-pci,netdev=n0 \\"
-			echo "        -serial file:<证据目录>/console.log"
-			echo "  VM 内: cloud-init 就绪 + 时间同步 → 装 bpftool → 基线快照 → -doctor →"
-			echo "         -probe all -ttl 45s → 就绪等待（逐探针终态事件，≤${PROBE_WINDOW}s）→"
-			echo "         during 快照 → SIGKILL → after 快照 → 残留 id 对拍（非空即败）→"
-			echo "         装 fio（失败降级）→ 正确性场景 blockio/vfs/irq（各 ${CORRECTNESS_DURATION}s 负载，尾窗 12s）→"
-			echo "         ok/FAIL CORRECTNESS 行进 assertions.txt（SKIP 不败档）→ 证据回传"
+	for t in $RUN_TIERS; do
+		i=$((i + 1))
+		echo "---- 档位 $i: $(tier_label "$t") ----"
+		echo "  镜像: $(tier_image_url "$t")（缓存到 $OUT_DIR/images/，qemu-img resize +6G）"
+		echo "  cloud-init: cloud-localds 生成 seed（临时 ed25519 key，ci 用户免密 sudo）"
+		# QEMU 形态（binary/machine/加速/固件/seed 挂载）来自档位源文件
+		qm_dry="$(tier_field "$t" qemu_machine)"
+		fw_cand_dry="$(tier_field "$t" firmware)"
+		fw_res_dry="$(resolve_firmware "$t")"
+		mq_dry=""
+		if [ -n "$qm_dry" ]; then mq_dry="-machine $qm_dry "; fi
+		bios_dry=""
+		if [ -n "$fw_cand_dry" ]; then
+			bios_dry="-bios ${fw_res_dry:-<未安装，候选: $fw_cand_dry>} "
 		fi
+		sd_dry="-cdrom <seed>"
+		if [ "$(tier_field "$t" seed_attach)" = "virtio-disk" ]; then
+			sd_dry="-drive file=<seed>,format=raw,if=virtio"
+		fi
+		fmt_dry="$(tier_field "$t" image_format)"
+		echo "  QEMU: $(tier_field "$t" qemu_binary) $(qemu_accel_args "$t") ${mq_dry}${bios_dry}-m ${VM_MEM_MB} -smp ${VM_CPUS} \\"
+		echo "        -drive file=<image>,format=$fmt_dry,if=virtio $sd_dry -display none \\"
+		echo "        -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$((PORT_BASE + i - 1))-:22 -device virtio-net-pci,netdev=n0 \\"
+		echo "        -serial file:<证据目录>/console.log"
+		echo "  VM 内: cloud-init 就绪 + 时间同步 → 装 bpftool → 基线快照 → -doctor →"
+		echo "         -probe all -ttl 45s → 就绪等待（逐探针终态事件，≤${PROBE_WINDOW}s）→"
+		echo "         during 快照 → SIGKILL → after 快照 → 残留 id 对拍（非空即败）→"
+		echo "         装 fio（失败降级）→ 正确性场景 $(tier_field "$t" scenarios | tr ' ' '/')（各 ${CORRECTNESS_DURATION}s 负载，尾窗 12s）→"
+		echo "         ok/FAIL CORRECTNESS 行进 assertions.txt（SKIP 不败档）→ 证据回传"
 	done
 	echo "== 计划结束（真实执行建议在 CI nightly/manual：.github/workflows/ebpf-kernel-matrix.yaml）=="
 	exit 0
@@ -1414,13 +1642,11 @@ SSH_OPTS=(-i "$SSH_KEY"
 	-o ConnectTimeout=8 -o ServerAliveInterval=15 -o LogLevel=ERROR)
 
 
-# ---- 执行 ----
+# ---- 执行（档位序列来自档位源文件：both → default_run 档位）----
 i=0
-for t in old new; do
-	if [ "$TIER" = both ] || [ "$TIER" = "$t" ]; then
-		i=$((i + 1))
-		run_tier "$t" "$((PORT_BASE + i - 1))"
-	fi
+for t in $RUN_TIERS; do
+	i=$((i + 1))
+	run_tier "$t" "$((PORT_BASE + i - 1))"
 done
 
 # ---- 汇总（markdown + json）----
@@ -1429,19 +1655,19 @@ done
 	echo
 	echo "生成时间: $(date -u '+%Y-%m-%dT%H:%M:%SZ')；传感器: $(basename "$SENSOR_BIN")；就绪窗口: ${PROBE_WINDOW}s"
 	echo
-	echo "| 档位 | 内核 | supported | attach | 降级 | FAIL | NOTE | 正确性 ok | 正确性 FAIL | perf rss_peak / cpu_steady | 判定 |"
-	echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-	for t in old new; do
+		echo "| 档位 | 内核 | supported | attach | 降级 | FAIL | NOTE | 正确性 ok | 正确性 FAIL | perf rss_peak / cpu_steady | 判定 |"
+		echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+		for t in $(tier_ids); do
 		art="$EVID/$t/ebpf-matrix"
 		if [ -f "$art/summary.json" ]; then
 			jq -r '"| " + .label + " | " + .kernel + " | " + (.supported|tostring) + " | " + (.attached|tostring) + " | " + (.degraded|tostring) + " | " + (.failed|tostring) + " | " + (.noted|tostring) + " | " + ((.correctness_ok // 0)|tostring) + " | " + ((.correctness_fail // 0)|tostring) + " | " + (if .perf then (((.perf.rss_peak_kb / 102.4 | round) / 10 | tostring) + "MiB / " + (.perf.cpu_steady_pct | tostring) + "% (" + .perf.gate + ")") else "—" end) + " | " + .verdict + " |"' "$art/summary.json"
 		fi
 	done
-	echo
-	for t in old new; do
-		art="$EVID/$t/ebpf-matrix"
-		if [ -d "$art" ]; then
-			echo "## $(tier_label "$t")"
+		echo
+		for t in $(tier_ids); do
+			art="$EVID/$t/ebpf-matrix"
+			if [ -d "$art" ]; then
+				echo "## $(tier_label "$t")"
 			echo
 			echo "### 逐探针对账"
 			echo
@@ -1479,10 +1705,12 @@ done
 } > "$EVID/matrix-report.md"
 
 {
-	printf '{"schema":"ebpf-kernel-matrix/v1","generated":"%s","failures":%s,"tiers":[' \
-		"$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$RUN_FAILURES"
+	# 档位源指纹（#12 判据2：CI 报告与源文件可对账——sha256 变了即档位定义改过）
+	TIER_SRC_SHA="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$TIERS_FILE")"
+	printf '{"schema":"ebpf-kernel-matrix/v1","generated":"%s","failures":%s,"tiers_source":{"path":"%s","sha256":"%s"},"tiers":[' \
+		"$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$RUN_FAILURES" "${TIERS_FILE#"$ROOT"/}" "$TIER_SRC_SHA"
 	first=1
-	for t in old new; do
+	for t in $(tier_ids); do
 		if [ -f "$EVID/$t/ebpf-matrix/summary.json" ]; then
 			if [ "$first" = 1 ]; then
 				first=0
