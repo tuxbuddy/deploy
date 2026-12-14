@@ -12,7 +12,7 @@ case 里硬编码档位：
 
 字段（get 的第二参）：label arch distro kernel semantics default_run
   image_url image_format qemu_binary qemu_machine accel_kvm accel_tcg
-  seed_attach firmware baseline_attach min_attached
+  seed_attach firmware qemu_extra baseline_attach min_attached
   expect_supported expect_attach expect_degrade
   scenarios perf_gate perf_soak
 
@@ -138,6 +138,7 @@ def normalize(raw: object, idx: int) -> dict:
             _need(qemu, "seed_attach", f"{where}.qemu"), f"{where}.qemu.seed_attach"
         ),
         "firmware": _as_list(qemu.get("firmware"), f"{where}.qemu.firmware"),
+        "extra_args": _as_list(qemu.get("extra_args"), f"{where}.qemu.extra_args"),
     }
 
     probes = _need(raw, "probes", where)
@@ -214,6 +215,9 @@ def check() -> int:
             errors.append(f"{where}: qemu.accel.tcg 不能为空（无 KVM 时的兜底）")
         if t["qemu"]["seed_attach"] not in SEED_ATTACH:
             errors.append(f"{where}: qemu.seed_attach 只能是 {'/'.join(sorted(SEED_ATTACH))}")
+        for a in t["qemu"]["extra_args"]:
+            if not a.startswith("-"):
+                errors.append(f"{where}: qemu.extra_args 需为 - 开头的 QEMU 参数串，得到 {a!r}")
         if t["probes"]["min_attached"] < 0:
             errors.append(f"{where}: probes.min_attached 不能为负")
         for p in t["probes"]["baseline_attach"]:
@@ -258,6 +262,7 @@ GETTERS = {
     "accel_tcg": lambda t: t["qemu"]["accel"]["tcg"],
     "seed_attach": lambda t: t["qemu"]["seed_attach"],
     "firmware": lambda t: " ".join(t["qemu"]["firmware"]),
+    "qemu_extra": lambda t: " ".join(t["qemu"]["extra_args"]),
     "baseline_attach": lambda t: " ".join(t["probes"]["baseline_attach"]),
     "min_attached": lambda t: str(t["probes"]["min_attached"]),
     "expect_supported": lambda t: " ".join(t["expect"]["supported"]),

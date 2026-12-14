@@ -19,6 +19,19 @@
 #        不败档），静态 expect 见档位源文件注释；nightly 由 workflow 独立
 #        job 跑（--tier both 仍只含 x86 两档）。
 #
+# 启动就绪探测（arm64 首跑 run 49199700156 教训，失败要快且可诊断）：
+#   vm_ssh_nowait 一律 `timeout 8` 有界返回 + SSH_OPTS 补 BatchMode /
+#   ConnectTimeout=3 / ServerAlive*（ConnectTimeout 只管建连，管不了
+#   「slirp 建连成功但固件期无 banner」的等待，故必须 timeout 兜底）；等待
+#   循环按 SECONDS 绝对截止、每次失败 sleep 2——hostfwd 不 accept 或无 banner
+#   时不再出现「循环体不执行、1500s 形同虚设」，故障 15~25min 自爆并 dump
+#   console.log 尾部 + qemu-cmd.txt + 已等待时长（dump_boot_diag）。
+# BOOT_DIAG=1 启动诊断模式：只起盘等 ssh（BOOT_DIAG_SSH_TIMEOUT，默认 600s）
+#   → 成功采集 cmdline/lsblk/cloud-init/dmesg 到 evidence/<tier>/boot-diag.txt
+#   后关机；失败即 dump 退出（证据含 console.log）；跳过传感器/场景解析与
+#   矩阵验证、报告——用于 arm64 启动配方快速迭代（配方旋钮见档位源文件
+#   qemu.accel.tcg 的 -cpu 与 qemu.extra_args）。
+#
 # 每个 VM 内的验证（对应 issue 验收）：
 #   1) ebpf_sensor -doctor        → 能力探测 JSON（bpf_syscall/btf/ringbuf/…）
 #                                    与每探针 enabled/quality/transport/reason 决策；
@@ -126,6 +139,11 @@ CURRENT_QEMU_PID=""
 # perf 压测阶段（issue manage-agent #52；--perf / PERF=1 选择性启用，默认关）
 PERF="${PERF:-0}"
 PERF_SOAK_S="${PERF_SOAK_S:-}"   # soak 秒数；缺省按档位源文件 perf.soak_s（new=420 / old=240）
+# 启动诊断模式（arm64 首跑 run 49199700156 的配方迭代通道）：1=只起盘等 ssh
+# 并采集启动证据（console/cmdline/seed 识别/cloud-init/dmesg），跳过矩阵验证
+# 与报告；等 ssh 上限用更短的 BOOT_DIAG_SSH_TIMEOUT 快速自爆
+BOOT_DIAG="${BOOT_DIAG:-0}"
+BOOT_DIAG_SSH_TIMEOUT="${BOOT_DIAG_SSH_TIMEOUT:-600}"
 # perf 时间线常量——与 REMOTE_TEST 远端段内的 PS/LL/SS/TL 硬编码保持一致
 PROFILE_S=60            # profile_oncpu -profile-duration：按需采样到时限自动卸载
 LOAD_LEN=60             # 轻负载窗（ping 洪泛 + fsync 突发）秒数
@@ -157,6 +175,13 @@ usage() {
   --perf          perf 常驻开销压测阶段（issue manage-agent #52；等价 PERF=1，
                   每档 +5~9 分钟：RSS/CPU 门槛 + 按需探针卸载回落曲线）
   --perf-soak SEC perf soak 秒数（缺省按档位源文件 perf.soak_s；亦可用 PERF_SOAK_S 环境变量）
+
+环境变量：
+  BOOT_DIAG=1        启动诊断模式：只起盘等 ssh（上限 BOOT_DIAG_SSH_TIMEOUT，
+                     默认 600s），采集 boot-diag 证据后退出，跳过矩阵验证与
+                     报告——arm64 等启动配方快速迭代用（失败即 dump 退出）
+  BOOT_DIAG_SSH_TIMEOUT SEC  启动诊断模式的等 ssh 上限（默认 600）
+  PERF=1 / PERF_SOAK_S       同 --perf / --perf-soak
 EOF
 }
 
@@ -236,6 +261,13 @@ esac
 case "$PERF_SOAK_S" in
 	'') ;;
 	*[!0-9]*) die "--perf-soak/PERF_SOAK_S 需要正整数秒" ;;
+esac
+case "$BOOT_DIAG" in
+	0|1) ;;
+	*) die "BOOT_DIAG 只支持 0|1（启动诊断模式见 --help）" ;;
+esac
+case "$BOOT_DIAG_SSH_TIMEOUT" in
+	''|*[!0-9]*) die "BOOT_DIAG_SSH_TIMEOUT 需要正整数秒" ;;
 esac
 
 OUT_DIR="${OUT_DIR:-$ROOT/dist/ebpf-kernel-matrix}"
@@ -703,6 +735,28 @@ cat "$ART/assertions.txt"
 exit $RC
 '
 
+# ---- 启动诊断采集（BOOT_DIAG=1；经 ssh 管道 sudo bash -s）----
+# 只采启动证据，回答「卡在哪一段启动」：
+#   /proc/cmdline  内核 console= 配置（console.log 只有 UEFI 时先看这里）
+#   lsblk          seed 盘 LABEL/FSTYPE 是否被内核探测（cidata 识别）
+#   cloud-init     NoCloud 找到 seed 才会 done（--wait 90s 有界）
+#   dmesg          内核启动输出的真实去向（尾部 80 行）
+# REMOTE_TEST 同为单引号字符串：内部不能出现单引号，$() 留给远端展开。
+# shellcheck disable=SC2016  # 单引号字符串即远端脚本本体，$() 刻意不在本机展开
+BOOT_DIAG_REMOTE='
+echo "== boot-diag $(date -u +%FT%TZ) =="
+uname -r
+uname -m
+echo "--- /proc/cmdline"
+cat /proc/cmdline
+echo "--- lsblk（seed LABEL/FSTYPE 识别）"
+lsblk -o NAME,SIZE,LABEL,FSTYPE 2>/dev/null || true
+echo "--- cloud-init status（NoCloud 找到 seed 才会 done）"
+timeout 90 cloud-init status --wait 2>&1 || true
+echo "--- dmesg 尾部（内核 console 输出去向）"
+sudo dmesg 2>/dev/null | tail -n 80
+'
+
 # ---- --self-test：用夹具验证逐探针判定语义 + 档位源漂移闸（无需 QEMU）----
 # 夹具目录结构与真实 evidence 相同（doctor.json / probe.out / kernel.txt /
 # summary.env / assertions.txt），直接走 assert_tier 同一代码路径；随后跑
@@ -953,6 +1007,61 @@ self_test() {
 		check "arm64-expect-violation" arm64 fail "档位预期 supported 探针被 doctor 判不可用"
 	fi
 
+	# M: ssh 等待有界自爆（stub 伪 ssh 挂死 + 伪 timeout 按期杀；对应
+	#    run 49199700156：slirp 不转发/固件期无 banner → ssh 无限等 →
+	#    until 循环体不执行、1500s 形同虚设）。断言：limit+探测上限内返回
+	#    超时 rc=2，且诊断输出含 console/qemu-cmd（macOS 无 coreutils
+	#    timeout，故 timeout 一并 stub——本测试同时验证 vm_ssh_nowait 的
+	#    timeout 包裹与 wait_for_ssh 的 SECONDS 截止两条链路）。
+	local stub_dir stub_path stub_out stub_rc stub_t0 stub_elapsed stub_qpid
+	stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/ebpf-matrix-stub.XXXXXX")"
+	# exec 让 stub ssh 进程本体即 sleep——被 timeout 杀掉时不留孤儿子进程
+	# 持有 stdout 管道（否则命令替换会等满 300s，自测挂死）
+	printf '#!/bin/sh\nexec sleep 300\n' > "$stub_dir/ssh"
+	cat > "$stub_dir/timeout" <<'STUBEOF'
+#!/bin/sh
+# 测试桩：按参数时限杀掉子进程（等价本测试所需 GNU timeout 行为）
+limit="$1"; shift
+"$@" &
+c=$!
+( sleep "$limit"; kill "$c" 2>/dev/null ) &
+w=$!
+wait "$c"; rc=$?
+kill "$w" 2>/dev/null || true
+exit "$rc"
+STUBEOF
+	chmod +x "$stub_dir/ssh" "$stub_dir/timeout"
+	stub_path="$PATH"
+	PATH="$stub_dir:$PATH"
+	SSH_OPTS=(-o BatchMode=yes) # 探测用最小选项集（避开 bash 3.2 空数组 set -u 坑）
+	sleep 300 & stub_qpid=$!
+	CURRENT_QEMU_PID="$stub_qpid"
+	stub_t0=$SECONDS
+	stub_out="$(wait_for_ssh stub-tier 2222 4 "$root/stub-diag" 2>&1)" && stub_rc=0 || stub_rc=$?
+	stub_elapsed=$((SECONDS - stub_t0))
+	kill "$stub_qpid" 2>/dev/null || true
+	wait "$stub_qpid" 2>/dev/null || true
+	CURRENT_QEMU_PID=""
+	PATH="$stub_path"
+	unset SSH_OPTS
+	if [ "$stub_rc" = 2 ] && [ "$stub_elapsed" -le 20 ]; then
+		echo "self-test ok: ssh 等待 ${stub_elapsed}s 内超时自爆（rc=2）"
+		pass=$((pass + 1))
+	else
+		echo "self-test FAIL: ssh 等待未按期自爆（rc=${stub_rc} elapsed=${stub_elapsed}s）：${stub_out}" >&2
+		fail=$((fail + 1))
+	fi
+	case "$stub_out" in
+		*"console.log"*"qemu-cmd.txt"*)
+			echo "self-test ok: 超时路径 dump console/qemu-cmd 诊断"
+			pass=$((pass + 1))
+			;;
+		*)
+			echo "self-test FAIL: 超时路径诊断输出缺 console/qemu-cmd：${stub_out}" >&2
+			fail=$((fail + 1))
+			;;
+	esac
+
 	# ---- 档位源文件漂移闸（issue #12 判据2：CI 报告与源文件可对账）----
 	# 1) schema/结构校验（必填字段 / 枚举 / id 唯一 / 架构-镜像对拍 / 场景集）
 	if python3 "$TIERS_PY" check; then
@@ -1047,17 +1156,60 @@ vm_ssh() {
 }
 
 # 等待/关机用的无命令调用：-n 显式放在 destination 之前（不吃 stdin、
-# 不依赖「host 之后的参数仍按选项解析」的宽松行为）
+# 不依赖「host 之后的参数仍按选项解析」的宽松行为）。
+# `timeout 8` 有界返回（run 49199700156 教训：qemu user-net 在 vCPU 卡固件
+# 时不处理 slirp → hostfwd 不 accept / 建连后固件期无 banner → ssh 无限等
+# → until 循环体（含截止检查与 sleep）永不执行，1500s 形同虚设）。
+# ConnectTimeout 只覆盖 TCP 建连，覆盖不了「建连成功但对端不说话」，故必须
+# timeout 兜底；SSH_OPTS 侧另有 BatchMode（禁交互式口令提示）与
+# ServerAlive*（已建立连接的死活探测）双保险。
 vm_ssh_nowait() {
 	local port="$1"; shift
-	ssh "${SSH_OPTS[@]}" -n -p "$port" "ci@127.0.0.1" "$@"
+	timeout 8 ssh "${SSH_OPTS[@]}" -n -p "$port" "ci@127.0.0.1" "$@"
+}
+
+# ---- 启动失败诊断 dump（stdout，调用方重定向到 stderr）：console 尾部 +
+# QEMU 命令 + 已等待时长——挂死/超时路径都要留下「卡在哪一段启动」的证据
+dump_boot_diag() { # $1=档位 $2=证据目录 $3=已等待秒数
+	local tier="$1" dir="$2" waited="$3"
+	echo "[$tier] 已等待 ${waited}s；QEMU pid=${CURRENT_QEMU_PID:-已退出}"
+	echo "[$tier] console.log 尾部（$dir/console.log）："
+	tail -n 40 "$dir/console.log" 2>/dev/null || echo "（无 console.log）"
+	echo "[$tier] qemu-cmd.txt（$dir/qemu-cmd.txt）："
+	cat "$dir/qemu-cmd.txt" 2>/dev/null || echo "（无 qemu-cmd.txt）"
+}
+
+# ---- 等待 ssh 就绪：SECONDS 绝对截止（不依赖迭代计数），单次探测有界 ----
+# 返回 0=就绪；1=QEMU 提前退出；2=超时（两条失败路径都 dump 诊断后返回）。
+wait_for_ssh() { # $1=档位 $2=端口 $3=上限秒 $4=证据目录
+	local tier="$1" port="$2" limit="$3" dir="$4"
+	local start=$SECONDS deadline=$((SECONDS + limit)) waited=0
+	log "[$tier] 等待 ssh 就绪（上限 ${limit}s）"
+	# 探测输出双丢弃：stdout 也可能被测试侧命令替换的管道牵连（持管道者等死）
+	until vm_ssh_nowait "$port" true >/dev/null 2>&1; do
+		waited=$((SECONDS - start))
+		if ! kill -0 "$CURRENT_QEMU_PID" 2>/dev/null; then
+			echo "[$tier] QEMU 进程提前退出，诊断：" >&2
+			dump_boot_diag "$tier" "$dir" "$waited" >&2
+			return 1
+		fi
+		if [ "$SECONDS" -ge "$deadline" ]; then
+			echo "[$tier] ${limit}s 内 ssh 未就绪（实测 ${waited}s；tcg 慢或启动配方问题），诊断：" >&2
+			dump_boot_diag "$tier" "$dir" "$waited" >&2
+			return 2
+		fi
+		sleep 2
+		waited=$((SECONDS - start))
+	done
+	log "[$tier] ssh 就绪（等了 ${waited}s）"
+	return 0
 }
 
 run_tier() {
 	local tier="$1" port="$2"
 	local dir="$EVID/$tier"
 	mkdir -p "$dir" "$OUT_DIR/images"
-	local url img seed accel img_fmt qbin qmachine seed_kind fw_list fw
+	local url img seed accel img_fmt qbin qmachine seed_kind fw_list fw extra
 	url="$(tier_image_url "$tier")"
 	img="$OUT_DIR/images/$(basename "$url")"
 	seed="$OUT_DIR/images/seed-$tier.img"
@@ -1065,6 +1217,7 @@ run_tier() {
 	qbin="$(tier_field "$tier" qemu_binary)"
 	qmachine="$(tier_field "$tier" qemu_machine)"
 	seed_kind="$(tier_field "$tier" seed_attach)"
+	extra="$(tier_field "$tier" qemu_extra)"
 	CURRENT_QEMU_PID=""
 
 	log "[$tier] $(tier_label "$tier")"
@@ -1137,31 +1290,46 @@ run_tier() {
 	set -- "$@" -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$port-:22" \
 		-device virtio-net-pci,netdev=n0 \
 		-display none -serial "file:$dir/console.log"
+	if [ -n "$extra" ]; then
+		# 档位源文件 qemu.extra_args（启动配方试验位，如 -boot menu=off）
+		# shellcheck disable=SC2086  # 参数串按词追加
+		set -- "$@" $extra
+		echo "  $extra" >> "$dir/qemu-cmd.txt"
+	fi
 	"$@" &
 	CURRENT_QEMU_PID=$!
 
-	# 4) 等 ssh（tcg 下可能很慢；-n 显式置于 destination 前）
-	log "[$tier] 等待 ssh 就绪（上限 ${SSH_TIMEOUT}s）"
-	local waited=0
-	until vm_ssh_nowait "$port" true 2>/dev/null; do
-		if ! kill -0 "$CURRENT_QEMU_PID" 2>/dev/null; then
-			echo "[$tier] QEMU 进程提前退出，console.log 尾部：" >&2
-			tail -30 "$dir/console.log" >&2 || true
-			RUN_FAILURES=$((RUN_FAILURES + 1))
-			CURRENT_QEMU_PID=""
-			return 0
+	# 4) 等 ssh：SECONDS 绝对截止 + 单探 timeout（见 wait_for_ssh；启动诊断
+	#    模式用更短的 BOOT_DIAG_SSH_TIMEOUT 让配方问题快速自爆）
+	local ssh_limit="$SSH_TIMEOUT" wrc=0
+	if [ "$BOOT_DIAG" = 1 ]; then
+		ssh_limit="$BOOT_DIAG_SSH_TIMEOUT"
+	fi
+	wait_for_ssh "$tier" "$port" "$ssh_limit" "$dir" || wrc=$?
+	if [ "$wrc" -ne 0 ]; then
+		RUN_FAILURES=$((RUN_FAILURES + 1))
+		CURRENT_QEMU_PID=""
+		return 0
+	fi
+
+	# 启动诊断模式（BOOT_DIAG=1）：只验证「能起盘 + ssh 就绪」，采集启动证据
+	# 后关机退出——跳过传感器/场景与矩阵验证（arm64 启动配方快速迭代）
+	if [ "$BOOT_DIAG" = 1 ]; then
+		log "[$tier] BOOT_DIAG=1：采集启动诊断 → $dir/boot-diag.txt（跳过矩阵验证）"
+		printf '%s\n' "$BOOT_DIAG_REMOTE" | vm_ssh "$port" "sudo bash -s" \
+			> "$dir/boot-diag.txt" 2>&1 \
+			|| log "[$tier] boot-diag 采集部分失败（见 $dir/boot-diag.txt）"
+		if [ "$KEEP_VM" = 1 ]; then
+			log "[$tier] --keep-vm：保留 VM（ssh: 127.0.0.1:${port}；停止: kill ${CURRENT_QEMU_PID}）"
+		else
+			vm_ssh_nowait "$port" "sudo shutdown -h now" >/dev/null 2>&1 || true
+			sleep 3
+			kill "$CURRENT_QEMU_PID" 2>/dev/null || true
+			wait "$CURRENT_QEMU_PID" 2>/dev/null || true
 		fi
-		if [ "$waited" -ge "$SSH_TIMEOUT" ]; then
-			echo "[$tier] ${SSH_TIMEOUT}s 内 ssh 未就绪（tcg 慢或镜像问题），console.log 尾部：" >&2
-			tail -30 "$dir/console.log" >&2 || true
-			RUN_FAILURES=$((RUN_FAILURES + 1))
-			CURRENT_QEMU_PID=""
-			return 0
-		fi
-		sleep 5
-		waited=$((waited + 5))
-	done
-	log "[$tier] ssh 就绪（等了 ${waited}s）"
+		CURRENT_QEMU_PID=""
+		return 0
+	fi
 
 	# 5) 二进制 + 场景脚本入 VM + 远端验证（单会话；参数经 bash -s -- 传入）
 	scp "${SSH_OPTS[@]}" -P "$port" "$SENSOR_BIN" "ci@127.0.0.1:/tmp/ebpf_sensor" >/dev/null
@@ -1620,6 +1788,9 @@ if [ "$DRY_RUN" = 1 ]; then
 	echo "QEMU 加速: $(qemu_accel_args "$FIRST_TIER")"
 	echo "VM 规格: ${VM_CPUS} vCPU / ${VM_MEM_MB}MB / ssh 经 hostfwd 127.0.0.1:${PORT_BASE}(+1)"
 	echo "ssh 等待上限: ${SSH_TIMEOUT}s；探针 TTL 45s / 聚合窗口 10s / 就绪窗口 ${PROBE_WINDOW}s；SIGKILL 后 bpftool prog/map 对拍"
+	if [ "$BOOT_DIAG" = 1 ]; then
+		echo "启动诊断模式（BOOT_DIAG=1）: 等 ssh 上限 ${BOOT_DIAG_SSH_TIMEOUT}s → 采集 boot-diag 证据后退出（跳过矩阵验证与报告）"
+	fi
 	echo "传感器: $SENSOR_BIN"
 	echo "判定语义: 逐探针对账（doctor 决策 × probe.status 事件），无数量等式；"
 	echo "  started→PASS-ATTACHED；failed/skipped→按 doctor 决策 PASS-DEGRADED 或 FAIL；"
@@ -1686,10 +1857,18 @@ fi
 if ! command -v jq >/dev/null 2>&1; then
 	die "缺少依赖：jq（CI ubuntu runner 自带；本机调试需安装）"
 fi
-SENSOR_BIN="$(resolve_sensor)"
-log "传感器: $SENSOR_BIN"
-resolve_scenarios
-log "正确性场景脚本: $SCENARIOS_SCRIPT"
+if ! command -v timeout >/dev/null 2>&1; then
+	die "缺少依赖：timeout（vm_ssh_nowait 有界探测；GNU coreutils，CI ubuntu 自带；macOS 需 coreutils/gtimeout）"
+fi
+# 启动诊断模式不跑矩阵验证 → 传感器与场景脚本不必在场（快速迭代启动配方）
+if [ "$BOOT_DIAG" != 1 ]; then
+	SENSOR_BIN="$(resolve_sensor)"
+	log "传感器: $SENSOR_BIN"
+	resolve_scenarios
+	log "正确性场景脚本: $SCENARIOS_SCRIPT"
+else
+	log "BOOT_DIAG=1：跳过传感器/场景解析（启动诊断模式）"
+fi
 
 # 共享的临时 ssh key（放在 OUT_DIR，不进 evidence artifact）
 mkdir -p "$OUT_DIR"
@@ -1699,9 +1878,13 @@ if [ ! -f "$SSH_KEY" ]; then
 fi
 PUBKEY="$(cat "$SSH_KEY.pub")"
 
+# BatchMode=yes 禁交互式提示（口令/主机密钥问询会无限等）；ConnectTimeout=3
+# 只管 TCP 建连（loopback 即时，3s 足够）；ServerAlive* 对已建连接做死活探测
+# （15s×3≈45s 判死）——与 vm_ssh_nowait 的 timeout 8 共同保证探测有界返回
 SSH_OPTS=(-i "$SSH_KEY"
 	-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-	-o ConnectTimeout=8 -o ServerAliveInterval=15 -o LogLevel=ERROR)
+	-o BatchMode=yes -o ConnectTimeout=3
+	-o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o LogLevel=ERROR)
 
 
 # ---- 执行（档位序列来自档位源文件：both → default_run 档位）----
@@ -1710,6 +1893,18 @@ for t in $RUN_TIERS; do
 	i=$((i + 1))
 	run_tier "$t" "$((PORT_BASE + i - 1))"
 done
+
+# 启动诊断模式：不生成矩阵报告——证据就是各档 evidence/<tier>/ 下的
+# console.log / qemu-cmd.txt / boot-diag.txt（workflow artifact 照常上传）
+if [ "$BOOT_DIAG" = 1 ]; then
+	log "BOOT_DIAG=1 完成（证据: $EVID/<档位>/{console.log,qemu-cmd.txt,boot-diag.txt}）"
+	if [ "$RUN_FAILURES" -gt 0 ]; then
+		echo "[matrix] 有 $RUN_FAILURES 个档位启动失败（退出码 2，证据已落盘）" >&2
+		exit 2
+	fi
+	log "全部档位启动就绪"
+	exit 0
+fi
 
 # ---- 汇总（markdown + json）----
 {

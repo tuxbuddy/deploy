@@ -27,6 +27,8 @@
 #                   seed_attach   cloud-init seed 挂载：cdrom | virtio-disk
 #                   firmware      EFI 启动架构的固件候选路径（按序取第一个存在的；
 #                                 空 = 无固件参数，纯 BIOS/UEFI 自带平台）
+#                   extra_args    追加 QEMU 参数（启动配方试验位，如 -boot
+#                                 menu=off；空 = 无追加——改配方只改本文件）
 #   probes        档位附加断言（主机侧 assert_tier 读取）：
 #                   baseline_attach 必须 ATTACHED 的基线探针（无 BTF 依赖，任何
 #                                   ≥4.19 内核都应可用；降级档与 arm64 档设置）
@@ -64,6 +66,7 @@ tiers:
         tcg: "-accel tcg,thread=multi -cpu max"
       seed_attach: cdrom
       firmware: []
+      extra_args: []
     probes:
       baseline_attach: [sched_runqlat, blockio_latency]
       min_attached: 0
@@ -97,6 +100,7 @@ tiers:
         tcg: "-accel tcg,thread=multi -cpu max"
       seed_attach: cdrom
       firmware: []
+      extra_args: []
     probes:
       baseline_attach: []
       min_attached: 1
@@ -151,14 +155,20 @@ tiers:
         # x86 宿主无法 KVM aarch64 → 禁用（恒 tcg）；若未来 arm64 KVM 宿主
         # 再填 "-enable-kvm -cpu host"
         kvm: ""
+        # 启动配方旋钮（-cpu 在本串内）：EDK2+tcg 若有已知兼容问题可试
+        # "-accel tcg,thread=multi -cpu cortex-a57"——以 boot-diag 实证为准再改
         tcg: "-accel tcg,thread=multi -cpu max"
       seed_attach: virtio-disk
-      # EFI 固件候选（按序取第一个存在的；CI 装 qemu-efi-aarch64 命中第一条）
+      # EFI 固件候选（按序取第一个存在的；CI 装 qemu-efi-aarch64 命中第一条，
+      # 末两条为 macOS brew qemu 前缀——本机 boot-diag 验证用）
       firmware:
         - /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
         - /usr/share/AAVMF/AAVMF_CODE.fd
         - /usr/share/AAVMF/AAVMF_CODE.no-secboot.fd
         - /usr/share/qemu/edk2-aarch64-code.fd
+        - /opt/homebrew/share/qemu/edk2-aarch64-code.fd
+        - /usr/local/share/qemu/edk2-aarch64-code.fd
+      extra_args: []
     probes:
       baseline_attach: [sched_runqlat, blockio_latency]
       min_attached: 1
