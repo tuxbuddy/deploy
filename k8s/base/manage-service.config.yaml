@@ -30,6 +30,14 @@ auth:
   login_lockout_threshold: 5
   login_lockout_window_minutes: 10
   login_lockout_duration_minutes: 15
+  # Cookie 会话（issue #3 / manage-frontend#3 后端配套）：
+  # 后端具备会话能力后打开，前端须同步以 VITE_AUTH_MODE=cookie 构建。
+  # secure=auto：跟随请求 scheme（TLS 直连或反代透传 X-Forwarded-Proto=https 均视为 HTTPS）。
+  # same_site=lax：控制台为同源部署，无需 none。
+  cookie:
+    enabled: true
+    secure: auto
+    same_site: lax
 
 command:
   default_timeout_sec: 120
