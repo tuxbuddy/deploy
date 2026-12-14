@@ -155,9 +155,13 @@ tiers:
         # x86 宿主无法 KVM aarch64 → 禁用（恒 tcg）；若未来 arm64 KVM 宿主
         # 再填 "-enable-kvm -cpu host"
         kvm: ""
-        # 启动配方旋钮（-cpu 在本串内）：EDK2+tcg 若有已知兼容问题可试
-        # "-accel tcg,thread=multi -cpu cortex-a57"——以 boot-diag 实证为准再改
-        tcg: "-accel tcg,thread=multi -cpu max"
+        # -cpu 用 cortex-a57 而非 max（boot-diag R1，run 49212518553 实证 +
+        # 本地复现）：edk2 2025.11-3ubuntu7.4（CI qemu-efi-aarch64）在 tcg 下
+        # 配 -cpu max 会卡死在 UEFI 横幅（本地 brew qemu11 + 该 deb 原样复现：
+        # 横幅 77B 后无输出；同固件 -cpu cortex-a57 完整走到 login/cloud-init，
+        # 2024.02 系固件配 max 则不受影响——属固件×max×tcg 组合问题）。
+        # 保留 -cpu max 备查：若换固件/ qemu 版本后可再试。
+        tcg: "-accel tcg,thread=multi -cpu cortex-a57"
       seed_attach: virtio-disk
       # EFI 固件候选（按序取第一个存在的；CI 装 qemu-efi-aarch64 命中第一条，
       # 末两条为 macOS brew qemu 前缀——本机 boot-diag 验证用）
