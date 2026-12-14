@@ -65,6 +65,15 @@ spec:
                 secretKeyRef:
                   name: manage-secrets
                   key: ADMIN_INITIAL_PASSWORD
+            # 注册边界（manage-service issue #2）：release 模式默认只接受一次性注册令牌
+            # （AGENT_ONETIME_TOKEN_ONLY 缺省 true）。43 集群的 agent 全部用共享注册令牌
+            # （DS 三节点一份 config.yaml、集群外 18 台 systemd agent 各自一份），
+            # agent 侧尚无一次性令牌/入网逻辑，注册会 403「shared register token is disabled」。
+            # 这里显式回退到共享令牌注册路径（AGENT_REGISTER_TOKEN 仍由 Secret 提供，
+            # 满足 release 模式「必须配置共享令牌或启用一次性令牌」的启动校验）。
+            # 收紧到一次性令牌需为每个 agent 单独铸造 mrt_ 令牌并下发，属后续工作。
+            - name: AGENT_ONETIME_TOKEN_ONLY
+              value: "false"
             - name: AGENT_REGISTER_TOKEN
               valueFrom:
                 secretKeyRef:
