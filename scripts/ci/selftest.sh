@@ -39,13 +39,15 @@ expect_ok() {
 }
 
 echo "== bash -n 语法（本机 bash：$(bash --version | head -1 | awk '{print $4}')）=="
-for f in scripts/*.sh scripts/ci/*.sh; do
+# scripts/e2e/*.sh 一并纳入（outage-drill 等 compose e2e；e2e 目录用 .gitignore
+# 排除产物 out/，脚本本体入库）。e2e 脚本首参探针在下方错误路径区覆盖。
+for f in scripts/*.sh scripts/ci/*.sh scripts/e2e/*.sh; do
     bash -n "$f" && ok "语法 $f" || fail "语法 $f"
 done
 
 echo "== shellcheck（存在才跑）=="
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck scripts/*.sh scripts/ci/*.sh && ok "shellcheck" || fail "shellcheck"
+    shellcheck scripts/*.sh scripts/ci/*.sh scripts/e2e/*.sh && ok "shellcheck" || fail "shellcheck"
 else
     echo "skip: 无 shellcheck"
 fi
@@ -256,6 +258,10 @@ echo "0000000000000000000000000000000000000000000000000000000000000000  manage-d
     > "$BK_R2/manage-data-2099-01-01-000001.tgz.sha256"
 expect_fail "restore sha256 不匹配拦截" "sha256" \
     bash scripts/restore.sh "$BK_R2" 2099-01-01-000001 --yes
+
+echo "== outage-drill.sh 错误路径（无 docker 依赖的参数面）=="
+expect_fail "drill 未知参数被拒"     "未知参数"   bash scripts/e2e/outage-drill.sh --bogus
+expect_fail "drill 非法 window 被拒" "只支持"     bash scripts/e2e/outage-drill.sh --window 5min
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "== 自测失败：$FAILURES 项 =="
