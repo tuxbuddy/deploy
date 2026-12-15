@@ -395,6 +395,17 @@ echo "==> 安装 bpftool（套件级回退：security 池 → deb.debian.org 冻
 # 的 .deb，但池里已 404（重跑 49071083159 实证，重试无法自愈）。deb.debian.org 上
 # 的 bullseye / bullseye-updates 池是完整冻结的，按套件显式取版本必可取到；ubuntu
 # 无 bpftool 包，回退 linux-tools；末轮 update+--fix-missing 兜底。
+# buster（Debian 10，old419 档）整目录已迁 archive.debian.org：deb.debian.org /
+# security.debian.org 的 buster 索引 404（run 49646728406 实证）——先原地重写
+# sources.list 到 archive 池并放开过期 Release 校验，再走同一回退链。
+if grep -qsE "^\s*(deb|deb-src).*buster" /etc/apt/sources.list; then
+	{
+		echo "==> buster 检出：sources.list 重写到 archive.debian.org（EOL 迁移）"
+	} >> "$ART/apt-update.log" 2>&1
+	# REMOTE_TEST 是单引号字符串：本段不得出现单引号（注释除外），sed 表达式全用双引号。
+	sed -i -e "s#http\\(s\\?\\)://deb.debian.org/debian#archive.debian.org/debian#g" -e "s#http\\(s\\?\\)://security.debian.org\\(/debian-security\\)\\?/#archive.debian.org/debian-security/#g" /etc/apt/sources.list
+	echo "Acquire::Check-Valid-Until \"false\";" > /etc/apt/apt.conf.d/99archive-eol
+fi
 apt-get update > "$ART/apt-update.log" 2>&1 || true
 BPFTOOL_OK=0
 for _cand in bpftool "bpftool/bullseye-updates" "bpftool/bullseye"; do
@@ -412,15 +423,30 @@ if [ "$BPFTOOL_OK" != 1 ]; then
 fi
 BPFTOOL="$(command -v bpftool || ls /usr/lib/linux-tools/*/bpftool 2>/dev/null | head -1)"
 if [ -z "$BPFTOOL" ]; then
-	echo "bpftool 不可用（apt 日志: $ART/apt-update.log / $ART/apt-bpftool.log）" >&2
-	exit 3
+	# buster 主池本就无独立 bpftool 包、linux-tools 是 Ubuntu 命名——归档修复后
+	# 仍可能取不到。bpftool 只服务 prog/map 泄漏对拍（SIGKILL 后残留检查），
+	# 属验证面而非场景面：缺位时按本档 degrade 语义降级——记录 unsupported、
+	# 泄漏对拍跳过、场景照跑，不整体 fail（4.19 档核心价值是探针 attach 与
+	# 场景对账证据）。BPFTOOL_DEGRADED 由主机侧断言消费（断言里降级必须可见）。
+	if [ "${TIER:-}" = old419 ]; then
+		BPFTOOL_DEGRADED=1
+		echo "bpftool 不可用（apt 日志: $ART/apt-update.log / $ART/apt-bpftool.log）——old419 档按 degrade 语义降级：泄漏对拍跳过，场景照跑" | tee "$ART/bpftool-degraded.txt" >&2
+	else
+		echo "bpftool 不可用（apt 日志: $ART/apt-update.log / $ART/apt-bpftool.log）" >&2
+		exit 3
+	fi
 fi
-"$BPFTOOL" version > "$ART/bpftool-version.txt" 2>&1
+"$BPFTOOL" version > "$ART/bpftool-version.txt" 2>&1 || true
 uname -r > "$ART/kernel.txt"
 uname -m >> "$ART/kernel.txt"
 
 ids() { grep -oE "^[0-9]+:" | tr -d ":"; }
 snapshot() {
+	if [ "${BPFTOOL_DEGRADED:-0}" = 1 ]; then
+		printf "bpftool-unavailable (degraded, old419)\n" > "$ART/bpftool-prog-$1.txt"
+		printf "bpftool-unavailable (degraded, old419)\n" > "$ART/bpftool-map-$1.txt"
+		return
+	fi
 	"$BPFTOOL" prog show > "$ART/bpftool-prog-$1.txt" 2>&1
 	"$BPFTOOL" map show  > "$ART/bpftool-map-$1.txt"  2>&1
 }
@@ -505,6 +531,7 @@ MAP_RES=$(comm -13 <(ids < "$ART/bpftool-map-baseline.txt" | sort) <(ids < "$ART
 	echo "map_baseline=$MAP_BASE_N"
 	echo "map_during=$MAP_DUR_N"
 	echo "map_after=$MAP_AFT_N"
+	echo "bpftool_degraded=${BPFTOOL_DEGRADED:-0}"
 } > "$ART/summary.env"
 
 RC=0
@@ -512,15 +539,20 @@ note() { echo "$1" >> "$ART/assertions.txt"; }
 : > "$ART/assertions.txt"
 # A1 仅记录数据（判定在主机侧：有 doctor 判可用的探针 attach 成功才算过）
 note "info A1 prog baseline=$PROG_BASE_N during=$PROG_DUR_N after=$PROG_AFT_N; map baseline=$MAP_BASE_N during=$MAP_DUR_N after=$MAP_AFT_N; started=$STARTED failed=$FAILED skipped=$SKIPPED"
-# A3: SIGKILL 后无残留 prog（残留 id 集合为空）
-if [ -n "$PROG_RES" ]; then
+# A3: SIGKILL 后无残留 prog（残留 id 集合为空）；bpftool 降级时对拍未执行，
+# 不得冒充「无残留」，记 skipped 行（主机侧 assert_tier 按 note 计数不计失败）
+if [ "${BPFTOOL_DEGRADED:-0}" = 1 ]; then
+	note "note A3 泄漏对拍 skipped：bpftool 不可用（old419 degrade；场景面照跑）"
+elif [ -n "$PROG_RES" ]; then
 	note "FAIL A3 残留 prog id: $(echo "$PROG_RES" | tr "\n" " ")"
 	RC=6
 else
 	note "ok   A3 无残留 prog（baseline=${PROG_BASE_N} after=${PROG_AFT_N}）"
 fi
-# A4: SIGKILL 后无残留 map
-if [ -n "$MAP_RES" ]; then
+# A4: SIGKILL 后无残留 map（同 A3 降级语义）
+if [ "${BPFTOOL_DEGRADED:-0}" = 1 ]; then
+	note "note A4 泄漏对拍 skipped：bpftool 不可用（old419 degrade；场景面照跑）"
+elif [ -n "$MAP_RES" ]; then
 	note "FAIL A4 残留 map id: $(echo "$MAP_RES" | tr "\n" " ")"
 	RC=6
 else
@@ -1615,6 +1647,14 @@ assert_tier() {
 	if [ "$n_cor_fail" -gt 0 ]; then
 		echo "FAIL 正确性场景：${n_cor_fail} 项对账失败（ok=${n_cor_ok}，明细见 correctness-*.txt）" >> "$art/assertions.txt"
 		ok=0
+	fi
+
+	# bpftool 泄漏对拍降级可见性（old419 degrade）：summary.env 的
+	# bpftool_degraded=1 → info 行落 assertions.txt（降级必须可见，不许静默）。
+	local bpftool_degraded
+	bpftool_degraded="$(grep '^bpftool_degraded=' "$art/summary.env" 2>/dev/null | head -1 | cut -d= -f2)"
+	if [ "${bpftool_degraded:-0}" = "1" ]; then
+		echo "info 泄漏对拍降级：bpftool 不可用（old419 归档源无 bpftool 包），A3/A4 skipped；探针 attach 与场景对账不受影响" >> "$art/assertions.txt"
 	fi
 
 	# ---- perf 常驻开销压测判定（issue manage-agent #52；PERF=1 时远端产出）----
