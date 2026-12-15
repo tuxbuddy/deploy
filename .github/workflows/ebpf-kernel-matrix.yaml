@@ -30,7 +30,7 @@ on:
         # 档位 id 以 scripts/ci/kernel-matrix-tiers.yaml 为准（脚本拒收未知 id
         # 即红）；both = 源文件 default_run 档位（old+new）；arm64（#11）由
         # 独立 job kernel-matrix-arm64 跑，其余档位 dispatch 时该 job 跳过
-        description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 arm64=Ubuntu24.04/6.8 aarch64 档(#11) both=old+new；定义见 scripts/ci/kernel-matrix-tiers.yaml）
+        description: 档位（old=Debian11/5.10 降级档 new=Ubuntu24.04/6.8 全量档 old419=Debian10/4.19 降级档(#17,dispatch 可选) arm64=Ubuntu24.04/6.8 aarch64 档(#11) both=old+new；定义见 scripts/ci/kernel-matrix-tiers.yaml）
         default: both
       perf:
         # issue manage-agent #52：常驻开销压测（RSS/CPU 门槛 + 按需探针回落曲线），
