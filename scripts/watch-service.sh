@@ -29,6 +29,12 @@ done
 
 mkdir -p "$STATE_DIR"
 log() { printf "%s [svc] %s\n" "$(date "+%Y-%m-%d %H:%M:%S")" "$*" >>"$LOG"; [ -t 1 ] && printf "%s\n" "$*"; }
+# 发布进行中跳过：release-*.sh 持有 service.lock。发布期间 Pod 滚动会短暂不可达/旧镜像，
+# 此刻判 DRIFT 并回滚会打断发布（2026-12-15 实测 ai-guard 在 release 期间误回滚）。
+if [ -d "$STATE_DIR/service.lock" ]; then
+  log "release in progress (service.lock), skip"
+  exit 0
+fi
 
 if [ ! -f "$STATE_FILE" ]; then
   log "no state file; run scripts/release-service.sh first"
