@@ -13,7 +13,7 @@ case 里硬编码档位：
 字段（get 的第二参）：label arch distro kernel semantics default_run
   image_url image_format qemu_binary qemu_machine accel_kvm accel_tcg
   seed_attach firmware qemu_extra baseline_attach min_attached
-  expect_supported expect_attach expect_degrade
+  expect_supported expect_attach expect_degrade expect_load_fail
   scenarios perf_gate perf_soak
 
 解析：PyYAML 优先；缺失回退 scripts/mini_yaml.py 的 MiniYaml（与发行清单
@@ -158,6 +158,10 @@ def normalize(raw: object, idx: int) -> dict:
         "supported": _as_list(expect.get("supported"), f"{where}.expect.supported"),
         "attach": _as_list(expect.get("attach"), f"{where}.expect.attach"),
         "degrade": _as_list(expect.get("degrade"), f"{where}.expect.degrade"),
+        # load_fail：doctor 判 enabled 但**编译产物在本档内核结构性不可载**
+        # （4.19 verifier 拒载 / 无 BTF<5.2 / 无 ringbuf<5.8）的探针集——
+        # 档位源显式声明的可预期 load 失败（degrade 语义：reason 可见不计败）。
+        "load_fail": _as_list(expect.get("load_fail"), f"{where}.expect.load_fail"),
     }
 
     tier["scenarios"] = _as_list(_need(raw, "scenarios", where), f"{where}.scenarios")
@@ -225,7 +229,7 @@ def check() -> int:
         for p in t["probes"]["baseline_attach"]:
             if not PROBE_RE.match(p):
                 errors.append(f"{where}: probes.baseline_attach 含非法探针名 {p!r}")
-        for kind in ("supported", "attach", "degrade"):
+        for kind in ("supported", "attach", "degrade", "load_fail"):
             for p in t["expect"][kind]:
                 if not PROBE_RE.match(p):
                     errors.append(f"{where}: expect.{kind} 含非法探针名 {p!r}")
@@ -270,6 +274,7 @@ GETTERS = {
     "expect_supported": lambda t: " ".join(t["expect"]["supported"]),
     "expect_attach": lambda t: " ".join(t["expect"]["attach"]),
     "expect_degrade": lambda t: " ".join(t["expect"]["degrade"]),
+    "expect_load_fail": lambda t: " ".join(t["expect"]["load_fail"]),
     "scenarios": lambda t: " ".join(t["scenarios"]),
     "perf_gate": lambda t: t["perf"]["gate"],
     "perf_soak": lambda t: str(t["perf"]["soak_s"]),

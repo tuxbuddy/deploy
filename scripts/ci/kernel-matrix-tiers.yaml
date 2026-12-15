@@ -154,13 +154,36 @@ tiers:
       seed_attach: cdrom
       firmware: []
       extra_args: []
+    # 4.19 实测（run 49657543363，2026-12-16）修正基线声明：「无 BTF 依赖 =
+    # 任何 ≥4.19 都可用」被证伪——sched_runqlat 编译产物被 4.19 verifier 拒载
+    # （invalid indirect read from stack / variable stack access），blockio_latency
+    # 依赖 BPF ring buffer（5.8+）。基线探针集实为 5.10+，本档 baseline_attach
+    # 清空；兼容声明缺口由 expect.load_fail 机器可读留档（correctness-ledger
+    # 缺口③的真实答案：4.19 兼容需重编 4.19-verifier 兼容产物，未做前本档
+    # 记录为降级证据而非全绿）。
     probes:
-      baseline_attach: [sched_runqlat, blockio_latency]
+      baseline_attach: []
       min_attached: 0
     expect:
       supported: []
+      # 4.19 实测可 attach（run 49657543363）：offcpu（runqlat 之外全链路）与
+      # profile_oncpu（perf_event(bpf-gate-exempt)，无 BTF 依赖路径）。
       attach: []
       degrade: []
+      # doctor 判 enabled 但编译产物在本档结构性不可载（reason 实测于
+      # assertions.txt；assert_tier 按 load_fail+内核结构性 reason 判
+      # PASS-DEGRADED，防「声称兼容」被静默漂移成 FAIL 或假绿）：
+      #   - sched_runqlat / irq_wakeup：4.19 verifier 拒载（invalid indirect
+      #     read from stack / variable stack access——产物面向新 verifier）
+      #   - reclaim_skbdrop：无 BTF（4.19 无 /sys/kernel/btf/vmlinux，CO-RE 不可用）
+      # 另有 blockio_latency / oom_events（ringbuf 5.8+）与 tcp_retrans /
+      # vfs_pagefault / fs_ext4 / kernel_anomaly（BTF 或 tracepoint 缺失）——
+      # 这批 doctor+探针自判 unsupported → phase=skipped 走既有 PASS-DEGRADED，
+      # 不在 load_fail 名单（doctor 之外的探测路径）。
+      load_fail: [sched_runqlat, irq_wakeup, reclaim_skbdrop]
+    # 场景 8 个全保留：实测 3 PASS（vfs/offcpu/profile）+ 5 SKIP（探针内核
+    # 结构性不支持，correctness-scenarios.sh kernel_unsupported_reason 转留证
+    # 跳过——degrade 语义），缺口与原因即本档产出。
     scenarios: [blockio, vfs, irq, offcpu, tcp, reclaim, profile, oom]
     perf:
       gate: info

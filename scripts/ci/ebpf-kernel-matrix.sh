@@ -1497,8 +1497,31 @@ assert_tier() {
 				impl=0
 				if implemented_fast "$nm" "$shorts"; then impl=1; fi
 				if [ "$en" = "true" ]; then
-					verdict="FAIL"
-					n_fail=$((n_fail + 1))
+					# 档位源 expect.load_fail 显式声明 + 内核结构性 reason（与
+					# correctness-scenarios.sh kernel_unsupported_reason 同口径）
+					# → PASS-DEGRADED：4.19 档 verifier/BTF/ringbuf 能力缺口是
+					# 档位台账的一部分（degrade 语义），不判败档；reason 留档
+					# 可见，未来重编 4.19 兼容产物后从清单摘除即恢复硬判。
+					# 条件用 case 判定（SC2337：grep -q|pipefail 竞态，r21 教训）。
+					case " $exp_lf " in
+						*" $nm "*)
+							case "$rs" in
+								*"unsupported by this kernel"*|*"no BTF"*|*"/sys/kernel/btf/vmlinux not found"*|*"CO-RE relocation"*|*"variable stack access"*|*"invalid indirect read from stack"*|*"not supported"*)
+									verdict="PASS-DEGRADED"
+									n_degraded=$((n_degraded + 1))
+									rs="load_fail（档位源 expect.load_fail 声明的内核结构性不可载）：$rs"
+									;;
+								*)
+									verdict="FAIL"
+									n_fail=$((n_fail + 1))
+									;;
+							esac
+							;;
+						*)
+							verdict="FAIL"
+							n_fail=$((n_fail + 1))
+							;;
+					esac
 				else
 					verdict="PASS-DEGRADED"
 					n_degraded=$((n_degraded + 1))
@@ -1605,10 +1628,11 @@ assert_tier() {
 	#   attach     必须 attach 达成（started 事件；首发 degraded=已 attach 带
 	#              降级同样满足——manage-agent#47 vmstat-only 实况）
 	#   degrade    doctor 必须判不可用（结构化降级符合预期）
-	local exp_s exp_a exp_d p p_en p_ph
+	local exp_s exp_a exp_d exp_lf p p_en p_ph
 	exp_s="$(tier_field "$tier" expect_supported)"
 	exp_a="$(tier_field "$tier" expect_attach)"
 	exp_d="$(tier_field "$tier" expect_degrade)"
+	exp_lf="$(tier_field "$tier" expect_load_fail)"
 	for p in $exp_s; do
 		p_en="$(jq -r --arg p "$p" '.probes[] | select(.probe==$p) | .enabled' \
 			"$art/doctor.json" 2>/dev/null)" || p_en=""
