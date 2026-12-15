@@ -95,7 +95,9 @@ repos:
     version_kind: semver
     version_source: cargo_workspace
     version_file: Cargo.toml
-    version: 0.1.0
+    # 2026-12-15 对齐：Cargo.toml 已到 0.15.0（容器级网络指标与网络归因等），
+    # 旧声明 0.1.0 与仓库事实源漂移。
+    version: 0.15.0
     protocol: "bpf-event/v1 + MCP 2025-06-18 + evidence-contract/v1"
 
   # ---- 部署 / 文档 ----

@@ -102,6 +102,14 @@ else
     echo "skip: 无 python3"
 fi
 
+echo "== rollout-agent-fleet.sh / upgrade-agent-fleet.sh 错误路径（只测参数校验，不触网）=="
+expect_fail "rollout 缺参数报用法"      "用法"            bash scripts/rollout-agent-fleet.sh
+expect_fail "rollout 镜像归档不存在"    "镜像归档不存在"   bash scripts/rollout-agent-fleet.sh /nonexistent.tgz auto 127.0.0.1
+expect_fail "rollout runtime 非法"      "runtime 只能是"   bash scripts/rollout-agent-fleet.sh "$ROOT/README.md" bogus 127.0.0.1
+expect_fail "upgrade 缺子命令"          "缺少子命令"      bash scripts/upgrade-agent-fleet.sh
+expect_fail "upgrade 未知子命令"        "未知子命令"      bash scripts/upgrade-agent-fleet.sh bogus --host 127.0.0.1
+expect_fail "upgrade 升级缺二进制"      "缺少二进制"      bash scripts/upgrade-agent-fleet.sh upgrade --host 127.0.0.1 --yes --binary /nonexistent
+
 echo "== 供应链脚本错误路径（syft/cosign 不强求在场，只测参数与缺工具行为）=="
 expect_fail "gen-sbom 缺来源"        "必须指定 --image"  bash scripts/gen-sbom.sh
 expect_fail "gen-sbom 坏格式"        "--format 只支持"   bash scripts/gen-sbom.sh --dir k8s --output /tmp/x.json --format yaml

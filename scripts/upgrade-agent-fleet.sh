@@ -82,12 +82,61 @@ for u in manage-agent ocm-agent; do
     echo "  unit     : $u.service active=$(systemctl is-active $u 2>/dev/null) enabled=$(systemctl is-enabled $u 2>/dev/null)"
   fi
 done
+
+# ---- 容器形态探测（k8s DaemonSet：containerd/docker 容器里跑 manage-agent）----
+# 名单里的节点多数是 k8s worker/master：节点上没有 systemd 单元与 /opt 二进制，
+# agent 跑在容器里。这里输出容器名 / 镜像 tag+imageID / 容器内版本 / 所在集群。
+C_NAME=""; C_IMAGE=""; C_IMAGE_ID=""; C_VER=""; C_CLUSTER=""
+if command -v crictl >/dev/null 2>&1; then
+  C_ID=$(crictl ps 2>/dev/null | grep -E "manage-agent|ocm-agent" | grep -v CONTAINER | awk '{print $1; exit}')
+  if [ -n "${C_ID:-}" ]; then
+    C_NAME=$(crictl ps 2>/dev/null | grep -E "manage-agent|ocm-agent" | grep -v CONTAINER | awk '{print $5; exit}')
+    C_IMAGE=$(crictl inspect "$C_ID" 2>/dev/null | grep -m1 '"imageRef"' | sed -E 's/.*"imageRef"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')
+    C_IMAGE_ID=$(crictl inspect "$C_ID" 2>/dev/null | grep -m1 '"imageId"' | sed -E 's/.*"imageId"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')
+    C_VER=$(crictl exec "$C_ID" manage-agent -v 2>/dev/null | tail -1)
+    [ -z "$C_VER" ] && C_VER=$(crictl exec "$C_ID" ocm-agent -v 2>/dev/null | tail -1)
+  fi
+elif command -v docker >/dev/null 2>&1; then
+  C_ID=$(docker ps --filter name=manage-agent --format '{{.ID}}' 2>/dev/null | head -1)
+  if [ -n "${C_ID:-}" ]; then
+    C_NAME=$(docker inspect --format '{{.Name}}' "$C_ID" 2>/dev/null | sed 's|^/||')
+    C_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$C_ID" 2>/dev/null)
+    C_IMAGE_ID=$(docker inspect --format '{{.Image}}' "$C_ID" 2>/dev/null)
+    C_VER=$(docker exec "$C_ID" manage-agent -v 2>/dev/null | tail -1)
+    [ -z "$C_VER" ] && C_VER=$(docker exec "$C_ID" ocm-agent -v 2>/dev/null | tail -1)
+  fi
+fi
+if [ -n "${C_ID:-}" ]; then
+  for kc in /etc/kubernetes/kubelet.conf /var/lib/kubelet/kubeconfig /etc/rancher/k3s/k3s.yaml; do
+    [ -r "$kc" ] || continue
+    C_CLUSTER=$(grep -m1 'server:' "$kc" 2>/dev/null | sed -E 's/.*server:[[:space:]]*//' | tr -d '"')
+    [ -n "$C_CLUSTER" ] && break
+  done
+  echo "  container: ${C_NAME:-$C_ID}"
+  echo "  image    : ${C_IMAGE:-未知}${C_IMAGE_ID:+ (${C_IMAGE_ID})}"
+  echo "  cversion : ${C_VER:-未知}"
+  echo "  cluster  : ${C_CLUSTER:-未知}"
+fi
 echo "  arch     : $(uname -m)  host: $(hostname)"
 REMOTE
 }
 
+# is_container_host 探测该节点是否以容器形态（k8s DaemonSet）跑 manage-agent。
+# 命中则返回 crictl / docker，否则返回空。
+is_container_host() {
+  local host="$1"
+  ssh_run "$host" 'if command -v crictl >/dev/null 2>&1 && crictl ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; then echo crictl; elif command -v docker >/dev/null 2>&1 && docker ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; then echo docker; fi' 2>/dev/null
+}
+
 upgrade_one() {
   host="$1"
+  local ctype
+  ctype="$(is_container_host "$host")"
+  if [ -n "$ctype" ]; then
+    log "[$host] ✗ 检测到容器化 manage-agent（$ctype，k8s DaemonSet 布局）——本脚本只处理裸机 systemd 布局，拒绝按裸机流程升级"
+    log "[$host]   请改用：bash scripts/rollout-agent-fleet.sh <image-archive.tgz> auto <master-ip>"
+    return 1
+  fi
   sum="$(shasum -a 256 "$BIN" | cut -d' ' -f1)"
   log "[$host] 上传二进制（${sum:0:12}…）"
   scp -q "${SSH_OPTS[@]}" -P "$SSH_PORT" "$BIN" "$SSH_USER@$host:/tmp/manage-agent.new" || { log "[$host] ✗ scp 失败"; return 1; }
@@ -97,6 +146,12 @@ set -uo pipefail
 TS=$(date +%Y%m%d-%H%M%S); BK="/root/agent-upgrade-backup-$TS"; NEW=/tmp/manage-agent.new
 fail() { echo "✗ $*"; exit 1; }
 [ "$(sha256sum "$NEW" | cut -d' ' -f1)" = "$SUMFILE" ] || fail "二进制校验失败"
+
+# 容器化布局（k8s DaemonSet）不走本脚本的裸机 systemd 流程；明确拒绝并指路。
+if { command -v crictl >/dev/null 2>&1 && crictl ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; } || \
+   { command -v docker >/dev/null 2>&1 && docker ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; }; then
+  fail "检测到容器化 manage-agent（k8s DaemonSet 布局）——请改用 bash scripts/rollout-agent-fleet.sh <image-archive.tgz> auto <master-ip>"
+fi
 
 if [ -d /opt/manage-agent ]; then LAYOUT=new; elif [ -d /opt/ocm-agent ]; then LAYOUT=legacy; else fail "未知布局"; fi
 echo "布局：$LAYOUT"
