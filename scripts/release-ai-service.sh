@@ -27,7 +27,7 @@ build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 if [ -n "${APP_VERSION:-}" ]; then
   version="$APP_VERSION"
 else
-  tag="$(cd "$SERVICE" && git describe --tags --abbrev=0 2>/dev/null || true)"
+  tag="$(cd "$SERVICE" && { git describe --tags --abbrev=0 2>/dev/null || true; })"
   tag="${tag#v}"
   version="${tag:-0.1.0}+$commit"
 fi

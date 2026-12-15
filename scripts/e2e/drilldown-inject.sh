@@ -720,7 +720,7 @@ after = pair(sys.argv[2], "IOSTAT_A2", "IOSTAT_B2")
 print(f"write_rate_before={base} B/s")
 print(f"write_rate_after={after} B/s")
 PYEOF
-    cat "$OUT_DIR/io-rate-compare.txt" | sed 's/^/   /' || true
+    sed 's/^/   /' "$OUT_DIR/io-rate-compare.txt" 2>/dev/null || true
     local _lvl1=0
     if grep -qE "write_rate_before=[0-9]" "$OUT_DIR/io-rate-compare.txt" 2>/dev/null; then
         _lvl1=1
