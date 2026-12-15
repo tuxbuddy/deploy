@@ -42,7 +42,9 @@
 #                              vmstat-only 注记先于 started，run 49216178418）
 #                   degrade    doctor 必须判不可用（结构化降级符合预期）
 #   scenarios     每档运行的正确性场景（correctness-scenarios.sh 的 PROBE 集，
-#                 限 blockio/vfs/irq）
+#                 issue #17 扩面后的全集：blockio/vfs/irq/offcpu/tcp/reclaim/
+#                 profile/oom；白名单同步定义在 kernel-matrix-tiers.py 的
+#                 SCENARIOS，两端由 --self-test 漂移闸对账）
 #   perf          gate=hard 超限写 FAIL PERF 败档 / gate=info 只记 info 对照；
 #                 soak_s 缺省 soak 秒数（可被 PERF_SOAK_S / --perf-soak 覆盖）
 schema: ebpf-kernel-matrix-tiers/v1
@@ -76,7 +78,7 @@ tiers:
       supported: []
       attach: []
       degrade: []
-    scenarios: [blockio, vfs, irq]
+    scenarios: [blockio, vfs, irq, offcpu, tcp, reclaim, profile, oom]
     perf:
       gate: info
       soak_s: 240
@@ -110,10 +112,59 @@ tiers:
       supported: []
       attach: []
       degrade: []
-    scenarios: [blockio, vfs, irq]
+    scenarios: [blockio, vfs, irq, offcpu, tcp, reclaim, profile, oom]
     perf:
       gate: hard
       soak_s: 420
+
+  # ---- old419：Debian 10 / 内核 4.19（issue manage#17 台账最大剩余缺口③）----
+  # 台账（TuxBuddy correctness-ledger.md 结论③）要求补 4.19 档——探针实现
+  # 大多声称 4.19 兼容（无 BTF 路径与 5.10 降级档同源），本档即该声明的
+  # 回归闸。与 old 档同语义（degrade）：4.19 无 BTF（BTF 自 5.2 起）、
+  # 无 CO-RE，基线探针（无 BTF 依赖）必须 attach，BTF 依赖探针按结构化
+  # 决策降级且降级可见。
+  #
+  # default_run=false：与 arm64 档同形态——不进 --tier both（nightly 默认
+  # 两档），由 workflow dispatch tier=old419 或独立 job 选择性跑；避免把
+  # 单 job 时长预算再拉高。
+  #
+  # 镜像/内核可得性（issue #17 要求查证后如实记录）：Debian 官方云镜像目录
+  # 仍发布 buster（2026-12-16 查证 HTTP 302 → saimei.ftp.acc.umu.se 200，
+  # https://cloud.debian.org/images/cloud/buster/latest/
+  # debian-10-generic-amd64.qcow2），generic 云镜像内核即 4.19——档位可得，
+  # 不减档。expect 全空（与 old 档同口径）：4.19 上探针 attach 面与 5.10
+  # 未必一致（部分 tracepoint 4.19 缺失），保持 doctor×事件 动态判定语义，
+  # 不做可能误报的静态对账。
+  - id: old419
+    label: debian-10 (kernel 4.19) 降级档
+    arch: amd64
+    distro: debian-10
+    kernel: "4.19"
+    semantics: degrade
+    default_run: false
+    image:
+      url: https://cloud.debian.org/images/cloud/buster/latest/debian-10-generic-amd64.qcow2
+      format: qcow2
+    qemu:
+      binary: qemu-system-x86_64
+      machine: ""
+      accel:
+        kvm: "-enable-kvm -cpu host"
+        tcg: "-accel tcg,thread=multi -cpu max"
+      seed_attach: cdrom
+      firmware: []
+      extra_args: []
+    probes:
+      baseline_attach: [sched_runqlat, blockio_latency]
+      min_attached: 0
+    expect:
+      supported: []
+      attach: []
+      degrade: []
+    scenarios: [blockio, vfs, irq, offcpu, tcp, reclaim, profile, oom]
+    perf:
+      gate: info
+      soak_s: 240
 
   # ---- arm64：Ubuntu 24.04 / 内核 6.8 / aarch64（issue manage#11）----
   # x86 runner 无 aarch64 KVM → accel.kvm 空（恒 tcg 软件仿真）；QEMU virt
@@ -184,7 +235,7 @@ tiers:
       supported: [sched_runqlat, blockio_latency, tcp_retrans, oom_events, reclaim_skbdrop, vfs_pagefault, irq_wakeup]
       attach: [sched_runqlat, blockio_latency, tcp_retrans, oom_events, reclaim_skbdrop, vfs_pagefault, irq_wakeup]
       degrade: []
-    scenarios: [blockio, vfs, irq]
+    scenarios: [blockio, vfs, irq, offcpu, tcp, reclaim, profile, oom]
     perf:
       gate: info
       soak_s: 420
