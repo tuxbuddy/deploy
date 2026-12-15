@@ -5,12 +5,31 @@
 # golang:1.27-alpine 容器里交叉产出静态二进制（-extldflags -static，跨 glibc/musl 通用），
 # 再打成运行镜像，逐节点离线灌入 containerd。
 #
-# 构建：
+# 构建（agent-dist 需要 4 个文件：manage-agent / ebpf_sensor / ebpf_sensor.yml）：
+#   # 1) 主程序（aarch64 静态，见 docs/43-deploy-log.md 第十二节的两步路径）
+#   # 2) ebpf-sensor 诊断/观测插件（纯 Go，CGO_ENABLED=0，可本机直接交叉编译）：
+#   (cd ../manage-agent/plugins/ebpf-sensor && \
+#     GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' \
+#     -o ../../../manage-deploy-k3s43/agent-dist/ebpf_sensor ./cmd/sensor && \
+#     cp ebpf_sensor.yml ../../../manage-deploy-k3s43/agent-dist/ebpf_sensor.yml)
+#   # 3) 打运行镜像
 #   docker build --platform linux/arm64 -f Dockerfile.agent \
 #     -t docker.io/tuxbuddy/manage-agent:k3s43 agent-dist
+#
+# ebpf_sensor 内置（#78）：诊断任务（cpu_profile / sched_offcpu / blockio_slow /
+# net_path）需要节点上有 ebpf_sensor 二进制，此前镜像只带主程序 → 任务下发即
+# failed（ebpf sensor unavailable）。二进制同时落在 PATH（/usr/local/bin，
+# resolveSensor 的 PATH 候选）与 /usr/local/share 的默认插件清单源里，由
+# k8s/base/manage-agent.yaml 的 prepare initContainer 落到宿主持久目录
+# /opt/manage-agent/plugins/ebpf_sensor/（manifest exec_path 对齐）。
 FROM alpine:3.22
 
 COPY manage-agent /usr/local/bin/manage-agent
+# 诊断/观测插件二进制：resolveSensor 会从 PATH 命中 /usr/local/bin/ebpf_sensor。
+COPY ebpf_sensor /usr/local/bin/ebpf_sensor
+# 默认插件清单（enable: false 安全默认）——prepare initContainer 首次启动时
+# 拷到宿主 /opt/manage-agent/plugin-conf/ebpf_sensor.yml（已存在不覆盖）。
+COPY ebpf_sensor.yml /usr/local/share/manage-agent/ebpf_sensor.yml
 # 过渡兼容：存量集群（43 以外）的 DaemonSet 仍 exec /usr/local/bin/ocm-agent。
 # 保留同名软链，使镜像内容可以原地替换而不必同步改各集群清单；
 # 待所有集群清单切到 manage-agent 后可删除这一行。

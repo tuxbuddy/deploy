@@ -85,6 +85,17 @@ spec:
                 printf '#!/bin/sh\nexec chroot /host /usr/sbin/%s "$@"\n' "$t" > /opt/manage-agent/bin/$t
                 chmod +x /opt/manage-agent/bin/$t
               done
+              # ebpf-sensor 诊断/观测插件（#78）：二进制随镜像内置，从镜像拷到宿主
+              # 持久目录（与插件清单 exec_path 对齐），每次启动刷新二进制。
+              mkdir -p /opt/manage-agent/plugins/ebpf_sensor
+              if [ -f /usr/local/bin/ebpf_sensor ]; then
+                cp -f /usr/local/bin/ebpf_sensor /opt/manage-agent/plugins/ebpf_sensor/ebpf_sensor
+                chmod +x /opt/manage-agent/plugins/ebpf_sensor/ebpf_sensor
+              fi
+              # 默认插件清单种子（enable:false 安全默认）；已存在不覆盖，保留现场改动。
+              if [ -f /usr/local/share/manage-agent/ebpf_sensor.yml ] && [ ! -f /opt/manage-agent/plugin-conf/ebpf_sensor.yml ]; then
+                cp /usr/local/share/manage-agent/ebpf_sensor.yml /opt/manage-agent/plugin-conf/ebpf_sensor.yml
+              fi
           securityContext:
             privileged: true
           volumeMounts:

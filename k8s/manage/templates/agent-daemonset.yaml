@@ -10,10 +10,9 @@
 #     显式追加 CAP_SYS_ADMIN；内核兼容范围见 docs/deploy-k8s.md 第 10 节。
 #
 # 已知边界（诚实声明）：
-#   - 上游 manage-agent 镜像只含主程序，不含 ebpf_sensor 插件二进制 —— chart 把
-#     插件配置（默认关闭）与能力面准备好后，插件二进制经 agent.extraVolumes/
-#     extraVolumeMounts 挂入（如 hostPath 到节点上 build.sh 的产物路径），或等
-#     上游镜像随插件打包；
+#   - manage-agent 镜像（#78 起）已内置 ebpf_sensor 插件二进制与默认插件清单
+#     （enable:false 安全默认）；仍可用 agent.extraVolumes/extraVolumeMounts
+#     追加/覆盖挂载；
 #   - 资产名上报为 Pod 名（非特权 Pod 无法像 43 变体那样 unshare UTS 改名）；
 #   - agent.state 在 emptyDir：Pod 重建即重新注册（观测档可接受，需稳定身份
 #     自行把 agent-data 换成 hostPath）。

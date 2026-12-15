@@ -123,7 +123,7 @@ tar -tzf manage-data-$(date +%F).tgz >/dev/null \
 # 1) agent 配置（register_token 与 .env 的 AGENT_REGISTER_TOKEN 保持一致）
 cp agent-config.example.yaml agent-config.yaml && vim agent-config.yaml
 
-# 2) ebpf-sensor 插件二进制（agent 镜像只含主程序；纯 Go 静态编译，无需 clang）
+# 2) ebpf-sensor 插件二进制（#78 起镜像已内置；如需自定义版本可用 build.sh 产出后由 compose 挂载覆盖）
 cd ../../manage-agent/plugins/ebpf-sensor && bash build.sh && cd -
 
 # 3) 拉起（默认 compose 完全不受影响）

@@ -6,7 +6,7 @@ frontend-context/dist/
 ai-dist/ai-service
 ai-dist/diaglite
 ai-dist/diagagent
-agent-dist/manage-agent
+agent-dist/
 # 离线包 / 内核矩阵证据等本地产物（build-offline-bundle.sh、ebpf-kernel-matrix.sh）
 dist/
 # 发布基线 / 镜像备份 / 守护日志（本机状态，不入库）

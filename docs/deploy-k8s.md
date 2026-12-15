@@ -203,7 +203,7 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `agent.observability.sensorEnable` | `false` | 探针本体开关（渲染进插件配置 `enable`，默认关闭） |
 | `agent.observability.extraCapabilities` | `[]` | 旧内核（<5.8）显式追加 `CAP_SYS_ADMIN` |
 | `agent.nodeSelector` / `tolerations` | 空 | 收敛观测节点（如按内核版本打标） |
-| `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 挂入 ebpf_sensor 插件二进制等（上游镜像暂不含插件） |
+| `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 额外卷/挂载（上游镜像已内置 ebpf_sensor，仅特殊场景追加） |
 | `monitoring.enabled` | `false` | 可选监控栈（轻量 Prometheus + Grafana，见第 11 节） |
 | `monitoring.prometheus.retention` | `15d` | Prometheus TSDB 保留期 |
 | `monitoring.grafana.adminPassword` | 空 | 留空回退 Secret 的 `ADMIN_INITIAL_PASSWORD`（控制台 admin 初始口令） |
@@ -283,7 +283,7 @@ chart 提供可选的 manage-agent DaemonSet（`agent.enabled`，默认 **false*
 
 ### 已知边界（诚实声明）
 
-- 上游 manage-agent 镜像**只含主程序，不含 ebpf_sensor 插件二进制**：chart 已把插件配置（默认关闭）与能力面准备好，插件二进制经 `agent.extraVolumes`/`extraVolumeMounts` 挂入（如 hostPath 指向节点上 build.sh 的产物路径），或等上游镜像随插件打包；
+- manage-agent 镜像（#78 起）已内置 ebpf_sensor 插件二进制与默认插件清单（`enable: false` 安全默认）；仍可用 `agent.extraVolumes`/`extraVolumeMounts` 覆盖/追加挂载；
 - 非特权 Pod 无法像 43 变体那样 unshare UTS 改名，资产名上报为 Pod 名；
 - agent 状态在 emptyDir，Pod 重建即重新注册（观测档可接受；需稳定身份把 agent-data 换成 hostPath）。
 
