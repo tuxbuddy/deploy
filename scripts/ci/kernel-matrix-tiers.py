@@ -37,8 +37,10 @@ SCHEMA = "ebpf-kernel-matrix-tiers/v1"
 SEMANTICS = {"degrade", "full"}
 SEED_ATTACH = {"cdrom", "virtio-disk"}
 PERF_GATES = {"hard", "info"}
-# correctness-scenarios.sh 支持的 PROBE 集（manage-agent 仓同名脚本）
-SCENARIOS = {"blockio", "vfs", "irq"}
+# correctness-scenarios.sh 支持的 PROBE 集（manage-agent 仓同名脚本；
+# issue #17 扩面：offcpu/profile/tcp/oom/reclaim 五场景与 agent 侧
+# correctness-scenarios.sh 的 scenario_* 实现同名对齐）
+SCENARIOS = {"blockio", "vfs", "irq", "offcpu", "tcp", "reclaim", "profile", "oom"}
 ID_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 PROBE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
