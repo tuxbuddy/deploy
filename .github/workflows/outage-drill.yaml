@@ -1,0 +1,66 @@
+# 断链演练工作流（tuxbuddy/manage#16）——**仅 workflow_dispatch 手动触发**：
+# 不进 push/PR 门禁、不进 nightly（issue #16 开关设计：真实 30 分钟档太慢，
+# 短窗档也不该让常规 CI 背时长）。full 档建议发版前手动跑。
+#
+# 与 fullchain-e2e 的差异：
+#   - 只 checkout manage / manage-service / manage-agent 三个仓——演练栈只起
+#     service + agent 两个服务（console/ai/mysql 均不起），不需要 frontend 与
+#     ai-service 的构建上下文。
+#   - 只 build 两个镜像（drill 脚本内 compose build 指定服务名，走层缓存）。
+#   - ghcr 包私有且组织包无法经 REST 授予 GITHUB_TOKEN 访问权，CI 一律从兄弟
+#     仓源码自建（与 fullchain-e2e 同策略）。
+name: outage-drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      window:
+        description: 断链窗口档位（smoke=300s / full=1800s，full 对齐 TuxBuddy#18 验收原文）
+        type: choice
+        required: false
+        default: smoke
+        options:
+          - smoke
+          - full
+
+permissions:
+  contents: read
+
+jobs:
+  outage-drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60   # full 档：1800s 窗口 + 起栈/对账 ≈ 40 分钟，留余量
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: manage
+      - name: 检出兄弟仓（镜像源码）
+        uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-service
+          path: manage-service
+      - uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-agent
+          path: manage-agent
+
+      - name: 断链演练（iptables DROP 注入 + spool 补发 + 服务端逐条对账）
+        working-directory: manage
+        env:
+          E2E_PROJECT: outage-drill-ci
+          E2E_WIPE_VOLUME: '1'
+          SERVICE_PORT: 18085
+        run: |
+          set -euo pipefail
+          OUTAGE=$(if [ "${{ inputs.window }}" = "full" ]; then echo full; else echo smoke; fi)
+          bash scripts/e2e/outage-drill.sh --window "$OUTAGE"
+
+      - name: 归档演练现场（drill-summary.json + 日志 + 指标快照）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: outage-drill-${{ inputs.window }}-${{ github.run_id }}
+          path: |
+            manage/scripts/e2e/out/
+          if-no-files-found: error
+          retention-days: 90
