@@ -1485,6 +1485,10 @@ assert_tier() {
 	# 逐 doctor 探针判定；同时收集 summary.json 的 probes 数组
 	local nm en qual tr ph rs verdict impl
 	local probes_json="" n_attached=0 n_degraded=0 n_fail=0 n_note=0 first=1
+	# exp_lf 在循环内判定（expect.load_fail）——赋值必须在循环前（CI bash 5.x
+	# set -u 下引用循环后才赋值的变量即 unbound，run 49659673069 实证）。
+	local exp_lf
+	exp_lf="$(tier_field "$tier" expect_load_fail)"
 	while IFS=$'\t' read -r nm en qual tr rs; do
 		ph="$(phase_of "$nm" "$art/probe.out")"
 		verdict=""
@@ -1628,11 +1632,10 @@ assert_tier() {
 	#   attach     必须 attach 达成（started 事件；首发 degraded=已 attach 带
 	#              降级同样满足——manage-agent#47 vmstat-only 实况）
 	#   degrade    doctor 必须判不可用（结构化降级符合预期）
-	local exp_s exp_a exp_d exp_lf p p_en p_ph
+	local exp_s exp_a exp_d p p_en p_ph
 	exp_s="$(tier_field "$tier" expect_supported)"
 	exp_a="$(tier_field "$tier" expect_attach)"
 	exp_d="$(tier_field "$tier" expect_degrade)"
-	exp_lf="$(tier_field "$tier" expect_load_fail)"
 	for p in $exp_s; do
 		p_en="$(jq -r --arg p "$p" '.probes[] | select(.probe==$p) | .enabled' \
 			"$art/doctor.json" 2>/dev/null)" || p_en=""
