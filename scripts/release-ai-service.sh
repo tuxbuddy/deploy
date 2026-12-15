@@ -21,7 +21,16 @@ trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
 
 commit="$(cd "$SERVICE" && git rev-parse --short HEAD)"
 build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-version="${APP_VERSION:-0.1.0+$commit}"
+# 默认版本戳从最近 git tag 推导（<tag 去 v 前缀>+<commit>），与 release.yaml 的
+# semver（git_tag）对齐；旧实现硬编码 0.1.0 曾落后 tag v0.1.1。无 tag 时回退 0.1.0+commit。
+# 需要覆盖时显式传 APP_VERSION（如 APP_VERSION=0.1.1+af1b0a9 或 APP_VERSION=v0.1.1）。
+if [ -n "${APP_VERSION:-}" ]; then
+  version="$APP_VERSION"
+else
+  tag="$(cd "$SERVICE" && git describe --tags --abbrev=0 2>/dev/null || true)"
+  tag="${tag#v}"
+  version="${tag:-0.1.0}+$commit"
+fi
 
 echo "== 1/6 交叉编译（linux/arm64）"
 cd "$SERVICE"

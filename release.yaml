@@ -10,7 +10,7 @@ schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
 release: 0.1.0
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-14"
+updated: "2026-12-15"
 
 repos:
   # ---- 控制面 ----
@@ -32,8 +32,9 @@ repos:
     version_kind: semver
     version_source: makefile
     version_file: Makefile
-    # Makefile: VERSION ?= 0.1.0，ldflags 注入 internal/version.Version。
-    version: 0.1.0
+    # Makefile: VERSION ?= 0.2.6-srctags，ldflags 注入 internal/version.Version。
+    # 2026-12-15 对齐：43 与受管车队实跑版本即 0.2.6-srctags（旧声明 0.1.0 与线上漂移）。
+    version: 0.2.6-srctags
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-agent
     protocol: "TCP agent 协议 0x01"
@@ -59,9 +60,9 @@ repos:
     version_source: git_tag
     git_tag_prefix: v
     version: 0.1.1
-    # 注意：manage/scripts/release-ai-service.sh 的默认版本戳是
-    # APP_VERSION:-0.1.0+$commit，落后于 git tag v0.1.1 —— 发布时应显式传
-    # APP_VERSION=v0.1.1 对齐，待上游脚本把默认值改为从 tag 推导。
+    # 已对齐：manage/scripts/release-ai-service.sh 默认从最近 git tag 推导版本戳
+    # （<tag 去 v 前缀>+<commit>，当前为 0.1.1+<commit>），不再硬编码落后的 0.1.0；
+    # 仍可用 APP_VERSION 显式覆盖（如 APP_VERSION=0.1.1+af1b0a9）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/ai-service
     protocol: "MCP（JSON-RPC 2.0）"

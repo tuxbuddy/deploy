@@ -74,6 +74,11 @@ spec:
             # 收紧到一次性令牌需为每个 agent 单独铸造 mrt_ 令牌并下发，属后续工作。
             - name: AGENT_ONETIME_TOKEN_ONLY
               value: "false"
+            # issue #26 / d1f6e44：栈内 sqlite 缺省自动迁移（release 模式默认 skip 会让全新空库
+            # 启动时被 VerifySchema 拒绝）；外部库按文档显式 skip。此前 43 线上是手工 env，
+            # 这里落盘固化到清单，避免重建 Deployment 时丢失。
+            - name: MIGRATION_MODE
+              value: auto
             - name: AGENT_REGISTER_TOKEN
               valueFrom:
                 secretKeyRef:
