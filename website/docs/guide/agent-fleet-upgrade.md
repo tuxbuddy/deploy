@@ -1,24 +1,34 @@
-# 集群外节点 agent 升级方案（0.1.1 → 0.2.0）
+# agent 节点升级方案（容器化 DaemonSet 集群 + 遗留裸机 systemd）
 
 > 注：本文件中内网地址与主机名已脱敏为 `<node-ip>` / `<node-host>`；真实名单见本地 hosts/agent-fleet.txt（不入库）。
 
-## 1. 现状
+## 1. 现状（2026-12-15 更正：容器化 DaemonSet 集群 + 少量遗留裸机）
 
-k3s43 集群内三台节点已随 DaemonSet 升到 **0.2.0**（新二进制名 `manage-agent`、宿主目录
-`/opt/manage-agent`、协议层改为仓内自研）。集群外另有 **19 台 Kylin aarch64 主机** 以 systemd
-方式运行 **0.1.1**，通过 HTTP 接入同一个控制面并正常心跳。
+> 旧版把这批节点描述为「19 台 Kylin aarch64 以 systemd 跑 0.1.1」——**与现网不符**：
+> 名单里的节点多数是 k8s 集群的 worker/master，manage-agent 以 **DaemonSet 容器**运行（见 §7 执行记录）。
 
-| 项 | 值 |
-|---|---|
-| 待升级节点 | 19 台，全部 aarch64 / Kylin V10（Halberd 18 台、Tercel 1 台） |
-| 网段 | `<seg>`（7 台）、`<seg>`（7 台）、`<node-ip>`、`<node-ip>`、`<node-ip>`（1 台 k8s POD 网段地址） |
-| 现版本 | `agent_version=0.1.1` |
-| 目标版本 | `0.2.0`（`manage-agent -v` 输出 0.2.0） |
-| 产物 | `agent-dist/manage-agent`（ELF aarch64 静态链接，13,208,688 字节） |
-| sha256 | `6eb16d470787e4428b766e5b17478408e824b2793dcf9945a2f5d202f69eaff6` |
-| 名单 | `hosts/agent-fleet.txt`（顺序即升级顺序，master 排最后） |
+现网两种形态并存，升级入口按形态分流：
 
-**不需要重新编译**：集群内镜像用的就是同一份静态二进制，同一架构可直接用。
+| 形态 | 覆盖 | 升级入口 |
+|---|---|---|
+| **容器化 DaemonSet 集群**（主） | 6 个受管集群 + k3s43，共 21+3 个 Pod；命名空间 `manage`，DS `manage-agent`，镜像 `tuxbuddy/manage-agent:k3s43`（内容 0.2.6-srctags） | `bash scripts/rollout-agent-fleet.sh <image-archive.tgz> auto <master-ip[:runtime]> [...]` |
+| **遗留裸机 systemd** | 未容器化节点（`/opt/manage-agent` + systemd 单元，0.1.1 存量） | `bash scripts/upgrade-agent-fleet.sh inventory\|upgrade ...` |
+
+- 节点运行时**不统一**：6 个受管集群里 5 个是 containerd、1 个（10.44.60.88 集群）是 docker
+  （只有 `/var/run/docker/containerd/containerd.sock`，没有 `/run/containerd/containerd.sock`）。
+  `rollout-agent-fleet.sh` 默认 `auto` 逐节点探测
+  `/run/containerd/containerd.sock` / `/run/k3s/containerd/containerd.sock` → containerd、
+  `/var/run/docker.sock` → docker；也可用 `<master-ip>:runtime` 按集群覆盖。
+- `upgrade-agent-fleet.sh`：`inventory` 已能识别容器形态（输出容器名 / 镜像 tag+imageID / 容器内
+  `manage-agent -v` 版本 / kubelet.conf server）；`upgrade` 遇容器布局会明确拒绝并提示改用
+  `rollout-agent-fleet.sh`，不再按裸机 systemd 流程操作。
+- 2 台凭据不可达（`kylin-v11-host181` 172.30.16.181、`k8s-10-44-55-38` 10.44.55.38）升级未覆盖。
+
+**遗留裸机的原始产物记录（0.1.1 → 0.2.0）**：`agent-dist/manage-agent`（ELF aarch64 静态链接，
+13,208,688 字节，sha256 `6eb16d470787e4428b766e5b17478408e824b2793dcf9945a2f5d202f69eaff6`）；
+不需要重新编译——集群内镜像用的就是同一份静态二进制。名单 `hosts/agent-fleet.txt`（不入库）。
+
+**第 2–6 节是裸机 systemd 布局的原始操作方案；容器化集群的实操与 2026-12-10 执行记录见 §7。**
 
 ## 2. 为什么不用控制面的 upgrade 任务
 

@@ -14,7 +14,7 @@ CI 校验其结构与声明版本的可解析性。
 ```yaml
 schema: release-manifest/v1   # 清单自身格式版本
 release: 0.1.0                # 组织级组合版本，与任一组件版本解耦
-updated: "2026-12-13"         # 最近一次人工核对各仓版本事实的日期
+updated: "2026-12-14"         # 最近一次人工核对各仓版本事实的日期
 repos:                        # 每个 tuxbuddy 仓库一条
   - repo: manage-agent
     role: agent               # control-plane | agent | frontend | ai | observability | docs
@@ -40,18 +40,18 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-13 核对）
+## 当前版本事实来源（2026-12-15 核对）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
 | manage-service | control-plane | Makefile（默认 git short SHA，ldflags 注入） | rolling（镜像 tag k3s43） | 无语义版本 tag |
-| manage-agent | agent | Makefile `VERSION ?=`（ldflags 注入） | 0.1.0 | 无 git tag |
-| manage-frontend | frontend | package.json | 0.2.0（tag v0.2.0） | 仓内另有 VERSION 文件写着 1.0.3，属历史漂移，以 package.json 为准 |
-| ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.1.1（tag v0.1.1） | release-ai-service.sh 默认版本戳 0.1.0 落后 tag，发布时需显式传 APP_VERSION |
+| manage-agent | agent | Makefile `VERSION ?=`（ldflags 注入） | 0.2.6-srctags（tag 无） | 与 43 及受管车队实跑版本一致 |
+| manage-frontend | frontend | package.json | 0.2.0（tag v0.2.0） | VERSION 文件已对齐 0.2.0（原 1.0.3 漂移已清理） |
+| ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.1.1（tag v0.1.1） | release-ai-service.sh 默认从最近 tag 推导 `<tag>+<commit>`（如 0.1.1+af1b0a9），可用 APP_VERSION 覆盖 |
 | ai-agent | ai | VERSION 文件 | 2.1.0（tag v2.1.0） | 三处一致，正面样例 |
 | bianque | ai | Go ldflags（version=dev） | rolling | 仓内常量 extapi/mcpserver 0.1.0 |
 | system-monitor | observability | Cargo.toml workspace version | 0.1.0 | MCP 2025-06-18 / bpf-event/v1 |
-| manage | docs | k8s/manage/Chart.yaml | 0.4.0（chart-v0.4.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
+| manage | docs | k8s/manage/Chart.yaml | 0.6.0（chart-v0.6.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
 | ai | docs | — | — | AI Suite 部署与产品站集中仓 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
@@ -68,7 +68,7 @@ compatibility:                # 协议级兼容矩阵
 | bpf_event_schema | system-monitor ↔ manage-agent | `bpf-event/v1`（黄金向量双语言同跑防漂移） |
 | mcp_contract | system-monitor ↔ ai-agent / ai-service | MCP `2025-06-18` / JSON-RPC `2.0` |
 | evidence_contract | system-monitor ↔ manage-service / ai-service | `evidence-contract/v1` |
-| chart_images | manage ↔ manage-service / manage-frontend | chart 0.4.0 ↔ 镜像 tag（values.image.*Tag） |
+| chart_images | manage ↔ manage-service / manage-frontend | chart 0.6.0 ↔ 镜像 tag（values.image.*Tag） |
 
 `verified_pairs` 是「**实际验证过的版本组合**」登记表，语义：
 
@@ -173,10 +173,8 @@ keyless 验签默认校验签名者身份 `^https://github.com/tuxbuddy/`（可�
 
 ## 遗留问题
 
-- manage-frontend 的 VERSION 文件（1.0.3）与 package.json（0.2.0）不一致，
-  待上游清理为单一事实源。
 - manage-service / bianque 尚无语义版本 tag，清单以 rolling 登记；建议
   manage-service 在下个发布周期引入 tag。
-- release-ai-service.sh 的默认 APP_VERSION（0.1.0）落后于 git tag（v0.1.1），
-  建议改为从 tag 推导。
 - 远端防漂移校验进 CI 需要跨仓读权限（PAT 或 GitHub App），当前为手动执行。
+- `verified_pairs` 与 SBOM/签名/离线包属**组织级 Release** 步骤：43 等开发环境
+  的部署验证不直接改写清单，待正式组织级发布时按「发版流程」第 3/4 步补录。
