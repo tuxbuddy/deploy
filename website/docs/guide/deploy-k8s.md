@@ -203,6 +203,8 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `agent.observability.sensorEnable` | `false` | 探针本体开关（渲染进插件配置 `enable`，默认关闭） |
 | `agent.observability.extraCapabilities` | `[]` | 旧内核（<5.8）显式追加 `CAP_SYS_ADMIN` |
 | `agent.nodeSelector` / `tolerations` | 空 | 收敛观测节点（如按内核版本打标） |
+| `agent.controlPlane.enableOps` / `allowPluginManagement` | `false` / `false` | 控制面运维与插件管理开关；中继页面下发需同时设为 `true` |
+| `agent.pluginsConf.hostPath` / `existingClaim` | `""` / `""` | 可写 `plugins_conf_dir` 持久化（互斥；留空用 emptyDir，Pod 重建回到种子默认） |
 | `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 额外卷/挂载（上游镜像已内置 ebpf_sensor，仅特殊场景追加） |
 | `monitoring.enabled` | `false` | 可选监控栈（轻量 Prometheus + Grafana，见第 11 节） |
 | `monitoring.prometheus.retention` | `15d` | Prometheus TSDB 保留期 |
@@ -337,10 +339,25 @@ kubectl -n manage port-forward svc/manage-grafana 3000:3000
 - **AI 回答中断/卡住**：确认 ingress 的 `proxy-buffering: off` 与 `proxy-read-timeout: 600` 注解未被覆盖。
 - **存储类**：各 PVC 未指定 storageClassName 时用集群默认；需要指定时填 `*.storage.className`。
 
-## 中继插件与页面下发的边界（r31）
+## 中继插件与页面下发（r31/r32）
 
-控制台「系统管理 → 中继管理」的「下发」走 `plugin_action configure`：agent 需能**写** `plugins_conf_dir/relay.yaml`（默认 `/opt/manage-agent/plugin-conf`），且该目录已有 relay 插件清单种子、`/opt/manage-agent/plugins/relay/relay` 有二进制，同时 agent 配置需开启 `control_plane.enable_ops: true` 与 `control_plane.allow_plugin_management: true`。
+控制台「系统管理 → 中继管理」的「下发」走 `plugin_action configure`：agent 需能**写** `plugins_conf_dir/relay.yaml`（默认 `/opt/manage-agent/plugin-conf`），且该目录已有 relay 插件清单种子、`/opt/manage-agent/plugins/relay/relay` 有二进制，同时 agent 配置需开启 `control_plane.enable_ops: true` 与 `control_plane.allow_plugin_management: true`（均默认关，高危开关显式开启）。完整概念、证书准备、四节点配置与排障见 [中继部署与配置指南](relay.md)。
 
-- **kustomize / 43 变体（`k8s/base/manage-agent.yaml`）**：`/opt/manage-agent` 为宿主机 hostPath（可写）；prepare initContainer 在镜像含 `/usr/local/bin/relay` 时自动落盘二进制与 `relay.yaml` 种子（旧镜像无此文件时整段跳过）。仍用旧 `manage-agent:k3s43` 镜像时需按 `Dockerfile.agent` 注释把 relay 插件二进制与 `relay.yaml` 加进 `agent-dist` 重建镜像。
-- **Helm chart（`agent-daemonset.yaml`）**：`/opt/manage-agent` 是只读 projected 挂载（secret + configMap，仅 config.yaml 与 ebpf_sensor.yml），镜像内插件目录被遮蔽且不可写——因此**开箱时中继页面下发在该路径不可用**。需要在 values 里用 `agent.extraVolumes/extraVolumeMounts` 提供可写的 `plugins_conf_dir`（如 hostPath 或 emptyDir）并把 relay 二进制/清单落到对应路径后，再开启上面的 agents 开关。
+- **Helm chart（`agent-daemonset.yaml`，已内置可写 plugins_conf_dir）**：agent 配置改挂到 `/etc/manage-agent/config.yaml`（Secret），不再用只读 projected 卷遮蔽整个 `/opt/manage-agent`；chart 为 `/opt/manage-agent/plugin-conf` 提供可写卷（默认 `emptyDir`），并由 `seed-plugin-conf` initContainer 把 ConfigMap 中的默认清单种子（`relay.yaml`、`ebpf_sensor.yml`）复制进去（已存在不覆盖，保留控制台下发/现场修改）。镜像内 `/opt/manage-agent/plugins/relay/relay` 保持可见。开启示例：
+
+  ```yaml
+  agent:
+    enabled: true
+    controlPlane:
+      enableOps: true
+      allowPluginManagement: true
+    pluginsConf:
+      # 留空 = emptyDir（Pod 内容器重启保留，Pod 重建回到种子默认）
+      # 需要跨 Pod 重建保留控制台下发的 relay.yaml 时二选一：
+      hostPath: /opt/manage-agent/plugin-conf   # 每节点宿主机目录
+      # existingClaim: my-rwx-pvc               # 已有 PVC；多节点共享需 RWX
+  ```
+
+  `agent.pluginsConf.hostPath` 与 `existingClaim` 互斥（同时设置渲染期报错）。默认 `emptyDir` 适合临时/可接受重下发的场景；生产长期节点建议 `hostPath`。Agent 镜像需为已内置 relay 插件的版本（`manage-agent` 当前镜像）；老镜像缺少 `/opt/manage-agent/plugins/relay/relay` 时需先升级镜像。
+- **kustomize / 43 变体（`k8s/base/manage-agent.yaml`）**：`/opt/manage-agent` 为宿主机 hostPath（可写）；prepare initContainer 每次启动把镜像 `/usr/local/share/manage-agent/plugins/*` 刷新到宿主机 `/opt/manage-agent/plugins/`，并把 `/usr/local/share/manage-agent/plugin-conf/*` 种子仅首次落到 `/opt/manage-agent/plugin-conf/`（不覆盖现场/控制台下发配置）。`Dockerfile.agent` 镜像已内置全部插件（含 relay 二进制与默认清单）；旧镜像缺少 `/usr/local/share/manage-agent/` 产物时该段自动跳过，需重建镜像。
 

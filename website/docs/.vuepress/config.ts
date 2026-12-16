@@ -43,7 +43,7 @@ export default defineUserConfig({
         },
         {
           text: '架构',
-          children: ['/guide/architecture'],
+          children: ['/guide/architecture', '/guide/relay'],
         },
         {
           text: '用户指南',
@@ -54,6 +54,7 @@ export default defineUserConfig({
             '/user-guide/repositories',
             '/user-guide/operations',
             '/user-guide/monitoring',
+            '/user-guide/relay',
           ],
         },
         {

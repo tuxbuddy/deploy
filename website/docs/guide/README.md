@@ -17,6 +17,7 @@ manage 套件的文档按「入门 → 架构 → 用户指南 → 参考 → FA
 | 文档 | 说明 |
 | --- | --- |
 | [架构总览](architecture.md) | 组件、端口、认证模型、数据流、磁盘布局 |
+| [中继部署与配置指南](relay.md) | 概念角色、mTLS 证书、A→B→C→D 示例、控制台步骤、错误码排障与 v2 路线图 |
 
 ## 用户指南
 
@@ -28,6 +29,7 @@ manage 套件的文档按「入门 → 架构 → 用户指南 → 参考 → FA
 | [软件仓库](../user-guide/repositories.md) | 建仓、同步、发布、分发、包管理、GPG |
 | [命令与运维](../user-guide/operations.md) | 命令助手、运维任务、物料、审计 |
 | [监控与 AI 助手](../user-guide/monitoring.md) | 指标采集查询、AI 助手（ai-service） |
+| [中继管理](../user-guide/relay.md) | 中继节点创建/下发、YAML 差异、实时拓扑与运行详情 |
 
 ## 参考
 

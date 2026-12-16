@@ -224,6 +224,20 @@ jobs:
             echo "agent 无令牌应渲染失败"; exit 1
           fi
           grep -q "agent.registerToken" /tmp/agent-notoken.err
+          # ===== 中继：可写 plugins_conf_dir + 控制面开关 + 种子清单（manage#19）=====
+          helm template manage k8s/manage $V --set agent.enabled=true \
+            --set agent.controlPlane.enableOps=true \
+            --set agent.controlPlane.allowPluginManagement=true \
+            --set agent.pluginsConf.hostPath=/opt/manage-agent/plugin-conf > /tmp/agent-relay.yaml
+          for pat in 'name: seed-plugin-conf' 'relay.yaml: |' 'enable_ops: true' 'allow_plugin_management: true' 'mountPath: /etc/manage-agent'; do
+            strip_comments /tmp/agent-relay.yaml | grep -q "$pat"
+          done
+          if helm template manage k8s/manage $V --set agent.enabled=true \
+            --set agent.pluginsConf.hostPath=/a --set agent.pluginsConf.existingClaim=b \
+            >/dev/null 2>/tmp/relay-conflict.err; then
+            echo "hostPath 与 existingClaim 互斥应渲染失败"; exit 1
+          fi
+          grep -q "只能设置一个" /tmp/relay-conflict.err
           # ===== 监控栈（issue #10）：默认不渲染，monitoring.enabled=true 才出现 =====
           # 断言同样滤注释行：模板头注释含 prometheus/grafana 字面量会假阳
           ! strip_comments /tmp/base.yaml | grep -qE 'prom/prometheus|grafana/grafana'

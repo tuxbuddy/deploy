@@ -20,6 +20,7 @@
 | `/manage/users` | 用户 | 用户管理、权限覆盖 |
 | `/manage/audit` | 审计 | 控制台写操作审计日志 |
 | `/manage/ai` | AI | AI 助手（对接 ai-service：会话记忆、工具调用） |
+| `/manage/relay` | 中继管理 | 多跳中继节点配置、下发任务追踪、YAML 差异与实时拓扑（见 [中继管理](relay.md)） |
 
 ## 权限模型
 

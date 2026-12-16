@@ -143,7 +143,7 @@ docker compose --profile observability up -d
 ### 探针默认关闭与内核兼容范围
 
 - 插件配置随 `../../manage-agent/bin/plugin-conf/ebpf_sensor.yml` 挂进容器，**默认 `enable: false`**——即档位只给「能力面」，真正加载 BPF 程序要把该文件的 `enable` 改为 `true`（重启容器生效）。
-- **中继插件（r31）**：`manage-agent` 镜像已内置 relay 插件与默认清单（`enable: false`）。控制台「系统管理 → 中继管理」页面保存节点配置后点「下发」会创建 `plugin_action configure` 运维任务（把配置合并写回 `plugins_conf_dir/relay.yaml` 并重启 agent 生效）——compose 的 `../../manage-agent/bin/plugin-conf` 挂载因此为**可写**（宿主目录需先 `cd ../../manage-agent && make build`，产出含 `relay.yaml`）；目标节点 agent 需在 `config.yaml` 中开启 `control_plane.enable_ops: true` 与 `control_plane.allow_plugin_management: true`（默认均关，高危开关按需显式开）。
+- **中继插件（r31/r32）**：`manage-agent` 镜像已内置 relay 插件与默认清单（`enable: false`）。控制台「系统管理 → 中继管理」保存节点配置并「下发」会创建 `plugin_action configure` 运维任务（把配置合并写回 `plugins_conf_dir/relay.yaml` 并重启 agent 生效）——compose 的 `../../manage-agent/bin/plugin-conf` 挂载因此为**可写**（宿主目录需先按 [中继指南](relay.md) 第 6.1 节构建/复制出含 `relay.yaml` 的种子清单；否则下发报 `plugin config not found`）。在 `docker/agent-config.yaml` 中开启 `control_plane.enable_ops: true` 与 `control_plane.allow_plugin_management: true`（默认均关，高危开关按需显式开）并重启 agent 后生效。概念、证书准备、四节点示例与排障见 [中继部署与配置指南](relay.md)。
 - 先在节点上验证能力矩阵（无需开档）：`docker compose --profile observability run --rm manage-agent ebpf_sensor -doctor`，输出结构化 JSON（能力探测 + 每探针 `enabled/quality/transport/reason` 决策）。
 
 | 探针 | 内核要求 | BTF | 缺失/不支持时的行为 |

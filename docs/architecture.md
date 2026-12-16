@@ -25,6 +25,25 @@
                  repository-node 工作进程（可选，远程发布节点）
 ```
 
+### 中继链路（可选，默认关）
+
+A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀逐跳转发（详见 [中继部署与配置指南](relay.md)）：
+
+```
+ 控制台「中继管理」── 保存节点配置 / 下发 plugin_action configure ──► manage-service
+                                                                        │ 运维任务
+                                                                        ▼
+ 客户端 ──► A 入口(/dc1) ──mTLS+yamux──► B 中继(/dc1/b) ──► C 中继(/dc1/b/c) ──► D 端点(/dc1/b/c/d) ──► 本地服务
+            ingress :18090              按最长子前缀路由             按最长子前缀路由       expose 白名单
+                     ▲                          ▲                          ▲                 ▲
+                     └──── 默认反向建链：B dial A，C dial B，D dial C（每跳 TLS 1.3 双向认证）────┘
+```
+
+- 控制面只保存节点配置并渲染 `relay.yaml` 清单，经 `plugin_action configure` 写回目标 agent 的 `plugins_conf_dir` 并触发 agent 重启；
+- relay 插件默认关闭（双层开关 `enable: false` / `relay.enabled: false`），关闭时零监听、零出站、零指标；
+- 每个 agent 最多绑定一个中继节点，`node_id` 全局唯一且按层级前缀决定父子关系；
+- 可选运行态自观测（`relay.telemetry.enabled=true`）上报 `relay.*` 指标，控制台拓扑/详情抽屉据此展示链路状态与 OPEN 结果分布。
+
 ## 组件
 
 | 组件 | 仓库 | 说明 |
@@ -44,6 +63,7 @@
 | 自定（如 8989） | 旧 TCP 帧网关 | `AGENT_TCP_LISTEN_ADDR` | 仅当存在未升级的存量 manage-agent 时开启 |
 | 自定（如 8990） | 旧 tRPC 二进制协议 | `LEGACY_TRPC_LISTEN_ADDR` | 外部系统仍以 tRPC 调用时开启 |
 | 19090 | repository-node 被动模式 | `-listen` | 远程发布节点的 HTTP 服务（node-token 鉴权） |
+| 自定（如 9443 / 18090） | manage-agent relay 插件 | 节点配置 `enabled: true` 并下发 | 逐跳中继隧道监听 / 入口本地端口转发（默认关） |
 | 3306 / 8123 | MySQL / ClickHouse | profile | 可选依赖，默认不启用 |
 
 ## 认证模型
@@ -59,6 +79,7 @@
 2. 指标：Agent 从 `/proc` 采集 CPU/内存/磁盘/网络（或 os-monitor 插件、旧 TCP 小包/大包协议）→ 服务端写关系库或 ClickHouse → 控制台查询/聚合。
 3. 软件仓库：上游同步（RPM repomd/primary、DEB Release/Packages，gzip/xz/zstd）→ sha256 校验落盘 → 发布（生成 repodata/Dists 元数据 + Go 原生 OpenPGP 签名）→ 原子切换 `current`，历史进 `revisions/<key>/`，按 `revision_keep` GC → Agent 侧生成 yum/apt 源配置（`repo_gpgcheck=1` / `signed-by`）。
 4. 远程发布：控制面入队 `repository_node_tasks` → 节点认领（10 分钟租约，超时重排）→ 拉取文件清单（sha256 校验）→ commit 回执应用结果。
+5. 中继：控制台保存节点配置并「下发」→ 控制面创建 `plugin_action configure` 运维任务（载荷为渲染后的 `relay.yaml`）→ 目标 agent 合并写回 `plugins_conf_dir/relay.yaml` 后退出重启 → relay 插件按 `listen`/`links` 建立 mTLS+yamux 隧道，按 `node_id` 前缀逐跳转发；入口监听本地端口，端点按 `expose` 白名单拨本地服务。可选 `telemetry` 上报运行态指标供控制台展示。
 
 ## 磁盘布局（service 数据卷 /data）
 

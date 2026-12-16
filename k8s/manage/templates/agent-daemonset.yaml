@@ -11,8 +11,9 @@
 #
 # 已知边界（诚实声明）：
 #   - manage-agent 镜像（#78 起）已内置 ebpf_sensor 插件二进制与默认插件清单
-#     （enable:false 安全默认）；仍可用 agent.extraVolumes/extraVolumeMounts
-#     追加/覆盖挂载；
+#     （enable:false 安全默认）；relay 插件与种子清单随 chart 的可写
+#     plugins_conf_dir（seed-plugin-conf initContainer）就绪；仍可用
+#     agent.extraVolumes/extraVolumeMounts 追加/覆盖挂载；
 #   - 资产名上报为 Pod 名（非特权 Pod 无法像 43 变体那样 unshare UTS 改名）；
 #   - agent.state 在 emptyDir：Pod 重建即重新注册（观测档可接受，需稳定身份
 #     自行把 agent-data 换成 hostPath）。
@@ -22,6 +23,9 @@
 {{- if .Values.agent.enabled }}
 {{- $fullname := include "manage.fullname" . }}
 {{- $obs := .Values.agent.observability }}
+{{- if and .Values.agent.pluginsConf.hostPath .Values.agent.pluginsConf.existingClaim }}
+{{- fail "agent.pluginsConf.hostPath 与 agent.pluginsConf.existingClaim 只能设置一个" }}
+{{- end }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -60,11 +64,38 @@ spec:
       hostPID: true
       {{- end }}
       terminationGracePeriodSeconds: 20
+      initContainers:
+        # 把内置插件默认清单种子复制到可写 plugins_conf_dir（已存在不覆盖，
+        # 保留控制台下发/现场修改的 relay.yaml 与 ebpf_sensor.yml）。
+        - name: seed-plugin-conf
+          image: "{{ .Values.image.registry }}/manage-agent:{{ .Values.agent.imageTag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              mkdir -p /opt/manage-agent/plugin-conf
+              for f in /opt/manage-agent-seed/*; do
+                [ -f "$f" ] || continue
+                b="$(basename "$f")"
+                [ -f "/opt/manage-agent/plugin-conf/$b" ] || cp "$f" "/opt/manage-agent/plugin-conf/$b"
+              done
+          volumeMounts:
+            - name: agent-plugin-seeds
+              mountPath: /opt/manage-agent-seed
+              readOnly: true
+            - name: agent-plugin-conf
+              mountPath: /opt/manage-agent/plugin-conf
       containers:
         - name: manage-agent
           image: "{{ .Values.image.registry }}/manage-agent:{{ .Values.agent.imageTag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["-config", "/opt/manage-agent/config.yaml"]
+          args: ["-config", "/etc/manage-agent/config.yaml"]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -83,8 +114,10 @@ spec:
             - name: agent-data
               mountPath: /opt/manage-agent/data
             - name: agent-config
-              mountPath: /opt/manage-agent
+              mountPath: /etc/manage-agent
               readOnly: true
+            - name: agent-plugin-conf
+              mountPath: /opt/manage-agent/plugin-conf
             {{- if $obs.enabled }}
             - name: host-sys
               mountPath: /sys
@@ -99,12 +132,25 @@ spec:
         - name: agent-data
           emptyDir: {}
         - name: agent-config
-          projected:
-            sources:
-              - secret:
-                  name: {{ $fullname }}-agent-config
-              - configMap:
-                  name: {{ $fullname }}-agent-plugins
+          secret:
+            secretName: {{ $fullname }}-agent-config
+            items:
+              - key: config.yaml
+                path: config.yaml
+        - name: agent-plugin-seeds
+          configMap:
+            name: {{ $fullname }}-agent-plugins
+        - name: agent-plugin-conf
+          {{- if .Values.agent.pluginsConf.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.agent.pluginsConf.existingClaim }}
+          {{- else if .Values.agent.pluginsConf.hostPath }}
+          hostPath:
+            path: {{ .Values.agent.pluginsConf.hostPath }}
+            type: DirectoryOrCreate
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
         {{- if $obs.enabled }}
         - name: host-sys
           hostPath:

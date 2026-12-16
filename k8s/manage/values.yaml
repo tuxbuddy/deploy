@@ -128,8 +128,21 @@ agent:
     limits:
       cpu: "1"
       memory: 1Gi
-  # 追加卷/挂载：如把节点上预置的 ebpf_sensor 插件二进制挂进容器
-  # （上游 agent 镜像暂不含插件二进制，见 docs/deploy-k8s.md 第 10 节）
+  # 控制面运维 / 插件管理开关（默认均关，高危开关按需显式开）。
+  # 控制台「系统管理 → 中继管理」下发需同时开启 enableOps 与 allowPluginManagement。
+  controlPlane:
+    enableOps: false
+    allowPluginManagement: false
+  # 可写 plugins_conf_dir（/opt/manage-agent/plugin-conf）的持久化方式：
+  #   留空 = emptyDir（Pod 内容器重启保留，Pod 重建回到镜像/ConfigMap 种子默认值）；
+  #   hostPath = 每节点宿主机目录（DaemonSet 常用，跨 Pod 重建保留现场下发配置）；
+  #   existingClaim = 已有 PVC（多副本共享需 RWX，否则改用 hostPath）。
+  # hostPath 与 existingClaim 互斥；配置变更后需重新下发或重启 agent。
+  pluginsConf:
+    hostPath: ""
+    existingClaim: ""
+  # 追加卷/挂载：上游 agent 镜像已内置 ebpf_sensor/relay 等插件二进制与种子清单，
+  # 仅需覆盖镜像版本或挂载自定义插件时追加（见 docs/deploy-k8s.md 第 10 节）。
   extraVolumes: []           # 原样透传到 Pod
   extraVolumeMounts: []      # 原样透传到 manage-agent 容器
 

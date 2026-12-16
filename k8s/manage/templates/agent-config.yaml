@@ -2,9 +2,10 @@
 #
 # Secret：agent 主配置 —— 令牌渲染进 Secret 不落明文到 values 文件
 # （与 k8s/agent-config.template.yaml 的 43 流程同纪律）。
-# ConfigMap：ebpf-sensor 插件配置，默认关闭（enable 取
-# agent.observability.sensorEnable，默认 false）——「配置就绪、探针不启用」，
-# 打开能力档后再显式放开探针。
+# ConfigMap：内置插件默认清单种子（ebpf_sensor + relay），由 DaemonSet 的
+# seed-plugin-conf initContainer 复制到可写 plugins_conf_dir（已存在不覆盖，
+# 保留控制台下发/现场修改）。ebpf_sensor 默认关闭（enable 取
+# agent.observability.sensorEnable，默认 false）；relay 默认关闭。
 {{- if .Values.agent.enabled }}
 {{- $fullname := include "manage.fullname" . }}
 {{- $token := .Values.agent.registerToken | default .Values.secrets.agentRegisterToken }}
@@ -38,8 +39,8 @@ stringData:
       state_file: "/opt/manage-agent/data/http-agent-state.json"
       execute_commands: false
       command_host_root: ""
-      enable_ops: false
-      allow_plugin_management: false
+      enable_ops: {{ .Values.agent.controlPlane.enableOps }}
+      allow_plugin_management: {{ .Values.agent.controlPlane.allowPluginManagement }}
       allow_upgrade: false
       allow_restart: false
       allow_package_install: false
@@ -67,4 +68,36 @@ data:
     enable: {{ .Values.agent.observability.sensorEnable }}
     run_on_boot: false
     version: v0.2.0
+  # 与上游 manage-agent plugins/relay/relay.yaml 同构；控制台下发时
+  # plugin_action configure 会合并并原子写回本文件（保留 name/exec_path 等）。
+  relay.yaml: |
+    name: relay
+    version: v1.0.0
+    description: 通用多跳中继（mTLS + yamux 多路复用 + 层级前缀路由）
+    mode: daemon
+    exec_path: /opt/manage-agent/plugins/relay/relay
+    args:
+    timeout: -1
+    enable: false
+    run_on_boot: true
+    shutdown_grace_sec: 10
+    relay:
+      enabled: false
+      node_id: ""
+      listen: ""
+      links: []
+      tls:
+        ca_file: ""
+        cert_file: ""
+        key_file: ""
+        server_name: ""
+      expose: []
+      ingress: []
+      limits:
+        max_streams: 1024
+        hop_limit: 16
+        open_timeout_ms: 5000
+      telemetry:
+        enabled: false
+        push_interval: 60s
 {{- end }}
