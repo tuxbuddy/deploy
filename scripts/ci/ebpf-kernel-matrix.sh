@@ -1018,6 +1018,32 @@ self_test() {
 		printf '6.8.0-test\naarch64\n' > "$root/arm64-expect-violation/ebpf-matrix/kernel.txt"
 	fi
 
+	# old419 load_fail 夹具（manage#17 复盘）：doctor 判 enabled 但编译产物
+	# 在 4.19 结构性不可载（verifier 拒载 / 无 BTF）——档位源 expect.load_fail
+	# 显式声明的探针按 PASS-DEGRADED 留档，未声明的仍 FAIL。
+	mk_fixture "old419-loadfail-ok" \
+'{"supported":true,"report":{"kernel_release":"4.19.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"},
+{"probe":"irq_wakeup","enabled":true,"quality":"valid"},
+{"probe":"reclaim_skbdrop","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["sched","irq","reclaim"],"record":"probe.status"}
+{"phase":"failed","probe":"sched_runqlat","reason":"load BPF objects: assign values: field TpWakeup: program tp_wakeup: load program: permission denied: invalid indirect read from stack off -24+12 size 16","record":"probe.status"}
+{"phase":"failed","probe":"reclaim_skbdrop","reason":"load BPF objects: assign values: field TpKfreeSkbDev: program tp_kfree_skb_dev: apply CO-RE relocations: load kernel spec: no BTF found for kernel version 4.19.0-27-amd64: not supported","record":"probe.status"}
+{"phase":"failed","probe":"irq_wakeup","reason":"load BPF objects: assign values: field TpMigrate: program tp_migrate: load program: permission denied: variable stack access var_off=(0x0; 0x3f) off=-71 size=1","record":"probe.status"}
+'
+	mk_fixture "old419-loadfail-bad" \
+'{"supported":true,"report":{"kernel_release":"4.19.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"sched_runqlat","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["sched"],"record":"probe.status"}
+{"phase":"failed","probe":"sched_runqlat","reason":"load BPF objects: internal error: permission denied writing scratch file","record":"probe.status"}
+'
+	mk_fixture "old419-loadfail-notlisted" \
+'{"supported":true,"report":{"kernel_release":"4.19.0-test","arch":"x86_64","checks":[]},"probes":[
+{"probe":"offcpu","enabled":true,"quality":"valid"}]}' \
+'{"phase":"runner-started","probe":["offcpu"],"record":"probe.status"}
+{"phase":"failed","probe":"offcpu","reason":"load program: permission denied: variable stack access var_off=(0x0; 0x3f)","record":"probe.status"}
+'
+
 	check() { # $1=夹具名 $2=期望档位 $3=期望结果(pass|fail) $4=需包含的断言子串（可空）
 		local rc=0
 		assert_tier "$2" "$root/$1" >/dev/null 2>&1 || rc=$?
@@ -1056,6 +1082,10 @@ self_test() {
 	check "perf-fail" new fail "FAIL PERF 退出方式=forced"
 	check "perf-fail" old pass "info PERF 对照档"
 	check "zero-attach" new fail "零 attach"
+	# old419 load_fail（expect.load_fail 声明的结构性不可载）：
+	check "old419-loadfail-ok"        old419 pass "load_fail"
+	check "old419-loadfail-bad"       old419 fail "FAIL probe sched_runqlat"
+	check "old419-loadfail-notlisted" old419 fail "FAIL probe offcpu"
 	if [ "$arm_in_matrix" = 1 ]; then
 		check "arm64-expect-ok" arm64 pass
 		check "arm64-expect-violation" arm64 fail "档位预期 supported 探针被 doctor 判不可用"
@@ -1500,6 +1530,9 @@ assert_tier() {
 			failed)
 				impl=0
 				if implemented_fast "$nm" "$shorts"; then impl=1; fi
+				# reason 必须先取：load_fail 判定要匹配它（原先挪到分支尾，case
+				# 读到的是上一轮循环残留的 $rs——run 49661451190 实证 case 永不命中）。
+				rs="$(reason_of "$nm" "$art/probe.out")"
 				if [ "$en" = "true" ]; then
 					# 档位源 expect.load_fail 显式声明 + 内核结构性 reason（与
 					# correctness-scenarios.sh kernel_unsupported_reason 同口径）
@@ -1530,7 +1563,6 @@ assert_tier() {
 					verdict="PASS-DEGRADED"
 					n_degraded=$((n_degraded + 1))
 				fi
-				rs="$(reason_of "$nm" "$art/probe.out")"
 				;;
 			skipped)
 				verdict="PASS-DEGRADED"
