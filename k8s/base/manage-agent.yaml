@@ -85,27 +85,25 @@ spec:
                 printf '#!/bin/sh\nexec chroot /host /usr/sbin/%s "$@"\n' "$t" > /opt/manage-agent/bin/$t
                 chmod +x /opt/manage-agent/bin/$t
               done
-              # ebpf-sensor 诊断/观测插件（#78）：二进制随镜像内置，从镜像拷到宿主
-              # 持久目录（与插件清单 exec_path 对齐），每次启动刷新二进制。
-              mkdir -p /opt/manage-agent/plugins/ebpf_sensor
-              if [ -f /usr/local/bin/ebpf_sensor ]; then
-                cp -f /usr/local/bin/ebpf_sensor /opt/manage-agent/plugins/ebpf_sensor/ebpf_sensor
-                chmod +x /opt/manage-agent/plugins/ebpf_sensor/ebpf_sensor
+              # 内置插件二进制/运行配置目录（含 app.conf.yml、conf/ 等）：每次启动从镜像
+              # 刷新到宿主持久目录 /opt/manage-agent/plugins/（与插件清单 exec_path 对齐）。
+              mkdir -p /opt/manage-agent/plugins /opt/manage-agent/plugin-conf
+              if [ -d /usr/local/share/manage-agent/plugins ]; then
+                for d in /usr/local/share/manage-agent/plugins/*; do
+                  [ -d "$d" ] || continue
+                  name="$(basename "$d")"
+                  mkdir -p "/opt/manage-agent/plugins/$name"
+                  cp -a "$d"/. "/opt/manage-agent/plugins/$name/" 2>/dev/null || true
+                  chmod +x "/opt/manage-agent/plugins/$name/$name" 2>/dev/null || true
+                done
               fi
-              # 默认插件清单种子（enable:false 安全默认）；已存在不覆盖，保留现场改动。
-              if [ -f /usr/local/share/manage-agent/ebpf_sensor.yml ] && [ ! -f /opt/manage-agent/plugin-conf/ebpf_sensor.yml ]; then
-                cp /usr/local/share/manage-agent/ebpf_sensor.yml /opt/manage-agent/plugin-conf/ebpf_sensor.yml
-              fi
-              # relay 中继插件（r31，可选）：镜像含 /usr/local/bin/relay 才落盘/种子
-              #（旧镜像无此文件时整段跳过，不影响存量部署）。控制台「中继管理」
-              # 下发（plugin_action configure）写回宿主 plugin-conf/relay.yaml。
-              mkdir -p /opt/manage-agent/plugins/relay
-              if [ -f /usr/local/bin/relay ]; then
-                cp -f /usr/local/bin/relay /opt/manage-agent/plugins/relay/relay
-                chmod +x /opt/manage-agent/plugins/relay/relay
-              fi
-              if [ -f /usr/local/share/manage-agent/relay.yaml ] && [ ! -f /opt/manage-agent/plugin-conf/relay.yaml ]; then
-                cp /usr/local/share/manage-agent/relay.yaml /opt/manage-agent/plugin-conf/relay.yaml
+              # 默认插件清单种子（各插件自带 enable 默认值）：已存在不覆盖，保留现场/控制台下发配置。
+              if [ -d /usr/local/share/manage-agent/plugin-conf ]; then
+                for f in /usr/local/share/manage-agent/plugin-conf/*; do
+                  [ -f "$f" ] || continue
+                  b="$(basename "$f")"
+                  [ -f "/opt/manage-agent/plugin-conf/$b" ] || cp "$f" "/opt/manage-agent/plugin-conf/$b"
+                done
               fi
           securityContext:
             privileged: true

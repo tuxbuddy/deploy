@@ -25,11 +25,15 @@
 FROM alpine:3.22
 
 COPY manage-agent /usr/local/bin/manage-agent
+# 内置全部插件（二进制 + app.conf.yml + conf/ + 默认清单）：
+# os_monitor / sysinfo_collector / kernel_monitor / kmsg_monitor /
+# exporter_bridge / relay / disk_health / ebpf_sensor。
+# prepare initContainer 启动时刷新到宿主持久目录 /opt/manage-agent/plugins/，
+# 默认清单仅首次落到 /opt/manage-agent/plugin-conf/（已存在不覆盖现场配置）。
+COPY plugins /usr/local/share/manage-agent/plugins
+COPY plugin-conf /usr/local/share/manage-agent/plugin-conf
 # 诊断/观测插件二进制：resolveSensor 会从 PATH 命中 /usr/local/bin/ebpf_sensor。
-COPY ebpf_sensor /usr/local/bin/ebpf_sensor
-# 默认插件清单（enable: false 安全默认）——prepare initContainer 首次启动时
-# 拷到宿主 /opt/manage-agent/plugin-conf/ebpf_sensor.yml（已存在不覆盖）。
-COPY ebpf_sensor.yml /usr/local/share/manage-agent/ebpf_sensor.yml
+COPY plugins/ebpf_sensor/ebpf_sensor /usr/local/bin/ebpf_sensor
 # 过渡兼容：存量集群（43 以外）的 DaemonSet 仍 exec /usr/local/bin/ocm-agent。
 # 保留同名软链，使镜像内容可以原地替换而不必同步改各集群清单；
 # 待所有集群清单切到 manage-agent 后可删除这一行。
