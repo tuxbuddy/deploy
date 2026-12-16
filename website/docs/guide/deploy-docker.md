@@ -1,6 +1,7 @@
 # Docker Compose 部署
 
-> Kubernetes 部署见 [deploy-k8s.md](deploy-k8s.md)（Helm，组件开关与本文的 compose profile 一一对应）。
+> Kubernetes 部署见 [deploy-k8s.md](deploy-k8s.md)（Helm，组件开关与本文的 compose profile 一一对应）；
+> 弱网 / 间歇连接 / 资源受限的 **Edge 模式**见 [deploy-edge.md](deploy-edge.md)（compose overlay：`docker/compose.edge.yaml`）。
 
 ## 前置要求
 
@@ -49,6 +50,9 @@ docker compose --profile mysql up -d
 # ClickHouse 指标库
 vim .env    # CLICKHOUSE_URL=http://clickhouse:8123
 docker compose --profile clickhouse up -d
+
+# Prometheus + Grafana 监控栈（overlay，见第 9 节 / monitoring.md）
+docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring up -d
 ```
 
 ## 4. 远程发布节点（repository-node）
@@ -92,6 +96,9 @@ docker compose up -d          # 滚动重建；数据库 schema 启动时自动�
 # 或手工备份（SQLite + 发布树 + 物料）；compose 项目名固定为 manage（docker/compose.yaml 的 name: 字段）
 docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
     tar czf /backup/manage-data-$(date +%F).tgz -C /data .
+# 手工备份也要写后校验：损坏/混入杂讯时删掉重来，别交付坏件（issue #13）
+tar -tzf manage-data-$(date +%F).tgz >/dev/null \
+    || { rm -f manage-data-$(date +%F).tgz; echo "备份校验失败，已删除半成品" >&2; }
 
 # 一键恢复：停服务 → 还原卷 → （有 mysql dump 时）重建库导入 → 拉起并等 /health
 # 非交互环境（CI / 脚本）必须带 --yes；交互执行会先确认
@@ -103,6 +110,7 @@ docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
 
 已知取舍：
 
+- **备份产物自带写后校验**：backup.sh 先写 `.partial` 临时名，`tar -tzf`（dump 用 `gzip -t`）通过才改名为最终产物并写 `.sha256` 旁车，失败删半成品非零退出；restore.sh 在停服务/清卷**之前**核对旁车与结构，坏备份不会先毁掉现有数据（issue #13）。
 - **ClickHouse 指标不在备份内**：指标可由 agent 重新上报重建，恢复后指标为空，重建时长 ≈ 各 agent 的常规上报周期（分钟级）；确需即时补齐按 `clickhouse-backup` 流程另行处理，不在脚本范围内。
 - **MySQL 只备份 `manage` 库**（mysqldump 单库）；恢复时 restore.sh 先重建库再导入 dump，mysql 容器未运行时跳过并保留 dump 待手工处理。
 - 全链路（含升级）E2E 覆盖范围见 `scripts/ci/fullchain-e2e.sh` 头注释；Kubernetes 部署的备份恢复见 [deploy-k8s.md](deploy-k8s.md) 第 7 节。
@@ -115,7 +123,7 @@ docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
 # 1) agent 配置（register_token 与 .env 的 AGENT_REGISTER_TOKEN 保持一致）
 cp agent-config.example.yaml agent-config.yaml && vim agent-config.yaml
 
-# 2) ebpf-sensor 插件二进制（agent 镜像只含主程序；纯 Go 静态编译，无需 clang）
+# 2) ebpf-sensor 插件二进制（#78 起镜像已内置；如需自定义版本可用 build.sh 产出后由 compose 挂载覆盖）
 cd ../../manage-agent/plugins/ebpf-sensor && bash build.sh && cd -
 
 # 3) 拉起（默认 compose 完全不受影响）
@@ -135,6 +143,7 @@ docker compose --profile observability up -d
 ### 探针默认关闭与内核兼容范围
 
 - 插件配置随 `../../manage-agent/bin/plugin-conf/ebpf_sensor.yml` 挂进容器，**默认 `enable: false`**——即档位只给「能力面」，真正加载 BPF 程序要把该文件的 `enable` 改为 `true`（重启容器生效）。
+- **中继插件（r31）**：`manage-agent` 镜像已内置 relay 插件与默认清单（`enable: false`）。控制台「系统管理 → 中继管理」页面保存节点配置后点「下发」会创建 `plugin_action configure` 运维任务（把配置合并写回 `plugins_conf_dir/relay.yaml` 并重启 agent 生效）——compose 的 `../../manage-agent/bin/plugin-conf` 挂载因此为**可写**（宿主目录需先 `cd ../../manage-agent && make build`，产出含 `relay.yaml`）；目标节点 agent 需在 `config.yaml` 中开启 `control_plane.enable_ops: true` 与 `control_plane.allow_plugin_management: true`（默认均关，高危开关按需显式开）。
 - 先在节点上验证能力矩阵（无需开档）：`docker compose --profile observability run --rm manage-agent ebpf_sensor -doctor`，输出结构化 JSON（能力探测 + 每探针 `enabled/quality/transport/reason` 决策）。
 
 | 探针 | 内核要求 | BTF | 缺失/不支持时的行为 |
@@ -145,8 +154,24 @@ docker compose --profile observability up -d
 | oom（OOM/异常退出） | mark_victim ≥4.19；退出事件 ≥5.5 | 退出事件需要 | 无 BTF 时退出事件降级为仅计数（结构化标注） |
 | 事件通道 ringbuf | ≥5.8 | — | <5.8 自动回退 `perf_buffer` |
 
-- 降级永远显式可见且不影响 agent 心跳/资产上报；内核矩阵（Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档）的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh` 在 CI nightly/manual 持续产出。
+- 降级永远显式可见且不影响 agent 心跳/资产上报；内核矩阵（Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档 + Ubuntu 24.04/6.8 arm64 跨架构档 #11，档位定义见 [kernel-matrix-tiers.yaml](https://github.com/tuxbuddy/manage/blob/main/scripts/ci/kernel-matrix-tiers.yaml)）的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh` 在 CI nightly/manual 持续产出。
 - 离线包可携带预编译探针（目标节点零编译依赖）：`./scripts/build-offline-bundle.sh --ebpf-sensor <build.sh 产物目录>`，见 [release.md](release.md)。
+
+## 9. 监控栈（--profile monitoring）
+
+给两侧指标面（service `:18080/metrics`、agent `:19714/metrics`）配 Prometheus +
+Grafana 抓取与看板（overlay `docker/compose.monitoring.yaml`，默认不启用）：
+
+```bash
+cd docker
+vim .env                       # 设置 GRAFANA_ADMIN_PASSWORD（缺省 admin 仅限本机）
+docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring up -d
+# Grafana http://127.0.0.1:3000/（看板已 provisioning 导入）；Prometheus :9090
+```
+
+抓取拓扑（服务 DNS 直抓，不经 Nginx）、agent file_sd 目标、**agent 跨机抓取的
+loopback 放开 + 限源前置**（manage-agent#51 D2-A）与告警规则入口见
+[monitoring.md](monitoring.md)（含 Helm / 自备栈两种替代形态与看板来源）。
 
 ## 常见问题
 

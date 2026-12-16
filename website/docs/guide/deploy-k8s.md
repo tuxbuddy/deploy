@@ -2,6 +2,9 @@
 
 用 Helm chart 部署 manage 套件。chart 位于 `k8s/manage/`，默认基线与 compose 默认一致（service + frontend + ingress，SQLite）。
 
+> 弱网 / 间歇连接 / 资源受限的 **Edge 模式**（`mode: edge`，values 预设 `k8s/manage/values-edge.yaml`）
+> 见 [deploy-edge.md](deploy-edge.md)；本文第 9 节的模式校验含 Edge 组合。
+
 | 组合 | 安装参数 | 对应 compose |
 | --- | --- | --- |
 | 基线（SQLite） | 默认 | `docker compose up -d` |
@@ -9,6 +12,7 @@
 | + ClickHouse 指标库 | `--set clickhouse.enabled=true` | `--profile clickhouse` |
 | 两者都启用 | 两个开关同时给 | 两个 profile 同时启用 |
 | + eBPF 观测档（agent） | `--set agent.enabled=true --set agent.observability.enabled=true` | `--profile observability`（见第 10 节） |
+| + 监控栈（Prometheus/Grafana） | `--set monitoring.enabled=true` | `-f compose.monitoring.yaml --profile monitoring`（见第 11 节） |
 
 组件开关打开后自动接线：`DB_*` 指向集群内 MySQL、`CLICKHOUSE_URL` 指向集群内 ClickHouse，无需手工对环境变量。推荐把参数写进 values 文件而不是散落在命令行（可重复、可审计）。
 
@@ -133,8 +137,16 @@ helm -n manage test manage          # 冒烟：控制面 /health + 控制台首�
 ## 7. 备份与恢复
 
 ```bash
-# 备份（SQLite + 发布树 + 物料）
-kubectl -n manage exec deploy/manage-service -- tar czf - -C /data . > manage-data-$(date +%F).tgz
+# 备份（SQLite + 发布树 + 物料）：先写临时名，tar -tzf 校验通过才改名。
+# 不要在同一条 exec 里先 ls/echo 再 tar——辅助输出会成为归档文件头，产物按
+# 交付形态直接不可用（issue #13 的 218 字节损坏即此形态，且没有任何环节校验）
+kubectl -n manage exec deploy/manage-service -- tar czf - -C /data . > manage-data-$(date +%F).tgz.partial
+if tar -tzf manage-data-$(date +%F).tgz.partial >/dev/null; then
+    mv manage-data-$(date +%F).tgz.partial manage-data-$(date +%F).tgz
+else
+    rm -f manage-data-$(date +%F).tgz.partial
+    echo "备份校验失败，已删除半成品" >&2
+fi
 
 # 恢复：停 service → 临时 Pod 挂同一 PVC 拷入解包 → 恢复 service
 kubectl -n manage scale deploy/manage-service --replicas=0
@@ -191,18 +203,22 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `agent.observability.sensorEnable` | `false` | 探针本体开关（渲染进插件配置 `enable`，默认关闭） |
 | `agent.observability.extraCapabilities` | `[]` | 旧内核（<5.8）显式追加 `CAP_SYS_ADMIN` |
 | `agent.nodeSelector` / `tolerations` | 空 | 收敛观测节点（如按内核版本打标） |
-| `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 挂入 ebpf_sensor 插件二进制等（上游镜像暂不含插件） |
+| `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 额外卷/挂载（上游镜像已内置 ebpf_sensor，仅特殊场景追加） |
+| `monitoring.enabled` | `false` | 可选监控栈（轻量 Prometheus + Grafana，见第 11 节） |
+| `monitoring.prometheus.retention` | `15d` | Prometheus TSDB 保留期 |
+| `monitoring.grafana.adminPassword` | 空 | 留空回退 Secret 的 `ADMIN_INITIAL_PASSWORD`（控制台 admin 初始口令） |
 
 完整字段见 [k8s/manage/values.yaml](https://github.com/tuxbuddy/manage/blob/main/k8s/manage/values.yaml)（含注释）。
 
 ## 9. HA（cluster 模式，多副本）
 
-chart 支持两种运行模式，由 `service.replicas` 与数据库配置组合决定，渲染期校验组合合法性（非法组合 `helm template` 直接报错）：
+chart 支持三种运行模式（顶层 `mode` 字段，留空按 `service.replicas` 与数据库配置推断 standalone/cluster；edge 只能显式声明），渲染期校验组合合法性（非法组合 `helm template` 直接报错）：
 
 | 模式 | 组合 | 更新策略 | 适用 |
 | --- | --- | --- | --- |
 | standalone（默认） | SQLite + `replicas: 1` | Recreate | 个人 / 小规模；升级有秒级中断 |
 | cluster | 外置 MySQL/PostgreSQL + `replicas >= 2` | RollingUpdate（零中断） | 生产 / 企业 |
+| edge | 显式 `mode: edge`（`-f values-edge.yaml`）+ 单副本 + 无 ClickHouse + 默认无控制台 | Recreate | 弱网 / 间歇连接 / 资源受限的边缘站点，见 [deploy-edge.md](deploy-edge.md) |
 
 ### 前置条件（缺一不可）
 
@@ -262,12 +278,12 @@ chart 提供可选的 manage-agent DaemonSet（`agent.enabled`，默认 **false*
 | 事件通道 ringbuf | ≥5.8 | — | <5.8 自动回退 `perf_buffer` |
 
 - 内核是否有 BTF 看 `/sys/kernel/btf/vmlinux` 是否存在；各探针的实际决策以 `ebpf_sensor -doctor` 的结构化 JSON 为准（能力探测 + 每探针 `enabled/quality/transport/reason`），**降级永远显式可见**，不影响 agent 心跳/任务。
-- 内核矩阵的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh`（nightly/manual workflow，QEMU 云镜像：Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档）持续产出；首次真实运行结果见 workflow artifact。
+- 内核矩阵的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh`（nightly/manual workflow，QEMU 云镜像：Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档 + Ubuntu 24.04/6.8 arm64 跨架构档 #11，档位定义见 [kernel-matrix-tiers.yaml](https://github.com/tuxbuddy/manage/blob/main/scripts/ci/kernel-matrix-tiers.yaml)）持续产出；首次真实运行结果见 workflow artifact。
 - seccomp：较老 container runtime 的默认 seccomp 策略可能拦截 `bpf(2)`——表现为 doctor 报 `bpf_syscall=false`，升级 runtime 或按需调整 seccomp；doctor 会如实报告，不会崩溃。
 
 ### 已知边界（诚实声明）
 
-- 上游 manage-agent 镜像**只含主程序，不含 ebpf_sensor 插件二进制**：chart 已把插件配置（默认关闭）与能力面准备好，插件二进制经 `agent.extraVolumes`/`extraVolumeMounts` 挂入（如 hostPath 指向节点上 build.sh 的产物路径），或等上游镜像随插件打包；
+- manage-agent 镜像（#78 起）已内置 ebpf_sensor 插件二进制与默认插件清单（`enable: false` 安全默认）；仍可用 `agent.extraVolumes`/`extraVolumeMounts` 覆盖/追加挂载；
 - 非特权 Pod 无法像 43 变体那样 unshare UTS 改名，资产名上报为 Pod 名；
 - agent 状态在 emptyDir，Pod 重建即重新注册（观测档可接受；需稳定身份把 agent-data 换成 hostPath）。
 
@@ -278,6 +294,33 @@ helm template manage k8s/manage \
   --set secrets.authJwtSecret=... --set secrets.adminInitialPassword=... \
   --set agent.enabled=true --set agent.observability.enabled=true
 ```
+
+## 11. 监控栈（monitoring.enabled）
+
+`monitoring.enabled=true`（默认 **false**，chart ≥ 0.6.0）时渲染一套**轻量堆叠**
+Prometheus + Grafana（Deployment + Service + ConfigMap，不引入任何 CRD——
+prometheus-operator / ServiceMonitor 替代路径见 [monitoring.md](monitoring.md) 第 2 节）：
+
+```yaml
+monitoring:
+  enabled: true
+  # grafana: adminPassword: "<单独设口令>"   # 留空回退 Secret 的 ADMIN_INITIAL_PASSWORD
+```
+
+```bash
+helm upgrade manage ./k8s/manage -n manage -f my-values.yaml
+kubectl -n manage port-forward svc/manage-grafana 3000:3000
+```
+
+- **抓取**：`<release>-service:18080/metrics`（Service DNS）+ Prometheus 自监控；
+  agent Pod 发现以注释态写在 `<release>-prometheus-config` 里——agent 指标面缺省
+  只绑 `127.0.0.1:19714`，放开 `metrics.listen` 并限源（manage-agent#51 D2-A）
+  前抓取必然失败，放开步骤见 [monitoring.md](monitoring.md)。
+- **看板**：`manage-agent.json`（34 面板，兄弟仓原样拷贝）与 `manage-service.json`
+  随 chart 携带并 provisioning 导入；来源与指标名出处见 [monitoring.md](monitoring.md)
+  「看板来源」。
+- **边界**：数据卷为 emptyDir，Pod 重启指标历史清空；生产告警/长期存储外接
+  既有监控栈（C 路径），见 [monitoring.md](monitoring.md) 已知边界。
 
 ## 常见问题
 
@@ -293,3 +336,11 @@ helm template manage k8s/manage \
 - **上传 413**：ingress 注解已按 2 GiB 物料上限设置 `proxy-body-size: 2200m`；自建 LB/CDN 需同步调整。
 - **AI 回答中断/卡住**：确认 ingress 的 `proxy-buffering: off` 与 `proxy-read-timeout: 600` 注解未被覆盖。
 - **存储类**：各 PVC 未指定 storageClassName 时用集群默认；需要指定时填 `*.storage.className`。
+
+## 中继插件与页面下发的边界（r31）
+
+控制台「系统管理 → 中继管理」的「下发」走 `plugin_action configure`：agent 需能**写** `plugins_conf_dir/relay.yaml`（默认 `/opt/manage-agent/plugin-conf`），且该目录已有 relay 插件清单种子、`/opt/manage-agent/plugins/relay/relay` 有二进制，同时 agent 配置需开启 `control_plane.enable_ops: true` 与 `control_plane.allow_plugin_management: true`。
+
+- **kustomize / 43 变体（`k8s/base/manage-agent.yaml`）**：`/opt/manage-agent` 为宿主机 hostPath（可写）；prepare initContainer 在镜像含 `/usr/local/bin/relay` 时自动落盘二进制与 `relay.yaml` 种子（旧镜像无此文件时整段跳过）。仍用旧 `manage-agent:k3s43` 镜像时需按 `Dockerfile.agent` 注释把 relay 插件二进制与 `relay.yaml` 加进 `agent-dist` 重建镜像。
+- **Helm chart（`agent-daemonset.yaml`）**：`/opt/manage-agent` 是只读 projected 挂载（secret + configMap，仅 config.yaml 与 ebpf_sensor.yml），镜像内插件目录被遮蔽且不可写——因此**开箱时中继页面下发在该路径不可用**。需要在 values 里用 `agent.extraVolumes/extraVolumeMounts` 提供可写的 `plugins_conf_dir`（如 hostPath 或 emptyDir）并把 relay 二进制/清单落到对应路径后，再开启上面的 agents 开关。
+

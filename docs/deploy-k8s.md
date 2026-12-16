@@ -336,3 +336,11 @@ kubectl -n manage port-forward svc/manage-grafana 3000:3000
 - **上传 413**：ingress 注解已按 2 GiB 物料上限设置 `proxy-body-size: 2200m`；自建 LB/CDN 需同步调整。
 - **AI 回答中断/卡住**：确认 ingress 的 `proxy-buffering: off` 与 `proxy-read-timeout: 600` 注解未被覆盖。
 - **存储类**：各 PVC 未指定 storageClassName 时用集群默认；需要指定时填 `*.storage.className`。
+
+## 中继插件与页面下发的边界（r31）
+
+控制台「系统管理 → 中继管理」的「下发」走 `plugin_action configure`：agent 需能**写** `plugins_conf_dir/relay.yaml`（默认 `/opt/manage-agent/plugin-conf`），且该目录已有 relay 插件清单种子、`/opt/manage-agent/plugins/relay/relay` 有二进制，同时 agent 配置需开启 `control_plane.enable_ops: true` 与 `control_plane.allow_plugin_management: true`。
+
+- **kustomize / 43 变体（`k8s/base/manage-agent.yaml`）**：`/opt/manage-agent` 为宿主机 hostPath（可写）；prepare initContainer 在镜像含 `/usr/local/bin/relay` 时自动落盘二进制与 `relay.yaml` 种子（旧镜像无此文件时整段跳过）。仍用旧 `manage-agent:k3s43` 镜像时需按 `Dockerfile.agent` 注释把 relay 插件二进制与 `relay.yaml` 加进 `agent-dist` 重建镜像。
+- **Helm chart（`agent-daemonset.yaml`）**：`/opt/manage-agent` 是只读 projected 挂载（secret + configMap，仅 config.yaml 与 ebpf_sensor.yml），镜像内插件目录被遮蔽且不可写——因此**开箱时中继页面下发在该路径不可用**。需要在 values 里用 `agent.extraVolumes/extraVolumeMounts` 提供可写的 `plugins_conf_dir`（如 hostPath 或 emptyDir）并把 relay 二进制/清单落到对应路径后，再开启上面的 agents 开关。
+

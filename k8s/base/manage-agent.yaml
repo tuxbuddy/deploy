@@ -96,6 +96,17 @@ spec:
               if [ -f /usr/local/share/manage-agent/ebpf_sensor.yml ] && [ ! -f /opt/manage-agent/plugin-conf/ebpf_sensor.yml ]; then
                 cp /usr/local/share/manage-agent/ebpf_sensor.yml /opt/manage-agent/plugin-conf/ebpf_sensor.yml
               fi
+              # relay 中继插件（r31，可选）：镜像含 /usr/local/bin/relay 才落盘/种子
+              #（旧镜像无此文件时整段跳过，不影响存量部署）。控制台「中继管理」
+              # 下发（plugin_action configure）写回宿主 plugin-conf/relay.yaml。
+              mkdir -p /opt/manage-agent/plugins/relay
+              if [ -f /usr/local/bin/relay ]; then
+                cp -f /usr/local/bin/relay /opt/manage-agent/plugins/relay/relay
+                chmod +x /opt/manage-agent/plugins/relay/relay
+              fi
+              if [ -f /usr/local/share/manage-agent/relay.yaml ] && [ ! -f /opt/manage-agent/plugin-conf/relay.yaml ]; then
+                cp /usr/local/share/manage-agent/relay.yaml /opt/manage-agent/plugin-conf/relay.yaml
+              fi
           securityContext:
             privileged: true
           volumeMounts:

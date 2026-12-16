@@ -12,6 +12,7 @@
 #   --agent-dist DIR     agent 二进制目录（默认 ./agent-dist，不存在则跳过并提示）
 #   --ebpf-sensor PATH   ebpf-sensor 插件（目录或二进制路径；issue #4，可选）
 #   --no-ebpf-sensor     不纳入 ebpf-sensor 插件（默认：兄弟仓 build.sh 产物存在时自动纳入）
+#   --no-relay           不纳入 relay 中继插件（默认：兄弟仓 build.sh 产物存在时自动纳入）
 #   --no-chart           不打包 Helm chart（无 helm 时自动降级为跳过并提示）
 #   --no-images          跳过镜像导出（复用已有目录做二次组装时用）
 #
@@ -22,6 +23,8 @@
 #     agent/                          agent 二进制 + 各自 sha256
 #       plugins/ebpf_sensor/ebpf_sensor   可选：eBPF 观测插件二进制（预编译探针，目标节点零编译依赖）
 #       plugin-conf/ebpf_sensor.yml       可选：插件默认配置（enable: false，安全默认值）
+#       plugins/relay/relay               可选：通用多跳中继插件二进制（r31，mTLS+yamux，默认关）
+#       plugin-conf/relay.yaml            可选：中继插件清单种子（enable: false，控制台下发后生效）
 #     compose.yaml                    从仓库 docker/ 原样携带（.env 需现场填写）
 #     .env.example                    密钥/端口模板
 #     install-offline.sh              离线一键部署：docker load → 写 .env → compose up → /health
@@ -38,6 +41,7 @@ OUT=""
 AGENT_DIST="agent-dist"
 EBPF_SENSOR=""
 NO_EBPF_SENSOR=0
+NO_RELAY=0
 DO_IMAGES=1
 DO_CHART=1
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -50,6 +54,7 @@ while [ $# -gt 0 ]; do
         --agent-dist)     AGENT_DIST="$2"; shift 2 ;;
         --ebpf-sensor)    EBPF_SENSOR="$2"; shift 2 ;;
         --no-ebpf-sensor) NO_EBPF_SENSOR=1; shift ;;
+        --no-relay)       NO_RELAY=1; shift ;;
         --no-images)      DO_IMAGES=0; shift ;;
         --no-chart)       DO_CHART=0; shift ;;
         *) echo "未知参数：${1}（支持 --out --tag --registry --agent-dist --ebpf-sensor --no-ebpf-sensor --no-images --no-chart）" >&2; exit 1 ;;
@@ -120,6 +125,43 @@ if [ "$NO_EBPF_SENSOR" = 0 ]; then
         include_ebpf_sensor "$ROOT/../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor"
     else
         echo "note: 无 ebpf-sensor 插件产物（不阻塞；需要时在 manage-agent 仓跑 plugins/ebpf-sensor/build.sh 后重跑，或 --ebpf-sensor 指定路径）" >&2
+    fi
+fi
+
+# ---- 0.6 relay 中继插件（r31，可选；存在才纳入，--no-relay 关闭自动）----
+# 控制台「系统管理→中继管理」页面下发依赖目标节点有 relay 插件清单与二进制
+# （plugin_action configure 写回 relay.yaml）：离线节点随包带上，默认关
+# （relay.yaml enable:false / relay.enabled:false，页面启用并下发后才生效）。
+include_relay() {
+    local bin="$1" cfg
+    local bindir
+    bindir="$(dirname "$bin")"
+    cfg=""
+    for cand in "$bindir/../../plugin-conf/relay.yaml" \
+        "$bindir/../plugin-conf/relay.yaml"; do
+        if [ -f "$cand" ]; then
+            cfg="$cand"
+            break
+        fi
+    done
+    echo "==> 收集 relay 中继插件（通用多跳中继，默认关；页面启用并下发后生效）"
+    mkdir -p "$OUT/agent/plugins/relay"
+    cp "$bin" "$OUT/agent/plugins/relay/relay"
+    chmod 0755 "$OUT/agent/plugins/relay/relay"
+    if [ -f "$cfg" ]; then
+        mkdir -p "$OUT/agent/plugin-conf"
+        cp "$cfg" "$OUT/agent/plugin-conf/relay.yaml"
+    else
+        echo "note: 未找到 relay 插件默认清单（${cfg}），离线包只有二进制" >&2
+    fi
+}
+
+if [ "$NO_RELAY" = 0 ]; then
+    if [ -f "$ROOT/../manage-agent/bin/plugins/relay/relay" ]; then
+        echo "note: 检测到兄弟仓 relay 构建产物，自动纳入离线包（--no-relay 可关闭）" >&2
+        include_relay "$ROOT/../manage-agent/bin/plugins/relay/relay"
+    else
+        echo "note: 无 relay 插件产物（不阻塞；需要时在 manage-agent 仓跑 plugins/relay/build.sh 后重跑）" >&2
     fi
 fi
 

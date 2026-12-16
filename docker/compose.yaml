@@ -177,7 +177,11 @@ services:
       # （由 manage-agent 仓一条命令产出，无 clang 依赖，BPF 对象已预编译入库）：
       #   cd ../../manage-agent/plugins/ebpf-sensor && bash build.sh
       # 产物路径即下面两个挂载源；未构建时 agent 正常运行，仅观测不可用。
-      - ../../manage-agent/bin/plugin-conf:/opt/manage-agent/plugin-conf:ro
+      # 注意 plugin-conf 挂载为**可写**：控制台「系统管理→中继管理」页面下发
+      # （plugin_action configure）需把 relay.yaml 写回 plugins_conf_dir（r31）；
+      # 宿主 bin/plugin-conf 需由 manage-agent `make build` 产出（含 relay.yaml，
+      # 否则容器内看不到 relay 清单，下发会报 plugin config not found）。
+      - ../../manage-agent/bin/plugin-conf:/opt/manage-agent/plugin-conf
       - ../../manage-agent/bin/plugins/ebpf_sensor:/opt/manage-agent/plugins/ebpf_sensor:ro
       - /sys:/sys:ro    # BTF / tracefs / cgroup（只读）
     depends_on:
