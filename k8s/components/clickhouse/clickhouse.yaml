@@ -34,7 +34,7 @@ spec:
     spec:
       containers:
         - name: clickhouse
-          image: clickhouse/clickhouse-server:24.8
+          image: tuxbuddy/clickhouse-server:k3s43
           # CLICKHOUSE_PASSWORD 可选（secret.example.yaml 中取消注释即生效；
           # 不设则 default 用户免密，与 compose 默认一致）
           env:
