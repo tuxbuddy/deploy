@@ -6,6 +6,18 @@
 # relay-echo 容器（Go HTTP echo，抗 1k 并发）。默认不激活 profile relay，
 # 不影响常规 compose 栈。脚本通过环境变量注入每轮随机 MAC、配置目录与证书目录。
 services:
+  # 构建期 Go 代理可配置（默认官方源；受限网络可设 BUILD_GOPROXY=https://goproxy.cn,direct）。
+  manage-service:
+    build:
+      args:
+        GOPROXY: "${BUILD_GOPROXY:-https://proxy.golang.org,direct}"
+        GOSUMDB: "${BUILD_GOSUMDB:-sum.golang.org}"
+  manage-agent:
+    build:
+      args:
+        GOPROXY: "${BUILD_GOPROXY:-https://proxy.golang.org,direct}"
+        GOSUMDB: "${BUILD_GOSUMDB:-sum.golang.org}"
+
   relay-a:
     image: ghcr.io/tuxbuddy/manage-agent:latest
     profiles: ["relay"]
