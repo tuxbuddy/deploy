@@ -8,6 +8,7 @@
 #   all       依次执行以上三段
 #   e2e=true  开启 A↔D 内层 TLS 并追加负向验证
 #   ha=true   开启 C→B 双上游主备并验证 <1s 故障切换/不回切
+#   flow=true 开启入口 A 带宽限速/空闲超时并验证限速公平/空闲关闭/活跃流不误杀
 #
 # 镜像策略同 fullchain-e2e / outage-drill：ghcr 包私有，CI 一律从兄弟仓源码自建
 # （manage / manage-service / manage-agent 三仓；console/AI 不参与本演练）。
@@ -43,6 +44,11 @@ on:
         default: false
       ha:
         description: 启用 C→B 双上游主备演练（主链路代理断开 <1s 接管/不回切）
+        type: boolean
+        required: false
+        default: false
+      flow:
+        description: 启用流控演练（入口 A 带宽 4Mbps/空闲超时 500ms：限速公平/空闲关闭/活跃流不误杀）
         type: boolean
         required: false
         default: false
@@ -86,6 +92,9 @@ jobs:
           fi
           if [ "${{ inputs.ha }}" = "true" ]; then
             args+=(--ha)
+          fi
+          if [ "${{ inputs.flow }}" = "true" ]; then
+            args+=(--flow)
           fi
           bash scripts/e2e/relay-fullchain.sh "${args[@]}"
 

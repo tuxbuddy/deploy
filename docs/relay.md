@@ -176,6 +176,17 @@ relay:
 - 多入口：同一入口节点支持多条 `ingress`（不同 `listen`）；下游节点主动 dial 多个入口或前置 LB，重复 listen 仍被拒绝；
 - 指标新增 `relay.failovers_total` 与 `relay.active_uplink_priority`；切换日志 `relay session failover` 记录 `role/peer/reason/from_priority/to_priority/from_addr/to_addr`。
 
+### 流控（带宽配额 / 流空闲超时 / 写超时，默认关，manage-agent#105）
+
+`limits.bandwidth_mbps`（Mbps，0=不限）与 `limits.idle_timeout_ms`（毫秒，0=关闭）默认均为 0，关闭时不建令牌桶、不启用空闲看门狗：
+
+- **带宽配额**：节点级共享令牌桶同时作用于 ingress / relay / endpoint 的 copy 路径；支持 5% burst、多流公平共享、大流不长时间阻塞小流；
+- **流空闲超时**：代理 stream 双向无读写超过阈值即关闭并释放本地连接（结构化日志 `relay stream idle timeout` + 指标 `relay.idle_timeouts_total`）；
+  有读写活动会刷新计时，活跃长流不被误杀；yamux keepalive 独立于流空闲；
+- **写超时**：OPEN 应答/拒绝帧写阻塞上限收口到 `open_timeout_ms`；
+- **指标**：`relay.throttle_events_total`（限速等待触发次数）、`relay.idle_timeouts_total`（空闲超时关闭流数）；
+- **QUIC/UDP**：本单仅产出 ADR（manage-agent/docs/adr/0001-relay-quic-udp.md），不引入 quic-go、不切换默认传输，建议单独立项做丢包场景实测 spike。
+
 ### 端到端内层加密（A↔D，默认关）
 
 逐跳 mTLS 只保护每一条链路，中间节点 B/C 仍能看到 OPEN 之后的明文业务流。需要跨不可信中继保密时，
@@ -197,7 +208,7 @@ relay:
    - 高可用（默认关）：HA 双上游主备开关与 failback 自动回切开关；链路行增加 `priority`（HA 开启时生效）；
    - 暴露服务（端点）：服务名、本地地址、允许来源前缀（逗号分隔）；
    - 入口转发（入口）：本地监听、目标节点前缀、目标服务名；
-   - 限额：并发 stream 上限（1–65535）、最大跳数（1–64）、OPEN 超时毫秒；
+   - 限额：并发 stream 上限（1–65535）、最大跳数（1–64）、OPEN 超时毫秒；节点带宽上限（Mbps，0=不限）与流空闲超时（毫秒，0=关闭）；
    - 逐跳 TLS：`ca_file` / `cert_file` / `key_file` / `server_name`（三项全填或全空）；
    - 端到端内层加密（默认关）：总开关开启后填写内层 TLS 的 `ca_file` / `cert_file` / `key_file` / `server_name`，
      并分别勾选入口 `ingress` 与端点 `expose` 条目的 E2E（两端必须同时勾选）；
@@ -414,7 +425,9 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
   验证后自动恢复并确认入口 HTTP 200；
 - `ha=true`（CLI `--ha`）：C→B 配置双上游主备（主链路经过可杀的宿主机 TCP 代理，备链路直连），smoke 后杀代理验证
   备链路 <1s 接管（入口 HTTP 200 + `relay.failovers_total`/`relay.active_uplink_priority` 遥测），再重启代理确认
-  failback=false 不自动回切且备链路持续可用。
+  failback=false 不自动回切且备链路持续可用；
+- `flow=true`（CLI `--flow`）：入口 A 设置 4Mbps 带宽上限与 500ms 流空闲超时，验证 200KB 大流限速且 1KB 小流快速穿插、
+  静默连接约 500ms 被关闭、慢速分片活跃请求跨多个空闲周期仍返回 200，并确认遥测 `relay.throttle_events_total`/`relay.idle_timeouts_total` > 0。
 
 结果写入 run summary，并上传 artifact（`summary.json`、`summary.md`、`perf-loadtest.json`、
 `perf-memory.log`、`streams-metrics.json`、各容器日志，保留 90 天）。
@@ -427,6 +440,7 @@ bash scripts/e2e/relay-fullchain.sh --mode failover
 bash scripts/e2e/relay-fullchain.sh --mode perf --streams 1000 --duration 10s
 bash scripts/e2e/relay-fullchain.sh --mode smoke --e2e      # 开启端到端内层加密 + 负向验证
 bash scripts/e2e/relay-fullchain.sh --mode smoke --ha       # 开启双上游主备故障切换验证
+bash scripts/e2e/relay-fullchain.sh --mode smoke --flow     # 开启带宽限速/流空闲超时验证
 # 调试：--keep 保留栈与工作目录；已预先构建/加载 ghcr.io/tuxbuddy/*:latest 时可设 RELAY_SKIP_BUILD=1
 ```
 
@@ -454,6 +468,8 @@ CI 为 `relay-fullchain-ci`），并在有旧数据卷时默认拒绝以防误�
 | `relay.reconnects_total` | counter | - | 上游链路重连尝试次数 |
 | `relay.failovers_total` | counter | - | 主备链路切换（故障接管/回切）累计次数（HA） |
 | `relay.active_uplink_priority` | gauge | - | 当前 active 上游父链路 priority（0 最高；无 active 父链路或未开启 HA 为 -1） |
+| `relay.throttle_events_total` | counter | - | 节点级带宽限速触发的读等待累计次数 |
+| `relay.idle_timeouts_total` | counter | - | 因流空闲超时被关闭的代理 stream 累计数 |
 | `relay.bytes_rx_total` | counter | - | 隧道 stream 读入字节数 |
 | `relay.bytes_tx_total` | counter | - | 隧道 stream 写出字节数 |
 

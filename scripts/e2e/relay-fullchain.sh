@@ -19,6 +19,7 @@
 #   --duration D     压测时长（Go duration，默认 10s）
 #   --e2e            开启 A↔D 内层 TLS 加密（smoke 后自动跑两端不一致/错误 CA 负向验证）
 #   --ha             开启 C→B 双上游主备（主链路经可杀 TCP 代理；smoke 后验证 <1s 故障切换与不回切）
+#   --flow           开启流控演练：入口 A 限速/空闲超时（smoke 后验证限速公平、空闲关闭与活跃流不误杀）
 #   --keep           保留栈与工作目录以便排查（打印清理命令）
 #
 # 组网（D1 选择 A：compose 多容器真实进程）：
@@ -43,6 +44,9 @@ STREAMS=1000
 DURATION="10s"
 E2E=0
 HA=0
+FLOW=0
+FLOW_BANDWIDTH_MBPS="${FLOW_BANDWIDTH_MBPS:-4}"
+FLOW_IDLE_MS="${FLOW_IDLE_MS:-500}"
 KEEP=0
 
 while [ $# -gt 0 ]; do
@@ -52,8 +56,9 @@ while [ $# -gt 0 ]; do
         --duration) DURATION="${2:?--duration 需要时长（如 10s）}"; shift 2 ;;
         --e2e)      E2E=1; shift ;;
         --ha)       HA=1; shift ;;
+        --flow)     FLOW=1; shift ;;
         --keep)     KEEP=1; shift ;;
-        *) echo "未知参数：$1（支持 --mode smoke|failover|perf|all --streams N --duration 10s --e2e --ha --keep）" >&2; exit 1 ;;
+        *) echo "未知参数：$1（支持 --mode smoke|failover|perf|all --streams N --duration 10s --e2e --ha --flow --keep）" >&2; exit 1 ;;
     esac
 done
 case "$MODE" in
@@ -91,6 +96,8 @@ HA_PROXY_ADDR="host.docker.internal:${HA_PROXY_PORT}"
 HA_PROXY_PID=""
 HA_FAILOVER_FILE=""
 HA_METRICS_FILE=""
+FLOW_CHECK_FILE=""
+FLOW_METRICS_FILE=""
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$OUT_ROOT/$TS-$MODE"
@@ -376,6 +383,9 @@ fi
 if [ "$HA" = 1 ]; then
     CREATE_ARGS+=(--ha --ha-proxy-addr "$HA_PROXY_ADDR")
 fi
+if [ "$FLOW" = 1 ]; then
+    CREATE_ARGS+=(--flow-bandwidth-mbps "$FLOW_BANDWIDTH_MBPS" --flow-idle-ms "$FLOW_IDLE_MS")
+fi
 python3 "$API_HELPER" create-apply "${CREATE_ARGS[@]}" \
     >"$OUT_DIR/apply.log" 2>&1 \
     || { cat "$OUT_DIR/apply.log" >&2; collect_logs; die "relay 节点创建/下发失败（详见 $OUT_DIR/apply.log）"; }
@@ -484,6 +494,29 @@ if [ "$HA" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
     fi
     if [ "$FAILURES" = 0 ]; then
         HA_OK=1
+    fi
+fi
+
+# ---- 8d. 流控：节点级带宽上限 + 流空闲超时 + 活跃流不误杀 ----
+if [ "$FLOW" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
+    echo "== 8d. 流控：A 带宽上限 ${FLOW_BANDWIDTH_MBPS}Mbps / 空闲超时 ${FLOW_IDLE_MS}ms =="
+    FLOW_CHECK_FILE="$OUT_DIR/flow-check.json"
+    FLOW_METRICS_FILE="$OUT_DIR/flow-metrics.json"
+    if python3 "$API_HELPER" flow-check --url "$ENTRY_URL" \
+        --bandwidth-mbps "$FLOW_BANDWIDTH_MBPS" --idle-ms "$FLOW_IDLE_MS" \
+        --out "$FLOW_CHECK_FILE" >"$OUT_DIR/flow-check.log" 2>&1; then
+        ok "流控行为验证通过：$(tr -d '\n' <"$OUT_DIR/flow-check.log")"
+    else
+        cat "$OUT_DIR/flow-check.log" >&2
+        fail "流控验证失败（详见 flow-check.log）"
+    fi
+    if python3 "$API_HELPER" flow-metrics-wait --base "$CP_URL" --token "$ADMIN_TOKEN" \
+        --project "$PROJECT_ID" --agent-a "$AGENT_A" --timeout 25 \
+        --out "$FLOW_METRICS_FILE" >"$OUT_DIR/flow-metrics.log" 2>&1; then
+        ok "遥测记录流控事件：$(tr -d '\n' <"$OUT_DIR/flow-metrics.log")"
+    else
+        cat "$OUT_DIR/flow-metrics.log" >&2
+        fail "25s 内未观测到流控遥测（throttle_events_total/idle_timeouts_total >= 1）"
     fi
 fi
 
@@ -666,6 +699,7 @@ python3 "$API_HELPER" summary --out-dir "$OUT_DIR" --mode "$MODE" \
     --agents "$OUT_DIR/agents.json" --nodes "$OUT_DIR/nodes.json" \
     --e2e "$E2E" --e2e-negative "$E2E_NEG_FILE" \
     --ha "$HA" --ha-failover "$HA_FAILOVER_FILE" --ha-metrics "$HA_METRICS_FILE" \
+    --flow "$FLOW" --flow-check "$FLOW_CHECK_FILE" --flow-metrics "$FLOW_METRICS_FILE" \
     >"$OUT_DIR/summary.out" 2>&1 || fail "生成 summary 失败"
 if [ -f "$OUT_DIR/summary.md" ]; then
     cat "$OUT_DIR/summary.md"
@@ -678,4 +712,4 @@ if [ "$FAILURES" -gt 0 ]; then
     echo "== 中继全链路演练失败：${FAILURES} 项（现场：${OUT_DIR}）=="
     exit 1
 fi
-echo "== 中继全链路演练通过（mode=${MODE} e2e=${E2E} ha=${HA}；留档：${OUT_DIR}/summary.json）=="
+echo "== 中继全链路演练通过（mode=${MODE} e2e=${E2E} ha=${HA} flow=${FLOW}；留档：${OUT_DIR}/summary.json）=="

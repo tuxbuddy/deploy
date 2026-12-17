@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -147,7 +148,8 @@ def cmd_wait_agents(args: argparse.Namespace) -> int:
 
 
 def relay_payloads(project_id: int, agents: dict[str, Any], e2e: bool = False,
-                   ha: bool = False, ha_proxy_addr: str = "") -> dict[str, dict[str, Any]]:
+                   ha: bool = False, ha_proxy_addr: str = "",
+                   flow_bandwidth_mbps: float = 0.0, flow_idle_ms: int = 0) -> dict[str, dict[str, Any]]:
     limits = {"max_streams": 2048, "hop_limit": 16, "open_timeout_ms": 5000}
     telemetry = {"enabled": True, "push_interval": "2s"}
 
@@ -180,28 +182,32 @@ def relay_payloads(project_id: int, agents: dict[str, Any], e2e: bool = False,
             "agent_id": agents["a"]["agent_id"], "name": "relay-a-ingress", "node_id": "/chain/a",
             "enabled": True, "listen": "0.0.0.0:19443", "links": [], "expose": [],
             "ingress": [{"listen": "0.0.0.0:18090", "target": "/chain/a/b/c/d", "service": "http", **({"e2e": True} if e2e else {})}],
-            "limits": limits, "tls": tls("a"), "telemetry": telemetry, "e2e": e2e_cfg("a", e2e),
+            "limits": dict(limits), "tls": tls("a"), "telemetry": telemetry, "e2e": e2e_cfg("a", e2e),
         },
         "b": {
             "agent_id": agents["b"]["agent_id"], "name": "relay-b", "node_id": "/chain/a/b",
             "enabled": True, "listen": "0.0.0.0:19443",
             "links": [{"peer_id": "/chain/a", "addr": "relay-a:19443", "dial": "self"}],
-            "expose": [], "ingress": [], "limits": limits, "tls": tls("b"), "telemetry": telemetry, "e2e": e2e_cfg("b", False),
+            "expose": [], "ingress": [], "limits": dict(limits), "tls": tls("b"), "telemetry": telemetry, "e2e": e2e_cfg("b", False),
         },
         "c": {
             "agent_id": agents["c"]["agent_id"], "name": "relay-c", "node_id": "/chain/a/b/c",
             "enabled": True, "listen": "0.0.0.0:19443",
             "links": [{"peer_id": "/chain/a/b", "addr": "relay-b:19443", "dial": "self"}],
-            "expose": [], "ingress": [], "limits": limits, "tls": tls("c"), "telemetry": telemetry, "e2e": e2e_cfg("c", False),
+            "expose": [], "ingress": [], "limits": dict(limits), "tls": tls("c"), "telemetry": telemetry, "e2e": e2e_cfg("c", False),
         },
         "d": {
             "agent_id": agents["d"]["agent_id"], "name": "relay-d-endpoint", "node_id": "/chain/a/b/c/d",
             "enabled": True, "listen": "",
             "links": [{"peer_id": "/chain/a/b/c", "addr": "relay-c:19443", "dial": "self"}],
             "expose": [{"name": "http", "addr": "relay-echo:8080", "allow_from": ["/chain/a"], **({"e2e": True} if e2e else {})}],
-            "ingress": [], "limits": limits, "tls": tls("d"), "telemetry": telemetry, "e2e": e2e_cfg("d", e2e),
+            "ingress": [], "limits": dict(limits), "tls": tls("d"), "telemetry": telemetry, "e2e": e2e_cfg("d", e2e),
         },
     }
+    if flow_bandwidth_mbps > 0 or flow_idle_ms > 0:
+        # 流控演练（manage-agent#105）：在入口 A 设置节点级带宽上限/流空闲超时。
+        payloads["a"]["limits"]["bandwidth_mbps"] = flow_bandwidth_mbps
+        payloads["a"]["limits"]["idle_timeout_ms"] = flow_idle_ms
     if ha:
         # 双上游主备（manage-agent#104）：C 拨号 B 的主链路经可杀 TCP 代理（priority 0），
         # 备链路直连 relay-b:19443（priority 1）；B 作为父节点也需开启 HA 以保留备 session。
@@ -220,7 +226,8 @@ def cmd_create_apply(args: argparse.Namespace) -> int:
     setup = json.load(open(args.setup, encoding="utf-8"))
     agents = json.load(open(args.agents, encoding="utf-8"))["agents"]
     base, token, project_id = setup["base"], setup["token"], setup["project_id"]
-    payloads = relay_payloads(project_id, agents, e2e=args.e2e, ha=args.ha, ha_proxy_addr=args.ha_proxy_addr)
+    payloads = relay_payloads(project_id, agents, e2e=args.e2e, ha=args.ha, ha_proxy_addr=args.ha_proxy_addr,
+                              flow_bandwidth_mbps=args.flow_bandwidth_mbps, flow_idle_ms=args.flow_idle_ms)
     nodes: dict[str, Any] = {}
     tasks: dict[str, Any] = {}
     for name in ["a", "b", "c", "d"]:
@@ -362,6 +369,154 @@ def probe_until_code(entry_url: str, base: str, token: str, project: int, agent_
             return True, status, err, seen, ""
         time.sleep(1)
     return False, last_status, last_err, seen, f"timeout waiting result={code}"
+
+
+def cmd_flow_check(args: argparse.Namespace) -> int:
+    base_url = args.url.rstrip("/")
+    parsed = urllib.parse.urlparse(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 80
+    result: dict[str, Any] = {
+        "ok": False,
+        "bandwidth_mbps": args.bandwidth_mbps,
+        "idle_ms": args.idle_ms,
+        "bandwidth": {},
+        "idle": {},
+        "active": {},
+    }
+
+    def download(path: str) -> dict[str, Any]:
+        start = time.monotonic()
+        req = urllib.request.Request(base_url + path, headers={"Connection": "close"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = resp.read()
+            return {"status": resp.status, "bytes": len(body),
+                    "elapsed_ms": round((time.monotonic() - start) * 1000.0, 2)}
+
+    # 1) 大流限速 + 小流穿插：4Mbps 下 200KB 预期约 350ms；1KB 小流应快速完成。
+    big: dict[str, Any] = {}
+    big_err: list[str] = []
+
+    def run_big() -> None:
+        try:
+            big.update(download("/bytes/204800"))
+        except Exception as exc:
+            big_err.append(str(exc))
+
+    th = threading.Thread(target=run_big, daemon=True)
+    th.start()
+    time.sleep(0.08)
+    small = download("/bytes/1024")
+    th.join(timeout=20)
+    rate_limit = args.bandwidth_mbps * 1e6 / 8.0
+    big_elapsed_ms = float(big.get("elapsed_ms") or 0)
+    big_rate = (big.get("bytes") or 0) / (big_elapsed_ms / 1000.0) if big_elapsed_ms > 0 else 0
+    bandwidth_ok = (
+        not big_err
+        and big.get("status") == 200 and big.get("bytes") == 204800
+        and small.get("status") == 200 and small.get("bytes") == 1024
+        and big_elapsed_ms >= 150
+        and big_rate <= rate_limit * 1.8
+        and small["elapsed_ms"] <= 400
+    )
+    result["bandwidth"] = {
+        "ok": bandwidth_ok,
+        "big": big, "big_error": big_err, "big_rate_bps": round(big_rate, 2),
+        "small": small, "limit_bps": rate_limit,
+        "big_elapsed_ms": big_elapsed_ms, "small_elapsed_ms": small["elapsed_ms"],
+    }
+
+    # 2) 静默 stream 在 idle_ms 后被关闭（客户端收到 EOF/错误）。
+    idle_elapsed_ms = 0.0
+    idle_closed = False
+    idle_err = ""
+    try:
+        sock = socket.create_connection((host, port), timeout=5)
+        sock.settimeout(max(1.0, args.idle_ms / 1000.0 + 2.0))
+        start = time.monotonic()
+        try:
+            while True:
+                data = sock.recv(1024)
+                if not data:
+                    idle_closed = True
+                    break
+        except OSError as exc:
+            idle_closed = True
+            idle_err = str(exc)
+        finally:
+            idle_elapsed_ms = (time.monotonic() - start) * 1000.0
+            sock.close()
+    except Exception as exc:
+        idle_err = str(exc)
+    idle_ok = (idle_closed
+               and idle_elapsed_ms >= args.idle_ms * 0.5
+               and idle_elapsed_ms <= args.idle_ms + 2500)
+    result["idle"] = {"ok": idle_ok, "closed": idle_closed, "error": idle_err,
+                      "elapsed_ms": round(idle_elapsed_ms, 2)}
+
+    # 3) 活跃 stream：跨多个 idle 周期的慢速分片请求（每片间隔 < idle_ms）不应被误杀。
+    active_status = 0
+    active_body_len = 0
+    active_elapsed_ms = 0.0
+    active_err = ""
+    try:
+        sock = socket.create_connection((host, port), timeout=5)
+        sock.settimeout(6)
+        lines = [b"GET /bytes/16 HTTP/1.1\r\n", b"Host: relay-echo\r\n", b"User-Agent: flow-check\r\n",
+                 b"Accept: */*\r\n", b"Connection: close\r\n", b"\r\n"]
+        step = max(0.02, args.idle_ms / 1000.0 / 4.0)
+        start = time.monotonic()
+        for line in lines:
+            sock.sendall(line)
+            time.sleep(step)
+        raw = b""
+        while True:
+            try:
+                chunk = sock.recv(4096)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            raw += chunk
+        active_elapsed_ms = (time.monotonic() - start) * 1000.0
+        if raw.startswith(b"HTTP/1.") and b" 200 " in raw.split(b"\r\n", 1)[0]:
+            active_status = 200
+        active_body_len = len(raw)
+        sock.close()
+    except Exception as exc:
+        active_err = str(exc)
+    active_ok = (active_status == 200 and active_err == ""
+                 and active_elapsed_ms >= args.idle_ms
+                 and active_body_len >= 16)
+    result["active"] = {"ok": active_ok, "status": active_status,
+                        "response_bytes": active_body_len, "error": active_err,
+                        "elapsed_ms": round(active_elapsed_ms, 2)}
+
+    result["ok"] = bandwidth_ok and idle_ok and active_ok
+    write_json(args.out, result)
+    print(json.dumps(result, ensure_ascii=False))
+    if not result["ok"]:
+        raise RuntimeError("flow-check assertions failed (see output json)")
+    return 0
+
+
+def cmd_flow_metrics_wait(args: argparse.Namespace) -> int:
+    deadline = time.time() + args.timeout
+    snapshot: dict[str, Any] = {}
+    while time.time() < deadline:
+        throttle = metric_max_value(metric_rows(args.base, args.token, args.project,
+                                                 args.agent_a, "relay.throttle_events_total"))
+        idle = metric_max_value(metric_rows(args.base, args.token, args.project,
+                                             args.agent_a, "relay.idle_timeouts_total"))
+        snapshot = {"throttle_events_total": throttle, "idle_timeouts_total": idle,
+                    "timeout": args.timeout}
+        if throttle >= 1 and idle >= 1:
+            write_json(args.out, snapshot)
+            print(json.dumps(snapshot, ensure_ascii=False))
+            return 0
+        time.sleep(1)
+    write_json(args.out, snapshot)
+    raise RuntimeError(f"flow-metrics-wait timeout: {snapshot}")
 
 
 def cmd_e2e_negative(args: argparse.Namespace) -> int:
@@ -769,6 +924,11 @@ def cmd_summary(args: argparse.Namespace) -> int:
             "failover": read_json(args.ha_failover) if args.ha_failover else None,
             "metrics": read_json(args.ha_metrics) if args.ha_metrics else None,
         },
+        "flow": {
+            "enabled": args.flow == "1",
+            "check": read_json(args.flow_check) if args.flow_check else None,
+            "metrics": read_json(args.flow_metrics) if args.flow_metrics else None,
+        },
         "topology": {
             "agents": agents.get("agents") if isinstance(agents, dict) else None,
             "nodes": nodes.get("nodes") if isinstance(nodes, dict) else None,
@@ -803,6 +963,15 @@ def cmd_summary(args: argparse.Namespace) -> int:
                      f"c_active_priority={ha_metrics.get('c_active_priority', '-')} "
                      f"c_failovers={ha_metrics.get('c_failovers_total', '-')} "
                      f"b_failovers={ha_metrics.get('b_failovers_total', '-')}")
+    if args.flow == "1":
+        fc = (summary.get("flow") or {}).get("check") or {}
+        fm = (summary.get("flow") or {}).get("metrics") or {}
+        lines.append(f"- flow: enabled=true check_ok={fc.get('ok', '-')} "
+                     f"big_ms={((fc.get('bandwidth') or {}).get('big_elapsed_ms', '-'))} "
+                     f"small_ms={((fc.get('bandwidth') or {}).get('small_elapsed_ms', '-'))} "
+                     f"idle_close_ms={((fc.get('idle') or {}).get('elapsed_ms', '-'))} "
+                     f"throttle_events={fm.get('throttle_events_total', '-')} "
+                     f"idle_timeouts={fm.get('idle_timeouts_total', '-')}")
     if args.perf_ran == "1" and perf:
         lat = perf.get("latency_ms") or {}
         lines += [
@@ -852,6 +1021,8 @@ def main() -> int:
     p.add_argument("--e2e", action="store_true", help="启用 A↔D 内层 TLS 加密（ingress/expose e2e=true）")
     p.add_argument("--ha", action="store_true", help="启用 C→B 双上游主备（links priority + ha.enabled）")
     p.add_argument("--ha-proxy-addr", default="", help="主链路代理地址（C 容器视角，如 host.docker.internal:19445）")
+    p.add_argument("--flow-bandwidth-mbps", type=float, default=0.0, help="流控演练：入口 A 节点带宽上限 Mbps")
+    p.add_argument("--flow-idle-ms", type=int, default=0, help="流控演练：入口 A 单 stream 空闲超时毫秒")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_create_apply)
 
@@ -879,6 +1050,22 @@ def main() -> int:
     p.add_argument("--timeout", type=int, default=25)
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_metrics_ha_wait)
+
+    p = sub.add_parser("flow-check")
+    p.add_argument("--url", required=True)
+    p.add_argument("--bandwidth-mbps", type=float, required=True)
+    p.add_argument("--idle-ms", type=int, required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_flow_check)
+
+    p = sub.add_parser("flow-metrics-wait")
+    p.add_argument("--base", required=True)
+    p.add_argument("--token", required=True)
+    p.add_argument("--project", type=int, required=True)
+    p.add_argument("--agent-a", type=int, required=True)
+    p.add_argument("--timeout", type=int, default=25)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_flow_metrics_wait)
 
     p = sub.add_parser("e2e-negative")
     p.add_argument("--setup", required=True)
@@ -937,6 +1124,9 @@ def main() -> int:
     p.add_argument("--ha", default="0")
     p.add_argument("--ha-failover", default="")
     p.add_argument("--ha-metrics", default="")
+    p.add_argument("--flow", default="0")
+    p.add_argument("--flow-check", default="")
+    p.add_argument("--flow-metrics", default="")
     p.set_defaults(func=cmd_summary)
 
     args = parser.parse_args()
