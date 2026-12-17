@@ -89,7 +89,7 @@ echo "== compose/chart YAML 可解析（有 pyyaml 才跑）=="
 if python3 -c 'import yaml' >/dev/null 2>&1; then
     python3 - <<'EOF' && ok "YAML 解析" || fail "YAML 解析"
 import yaml, sys
-for f in ["docker/compose.yaml"]:
+for f in ["docker/compose.yaml", "docker/compose.relay.yaml"]:
     yaml.safe_load(open(f))
 EOF
 else
@@ -262,6 +262,11 @@ expect_fail "restore sha256 不匹配拦截" "sha256" \
 echo "== outage-drill.sh 错误路径（无 docker 依赖的参数面）=="
 expect_fail "drill 未知参数被拒"     "未知参数"   bash scripts/e2e/outage-drill.sh --bogus
 expect_fail "drill 非法 window 被拒" "只支持"     bash scripts/e2e/outage-drill.sh --window 5min
+
+echo "== relay-fullchain.sh 错误路径（参数面，无 docker 依赖）=="
+expect_fail "relay-fc 未知参数被拒"     "未知参数"   bash scripts/e2e/relay-fullchain.sh --bogus
+expect_fail "relay-fc 非法 mode 被拒"   "只支持"     bash scripts/e2e/relay-fullchain.sh --mode bogus
+expect_fail "relay-fc streams 非正整数"  "需要正整数" bash scripts/e2e/relay-fullchain.sh --mode perf --streams 0
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "== 自测失败：$FAILURES 项 =="

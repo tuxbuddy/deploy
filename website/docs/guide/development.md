@@ -24,6 +24,18 @@ cd ../website && npm run build   # 含文档同步与空链接检查
 
 CI（GitHub Actions）跑同一套断言 + 多发行版容器 E2E + chart lint/template。
 
+### 中继全链路演练（dispatch-only）
+
+四节点真实进程链演练不进 PR 门禁，需要手动触发 GitHub Actions → `relay-fullchain`
+（`mode=smoke|failover|perf|all`，perf 可配 `streams`/`duration`）；本地直接运行：
+
+```bash
+bash scripts/e2e/relay-fullchain.sh --mode smoke        # 也支持 failover / perf / all
+```
+
+要求 docker + compose v2 + curl + python3 + openssl（perf 另需 go）；产物落在
+`scripts/e2e/relay-out/<时间>-<mode>/`（已忽略入库）。细节见 [docs/relay.md](relay.md) 第 7.1 节。
+
 ### 脚本约定
 
 `set -euo pipefail`；stdout 只出数据，日志/报错一律 stderr；固定退出码；幂等可重跑。Bash 3.2 兼容：变量后紧跟非 ASCII 字符时必须写 `${var}`（bash 3.2 会把后续 UTF-8 字节吞进变量名）。

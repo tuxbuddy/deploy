@@ -350,7 +350,43 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
 
 如果第 5 步失败：先看 `/tmp/relay-lab/{a,b,c,d}.log`，常见原因是未 `set -euo pipefail` 导致某节点提前退出、端口占用、证书 SAN 与 `server_name` 不匹配，或 `node_id` 前缀关系写错。
 
-生产/控制面路径（页面下发 → agent configure → 插件重启 → 四节点组网）已在线上四节点链验证；完整链路自动化演练见 [manage#20](https://github.com/tuxbuddy/manage/issues/20)。
+生产/控制面路径（页面下发 → agent configure 热重载 → 四节点组网）已在线上四节点链验证，并由下面的自动化演练持续覆盖。
+
+### 7.1 自动化全链路演练（compose 多容器，dispatch-only）
+
+[manage#20](https://github.com/tuxbuddy/manage/issues/20) 提供真实全链路自动化演练：
+`manage-service` 控制面 + 4 个独立 `manage-agent` 容器（A 入口 / B、C 中继 / D 端点）
++ `relay-echo` HTTP 端点；脚本经控制台 API 创建 4 条 relay 节点配置并 apply
+（真实 `plugin_action configure` 热重载），再验证入口 HTTP、杀中间节点 failover 与
+单 yamux 会话 1000 并发流压测。
+
+**手动触发（GitHub Actions）**：Actions → `relay-fullchain` → Run workflow：
+
+- `mode=smoke`：四节点真实进程链 HTTP 200（目标 <3min）；
+- `mode=failover`：杀 `relay-c` → 入口明确失败（遥测 `relay.open_total{result=no_route|unreachable}`）→ 重启 C 后自动恢复；
+- `mode=perf`：`streams`（默认 1000）条长连接并发流持续 `duration`（默认 10s），记录 QPS / 吞吐 / p50/p95/p99 / 容器峰值内存；
+- `mode=all`：依次执行以上三段。
+
+结果写入 run summary，并上传 artifact（`summary.json`、`summary.md`、`perf-loadtest.json`、
+`perf-memory.log`、`streams-metrics.json`、各容器日志，保留 90 天）。
+
+**本地运行**（需要 docker + compose v2 + curl + python3 + openssl；perf 需要 go）：
+
+```bash
+bash scripts/e2e/relay-fullchain.sh --mode smoke
+bash scripts/e2e/relay-fullchain.sh --mode failover
+bash scripts/e2e/relay-fullchain.sh --mode perf --streams 1000 --duration 10s
+# 调试：--keep 保留栈与工作目录；已预先构建/加载 ghcr.io/tuxbuddy/*:latest 时可设 RELAY_SKIP_BUILD=1
+```
+
+脚本复用 `docker/compose.yaml` 与 `docker/compose.relay.yaml`（profile `relay`），
+不会启动默认栈的 console/AI；演练栈使用独立 compose 项目名（默认 `relay-fullchain`，
+CI 为 `relay-fullchain-ci`），并在有旧数据卷时默认拒绝以防误清真实数据。
+
+> 压测实现要点：`manage-service/cmd/relayload` 每个 worker 建立一条长连接
+> （对应一条 yamux stream）并持续发 keep-alive 请求；relay 节点 yamux
+> `AcceptBacklog` 按 `limits.max_streams` 放大（默认 ≥2048），避免单会话突发
+> 1k 并发流时触发 yamux 默认 256 backlog 的 RST。
 
 ## 8. 运行态指标与日志
 

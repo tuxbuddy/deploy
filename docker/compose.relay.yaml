@@ -1,0 +1,72 @@
+# 中继四节点全链路演练 overlay（tuxbuddy/manage#20）——仅配合 scripts/e2e/relay-fullchain.sh 使用：
+#   docker compose -p <project> --env-file .env -f compose.yaml -f compose.relay.yaml --profile relay ...
+#
+# 四个独立 manage-agent 容器（A 入口 / B、C 中继 / D 端点），各自运行真实
+# manage-agent 进程并经控制面 API 下发 relay 插件配置；D 的 expose 指向独立
+# relay-echo 容器（Go HTTP echo，抗 1k 并发）。默认不激活 profile relay，
+# 不影响常规 compose 栈。脚本通过环境变量注入每轮随机 MAC、配置目录与证书目录。
+services:
+  relay-a:
+    image: ghcr.io/tuxbuddy/manage-agent:latest
+    profiles: ["relay"]
+    mac_address: "${RELAY_A_MAC:-02:42:ac:11:00:0a}"
+    volumes:
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-a-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
+    ports:
+      - "${RELAY_ENTRY_PORT:-18090}:18090"
+    depends_on:
+      manage-service:
+        condition: service_healthy
+      relay-echo:
+        condition: service_started
+    # failover 档需要可控地让 C 节点保持停止：不自动重启（脚本显式 docker start）。
+    restart: "no"
+
+  relay-b:
+    image: ghcr.io/tuxbuddy/manage-agent:latest
+    profiles: ["relay"]
+    mac_address: "${RELAY_B_MAC:-02:42:ac:11:00:0b}"
+    volumes:
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-b-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
+    depends_on:
+      manage-service:
+        condition: service_healthy
+    restart: "no"
+
+  relay-c:
+    image: ghcr.io/tuxbuddy/manage-agent:latest
+    profiles: ["relay"]
+    mac_address: "${RELAY_C_MAC:-02:42:ac:11:00:0c}"
+    volumes:
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-c-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
+    depends_on:
+      manage-service:
+        condition: service_healthy
+    restart: "no"
+
+  relay-d:
+    image: ghcr.io/tuxbuddy/manage-agent:latest
+    profiles: ["relay"]
+    mac_address: "${RELAY_D_MAC:-02:42:ac:11:00:0d}"
+    volumes:
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-d-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
+    depends_on:
+      manage-service:
+        condition: service_healthy
+      relay-echo:
+        condition: service_started
+    restart: "no"
+
+  relay-echo:
+    image: ghcr.io/tuxbuddy/relay-echo:latest
+    profiles: ["relay"]
+    build:
+      context: ./relay-echo
+      dockerfile: Dockerfile
+    expose:
+      - "8080"
+    restart: unless-stopped

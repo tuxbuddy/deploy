@@ -280,6 +280,13 @@ jobs:
           ! grep -q 'manage-frontend' /tmp/compose-edge.yaml
           ! grep -q 'ai-service' /tmp/compose-edge.yaml
           ! docker compose --env-file .env.ci -f compose.yaml -f compose.edge.yaml config | grep -q 'manage-agent'
+          # ===== 中继全链路演练 overlay（manage#20）：profile relay 双闸门；默认不出现 =====
+          docker compose --env-file .env.ci -f compose.yaml -f compose.relay.yaml config > /tmp/compose-relay-off.yaml
+          ! grep -q 'relay-a' /tmp/compose-relay-off.yaml
+          docker compose --env-file .env.ci -f compose.yaml -f compose.relay.yaml --profile relay config > /tmp/compose-relay.yaml
+          grep -q 'relay-a' /tmp/compose-relay.yaml
+          grep -q 'relay-echo' /tmp/compose-relay.yaml
+          grep -q 'mac_address' /tmp/compose-relay.yaml
           # ===== 监控档（issue #10）：overlay + profile 双闸门；不激活默认不变 =====
           docker compose --env-file .env.ci -f compose.yaml -f compose.monitoring.yaml --profile monitoring config > /tmp/compose-monitoring.yaml
           # 版本钉死（防 latest 漂移）+ 资源预算（mem_limit 声明）渲染到位

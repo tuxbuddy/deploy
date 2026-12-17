@@ -1,0 +1,84 @@
+# 中继四节点全链路演练（tuxbuddy/manage#20）——**仅 workflow_dispatch 手动触发**：
+# 不进 push/PR 门禁、不进 nightly；结果写入 run summary 并上传 artifact（90 天）。
+#
+# 档位（inputs.mode）：
+#   smoke     四节点真实进程链 HTTP 200（目标 <3min）
+#   failover  杀 relay-c → 入口明确失败（no_route/unreachable）→ 重启恢复
+#   perf      单 yamux 会话 streams（默认 1000）并发流压测 → 吞吐/p99/内存
+#   all       依次执行以上三段
+#
+# 镜像策略同 fullchain-e2e / outage-drill：ghcr 包私有，CI 一律从兄弟仓源码自建
+# （manage / manage-service / manage-agent 三仓；console/AI 不参与本演练）。
+name: relay-fullchain
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 演练档位（smoke / failover / perf / all）
+        type: choice
+        required: false
+        default: smoke
+        options:
+          - smoke
+          - failover
+          - perf
+          - all
+      streams:
+        description: perf 档并发流数（单 yamux 会话活跃 stream 数）
+        type: string
+        required: false
+        default: '1000'
+      duration:
+        description: perf 档压测时长（Go duration，如 10s / 30s）
+        type: string
+        required: false
+        default: '10s'
+
+permissions:
+  contents: read
+
+jobs:
+  relay-fullchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: manage
+      - name: 检出兄弟仓（镜像与压测工具源码）
+        uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-service
+          path: manage-service
+      - uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-agent
+          path: manage-agent
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: manage-service/go.mod
+          cache-dependency-path: manage-service/go.sum
+
+      - name: 中继全链路演练（compose 多容器真实进程）
+        working-directory: manage
+        env:
+          E2E_PROJECT: relay-fullchain-ci
+          E2E_WIPE_VOLUME: '1'
+          RELAY_ENTRY_PORT: '18090'
+        run: |
+          set -euo pipefail
+          bash scripts/e2e/relay-fullchain.sh \
+            --mode "${{ inputs.mode }}" \
+            --streams "${{ inputs.streams }}" \
+            --duration "${{ inputs.duration }}"
+
+      - name: 归档演练现场（summary.json/md、perf 指标、内存采样、容器日志）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-fullchain-${{ inputs.mode }}-${{ github.run_id }}
+          path: |
+            manage/scripts/e2e/relay-out/
+          if-no-files-found: error
+          retention-days: 90
