@@ -18,6 +18,7 @@
 #   --streams N      并发流数（默认 1000）
 #   --duration D     压测时长（Go duration，默认 10s）
 #   --e2e            开启 A↔D 内层 TLS 加密（smoke 后自动跑两端不一致/错误 CA 负向验证）
+#   --ha             开启 C→B 双上游主备（主链路经可杀 TCP 代理；smoke 后验证 <1s 故障切换与不回切）
 #   --keep           保留栈与工作目录以便排查（打印清理命令）
 #
 # 组网（D1 选择 A：compose 多容器真实进程）：
@@ -41,6 +42,7 @@ MODE="smoke"
 STREAMS=1000
 DURATION="10s"
 E2E=0
+HA=0
 KEEP=0
 
 while [ $# -gt 0 ]; do
@@ -49,8 +51,9 @@ while [ $# -gt 0 ]; do
         --streams)  STREAMS="${2:?--streams 需要正整数}"; shift 2 ;;
         --duration) DURATION="${2:?--duration 需要时长（如 10s）}"; shift 2 ;;
         --e2e)      E2E=1; shift ;;
+        --ha)       HA=1; shift ;;
         --keep)     KEEP=1; shift ;;
-        *) echo "未知参数：$1（支持 --mode smoke|failover|perf|all --streams N --duration 10s --e2e --keep）" >&2; exit 1 ;;
+        *) echo "未知参数：$1（支持 --mode smoke|failover|perf|all --streams N --duration 10s --e2e --ha --keep）" >&2; exit 1 ;;
     esac
 done
 case "$MODE" in
@@ -77,6 +80,17 @@ command -v curl >/dev/null || { echo "需要 curl" >&2; exit 1; }
 command -v openssl >/dev/null || { echo "需要 openssl" >&2; exit 1; }
 [ -d "$ROOT/../manage-service" ] || { echo "缺少兄弟仓 ../manage-service（compose build 上下文）" >&2; exit 1; }
 [ -d "$ROOT/../manage-agent" ] || { echo "缺少兄弟仓 ../manage-agent（compose build 上下文）" >&2; exit 1; }
+
+pick_port() {
+    python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'
+}
+RELAY_B_TUNNEL_PORT="${RELAY_B_TUNNEL_PORT:-$(pick_port)}"
+export RELAY_B_TUNNEL_PORT
+HA_PROXY_PORT="${RELAY_HA_PROXY_PORT:-$(pick_port)}"
+HA_PROXY_ADDR="host.docker.internal:${HA_PROXY_PORT}"
+HA_PROXY_PID=""
+HA_FAILOVER_FILE=""
+HA_METRICS_FILE=""
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$OUT_ROOT/$TS-$MODE"
@@ -155,7 +169,41 @@ collect_logs() {
     done
 }
 
+stop_ha_proxy() {
+    if [ -n "${HA_PROXY_PID:-}" ]; then
+        kill "$HA_PROXY_PID" >/dev/null 2>&1 || true
+        wait "$HA_PROXY_PID" 2>/dev/null || true
+        HA_PROXY_PID=""
+    fi
+}
+
+start_ha_proxy() {
+    python3 "$API_HELPER" tcp-proxy --listen "0.0.0.0:${HA_PROXY_PORT}" \
+        --target "127.0.0.1:${RELAY_B_TUNNEL_PORT}" >>"$OUT_DIR/ha-proxy.log" 2>&1 &
+    HA_PROXY_PID=$!
+    local _i
+    for _i in $(seq 1 30); do
+        if python3 - "${HA_PROXY_PORT}" <<'PYEOF'
+import socket, sys
+s = socket.socket()
+s.settimeout(0.2)
+try:
+    s.connect(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PYEOF
+        then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
 cleanup_stack() {
+    stop_ha_proxy
     collect_logs
     if [ "$KEEP" = 1 ]; then
         echo "（--keep 已保留现场）工作目录：$WORK"
@@ -308,14 +356,25 @@ AGENT_D="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["agent
 ok "$(cat "$OUT_DIR/agents.log")"
 
 # ---- 7. 控制台 API 创建 4 个 relay 节点并 apply，等下发任务成功 ----
-if [ "$E2E" = 1 ]; then
+if [ "$E2E" = 1 ] && [ "$HA" = 1 ]; then
+    echo "== 7. API 创建 4 条 relay 节点配置并 apply（E2E 开启 + C→B 双上游主备）=="
+elif [ "$E2E" = 1 ]; then
     echo "== 7. API 创建 4 条 relay 节点配置并 apply（E2E 开启：A ingress / D expose 内层 TLS）=="
+elif [ "$HA" = 1 ]; then
+    echo "== 7. API 创建 4 条 relay 节点配置并 apply（C→B 双上游主备：proxy priority 0 / 直连 priority 1）=="
 else
     echo "== 7. API 创建 4 条 relay 节点配置并 apply（plugin_action configure）=="
 fi
+if [ "$HA" = 1 ]; then
+    start_ha_proxy || die "启动 HA 主链路 TCP 代理失败（端口 ${HA_PROXY_PORT}）"
+    ok "HA 主链路代理已启动（host:${HA_PROXY_PORT} → host:${RELAY_B_TUNNEL_PORT} → relay-b:19443；C 以 ${HA_PROXY_ADDR} 拨号）"
+fi
 CREATE_ARGS=(--setup "$WORK/setup.json" --agents "$OUT_DIR/agents.json" --timeout 120 --out "$OUT_DIR/nodes.json")
 if [ "$E2E" = 1 ]; then
-    CREATE_ARGS=(--setup "$WORK/setup.json" --agents "$OUT_DIR/agents.json" --timeout 120 --e2e --out "$OUT_DIR/nodes.json")
+    CREATE_ARGS+=(--e2e)
+fi
+if [ "$HA" = 1 ]; then
+    CREATE_ARGS+=(--ha --ha-proxy-addr "$HA_PROXY_ADDR")
 fi
 python3 "$API_HELPER" create-apply "${CREATE_ARGS[@]}" \
     >"$OUT_DIR/apply.log" 2>&1 \
@@ -353,6 +412,78 @@ if [ "$E2E" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
         cat "$OUT_DIR/e2e-negative.log" >&2
         fail "e2e 负向验证失败（详见 e2e-negative.log）"
         collect_logs
+    fi
+fi
+
+# ---- 8c. HA 双上游主备：主链路代理断开 → 备链路 <1s 接管 → 恢复不自动回切 ----
+HA_RAN=0
+HA_OK=0
+if [ "$HA" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
+    echo "== 8c. HA 双上游主备：断开 C→B 主链路代理 → 备链路 <1s 接管 → failback=false 不回切 =="
+    HA_RAN=1
+    HA_FAILOVER_FILE="$OUT_DIR/ha-failover-probe.json"
+    HA_METRICS_FILE="$OUT_DIR/ha-metrics.json"
+    if python3 "$API_HELPER" metrics-ha-wait --base "$CP_URL" --token "$ADMIN_TOKEN" \
+        --project "$PROJECT_ID" --agent-c "$AGENT_C" --agent-b "$AGENT_B" \
+        --expect-c-priority 0 --timeout 25 --out "$OUT_DIR/ha-before.json" \
+        >"$OUT_DIR/ha-before.log" 2>&1; then
+        ok "HA 初始 active：C→B priority 0（主链路经代理）"
+    else
+        cat "$OUT_DIR/ha-before.log" >&2
+        fail "HA 初始 active 未就绪（未观测到 C active_uplink_priority=0）"
+    fi
+    if [ -z "$HA_PROXY_PID" ]; then
+        fail "HA 代理进程未运行，无法执行主链路故障切换"
+    else
+        kill "$HA_PROXY_PID" >/dev/null 2>&1 || true
+        wait "$HA_PROXY_PID" 2>/dev/null || true
+        HA_PROXY_PID=""
+        if python3 "$API_HELPER" probe-fast --url "$ENTRY_URL/" --want relay-echo-ok \
+            --timeout-ms 1000 --out "$OUT_DIR/ha-failover-probe.json" \
+            >"$OUT_DIR/ha-failover-probe.log" 2>&1; then
+            ok "主链路断开后备链路 <1s 接管，入口 HTTP 200：$(tr -d '\n' <"$OUT_DIR/ha-failover-probe.log")"
+        else
+            cat "$OUT_DIR/ha-failover-probe.log" >&2
+            fail "主链路断开后 1s 内入口请求未恢复（详见 ha-failover-probe.log）"
+        fi
+        if python3 "$API_HELPER" metrics-ha-wait --base "$CP_URL" --token "$ADMIN_TOKEN" \
+            --project "$PROJECT_ID" --agent-c "$AGENT_C" --agent-b "$AGENT_B" \
+            --expect-c-priority 1 --min-c-failovers 1 --min-b-failovers 1 \
+            --timeout 25 --out "$OUT_DIR/ha-metrics.json" \
+            >"$OUT_DIR/ha-metrics.log" 2>&1; then
+            ok "遥测记录 HA 切换：$(tr -d '\n' <"$OUT_DIR/ha-metrics.log")"
+        else
+            cat "$OUT_DIR/ha-metrics.log" >&2
+            fail "25s 内未观测到 HA 切换遥测（C active priority=1 / failovers_total>=1）"
+        fi
+        if start_ha_proxy; then
+            ok "HA 主链路代理已重启（端口 ${HA_PROXY_PORT}）"
+        else
+            fail "HA 主链路代理重启失败"
+        fi
+        # 等主链路按退避重连（最长约 5s）：failback=false 应保持备链路 active。
+        sleep 5
+        if python3 "$API_HELPER" metrics-ha-wait --base "$CP_URL" --token "$ADMIN_TOKEN" \
+            --project "$PROJECT_ID" --agent-c "$AGENT_C" --agent-b "$AGENT_B" \
+            --expect-c-priority 1 --min-c-failovers 1 --min-b-failovers 1 \
+            --timeout 15 --out "$OUT_DIR/ha-after-recover.json" \
+            >"$OUT_DIR/ha-after-recover.log" 2>&1; then
+            ok "主链路恢复后 failback=false 未自动回切：$(tr -d '\n' <"$OUT_DIR/ha-after-recover.log")"
+        else
+            cat "$OUT_DIR/ha-after-recover.log" >&2
+            fail "主链路恢复后 active 不应回切到 priority 0"
+        fi
+        if python3 "$API_HELPER" probe-fast --url "$ENTRY_URL/" --want relay-echo-ok \
+            --timeout-ms 2000 --out "$OUT_DIR/ha-after-recover-probe.json" \
+            >"$OUT_DIR/ha-after-recover-probe.log" 2>&1; then
+            ok "HA 备链路持续可用：$(tr -d '\n' <"$OUT_DIR/ha-after-recover-probe.log")"
+        else
+            cat "$OUT_DIR/ha-after-recover-probe.log" >&2
+            fail "HA 主链路恢复后入口请求失败"
+        fi
+    fi
+    if [ "$FAILURES" = 0 ]; then
+        HA_OK=1
     fi
 fi
 
@@ -534,6 +665,7 @@ python3 "$API_HELPER" summary --out-dir "$OUT_DIR" --mode "$MODE" \
     --recovery "$RECOVERY_SEC" --perf-ran "$PERF_RAN" --perf-ok "$PERF_OK" \
     --agents "$OUT_DIR/agents.json" --nodes "$OUT_DIR/nodes.json" \
     --e2e "$E2E" --e2e-negative "$E2E_NEG_FILE" \
+    --ha "$HA" --ha-failover "$HA_FAILOVER_FILE" --ha-metrics "$HA_METRICS_FILE" \
     >"$OUT_DIR/summary.out" 2>&1 || fail "生成 summary 失败"
 if [ -f "$OUT_DIR/summary.md" ]; then
     cat "$OUT_DIR/summary.md"
@@ -546,4 +678,4 @@ if [ "$FAILURES" -gt 0 ]; then
     echo "== 中继全链路演练失败：${FAILURES} 项（现场：${OUT_DIR}）=="
     exit 1
 fi
-echo "== 中继全链路演练通过（mode=${MODE} e2e=${E2E}；留档：${OUT_DIR}/summary.json）=="
+echo "== 中继全链路演练通过（mode=${MODE} e2e=${E2E} ha=${HA}；留档：${OUT_DIR}/summary.json）=="

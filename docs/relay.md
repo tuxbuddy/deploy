@@ -109,7 +109,8 @@ done
 - 关闭节点（`enabled: false`）可先保存草稿；**启用状态至少需要 links / ingress / expose 之一**，否则控制面校验拒绝；
 - `links[].peer_id` 必须是当前 `node_id` 的祖先或后代前缀，且不能与自身相同；同一 `peer_id` 不允许重复（v1 单链路）；
 - 若链路方向是父节点 dial 子节点，把父节点侧配成 `dial: self`（peer_id 填子前缀、addr 填子地址），子节点侧不配反向上行即可；
-- 端点 `expose.allow_from` 匹配的是**入口节点 `node_id`**（请求从 A 发起时 Origin=/dc1），按前缀匹配；空列表表示允许任意已认证节点。生产建议显式收紧。
+- 端点 `expose.allow_from` 匹配的是**入口节点 `node_id`**（请求从 A 发起时 Origin=/dc1），按前缀匹配；空列表表示允许任意已认证节点。生产建议显式收紧；
+- **链路唯一性**：默认 `ha.enabled=false` 时同一 `peer_id` 只允许一条链路（控制面与插件均校验拒绝）；开启 HA 后才允许同一上游父 `peer_id` 多条 `dial: self` 链路，且 `priority` 必须唯一（0 最高、默认 0）。
 
 ### 控制台下发生成的插件清单（YAML）
 
@@ -147,6 +148,34 @@ relay:
 
 `relay.yaml` 中的 `version` / `description` / `exec_path` / `args` / `timeout` 等清单字段由 agent 合并时保留；控制面覆盖顶层 `enable` 与 `relay:` 段。
 
+### 双上游主备（HA，默认关，manage-agent#104）
+
+生产 HA 形态之一：给中继节点的同一父节点配置主备两条链路（不同地址/路径），例如 C 同时 dial B 的两个地址：
+
+```yaml
+relay:
+  ha:
+    enabled: true           # 拨号节点与父节点 both 需开启，以保留预热备会话
+    failback: false         # 默认 false：主恢复后不自动回切
+  links:
+    - peer_id: /dc1/b
+      addr: b-primary.example.com:9443
+      dial: self
+      priority: 0           # 主链路（数值越小越优先）
+    - peer_id: /dc1/b
+      addr: b-backup.example.com:9443
+      dial: self
+      priority: 1           # 备链路（预热待命）
+```
+
+- 关闭 HA（默认）：重复 `peer_id` 仍被控制面与插件校验拒绝，单链路行为与旧版逐字节一致；
+- 开启 HA：父节点保留主备会话但只将最优 priority 的 active 会话写入路由表（不产生双父路由/重复子会话）；
+- 主链路断开：关闭回调内立即提升存活备链路（本机 Docker 实测接管 ~15ms），新请求成功，原会话上的活跃流明确报错；
+- 主链路恢复：`failback: false` 默认不自动回切（仅预热为备）；`failback: true` 可配自动回切，拨号侧通过 Hello 把策略同步给对端；
+- 两链路都断：明确 `no_route`/`unreachable`，各链路独立指数退避（1s→5s + jitter），无重连风暴；
+- 多入口：同一入口节点支持多条 `ingress`（不同 `listen`）；下游节点主动 dial 多个入口或前置 LB，重复 listen 仍被拒绝；
+- 指标新增 `relay.failovers_total` 与 `relay.active_uplink_priority`；切换日志 `relay session failover` 记录 `role/peer/reason/from_priority/to_priority/from_addr/to_addr`。
+
 ### 端到端内层加密（A↔D，默认关）
 
 逐跳 mTLS 只保护每一条链路，中间节点 B/C 仍能看到 OPEN 之后的明文业务流。需要跨不可信中继保密时，
@@ -165,6 +194,7 @@ relay:
 2. 点击**新建中继节点**，填写：
    - 基础信息：名称、绑定主机（该项目在线 agent）、节点前缀 `node_id`、监听地址 `listen`、启用节点；
    - 上游链路：对端前缀 `peer_id`、对端地址 `addr`、方向 `dial`（`本节点出站 dial`=`self` / `对端 dial 本节点`=`peer`）；
+   - 高可用（默认关）：HA 双上游主备开关与 failback 自动回切开关；链路行增加 `priority`（HA 开启时生效）；
    - 暴露服务（端点）：服务名、本地地址、允许来源前缀（逗号分隔）；
    - 入口转发（入口）：本地监听、目标节点前缀、目标服务名；
    - 限额：并发 stream 上限（1–65535）、最大跳数（1–64）、OPEN 超时毫秒；
@@ -381,7 +411,10 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
 - `mode=perf`：`streams`（默认 1000）条长连接并发流持续 `duration`（默认 10s），记录 QPS / 吞吐 / p50/p95/p99 / 容器峰值内存；
 - `mode=all`：依次执行以上三段；
 - `e2e=true`（CLI `--e2e`）：开启 A↔D 内层 TLS，smoke 后追加两端不一致（`denied`）与错误 CA（`e2e_failed`）负向验证，
-  验证后自动恢复并确认入口 HTTP 200。
+  验证后自动恢复并确认入口 HTTP 200；
+- `ha=true`（CLI `--ha`）：C→B 配置双上游主备（主链路经过可杀的宿主机 TCP 代理，备链路直连），smoke 后杀代理验证
+  备链路 <1s 接管（入口 HTTP 200 + `relay.failovers_total`/`relay.active_uplink_priority` 遥测），再重启代理确认
+  failback=false 不自动回切且备链路持续可用。
 
 结果写入 run summary，并上传 artifact（`summary.json`、`summary.md`、`perf-loadtest.json`、
 `perf-memory.log`、`streams-metrics.json`、各容器日志，保留 90 天）。
@@ -393,6 +426,7 @@ bash scripts/e2e/relay-fullchain.sh --mode smoke
 bash scripts/e2e/relay-fullchain.sh --mode failover
 bash scripts/e2e/relay-fullchain.sh --mode perf --streams 1000 --duration 10s
 bash scripts/e2e/relay-fullchain.sh --mode smoke --e2e      # 开启端到端内层加密 + 负向验证
+bash scripts/e2e/relay-fullchain.sh --mode smoke --ha       # 开启双上游主备故障切换验证
 # 调试：--keep 保留栈与工作目录；已预先构建/加载 ghcr.io/tuxbuddy/*:latest 时可设 RELAY_SKIP_BUILD=1
 ```
 
@@ -418,10 +452,12 @@ CI 为 `relay-fullchain-ci`），并在有旧数据卷时默认拒绝以防误�
 | `relay.open_total` | counter | `result` | 按结果分类的 OPEN 次数（9 类固定值：`ok` / `no_route` / `denied` / `unreachable` / `deadline` / `loop` / `busy` / `bad_request` / `e2e_failed`） |
 | `relay.dial_failures_total` | counter | - | 上游链路拨号失败次数 |
 | `relay.reconnects_total` | counter | - | 上游链路重连尝试次数 |
+| `relay.failovers_total` | counter | - | 主备链路切换（故障接管/回切）累计次数（HA） |
+| `relay.active_uplink_priority` | gauge | - | 当前 active 上游父链路 priority（0 最高；无 active 父链路或未开启 HA 为 -1） |
 | `relay.bytes_rx_total` | counter | - | 隧道 stream 读入字节数 |
 | `relay.bytes_tx_total` | counter | - | 隧道 stream 写出字节数 |
 
-- 中继管理页只轮询上表 7 个拓扑/OPEN 指标（不含字节数），且仅当项目内至少一个节点 `telemetry.enabled=true` 时才发起请求；无节点或全部关闭时零请求；
+- 中继管理页只轮询上表 7 个拓扑/OPEN 指标（不含字节数与 HA 切换指标），且仅当项目内至少一个节点 `telemetry.enabled=true` 时才发起请求；无节点或全部关闭时零请求；
 - 节点开启指标但尚未收到样本时拓扑显示「未上报」，详情抽屉提示未上报原因（agent 未升级/尚未上报/延迟）；
 - OPEN 拒绝日志按秒采样（最多 20 条/秒），`trace_id`/`origin`/`target`/`service` 截断到 128 字节，避免刷屏；完整指标字典见 `manage-agent` 的 `docs/metrics-help.csv`。
 

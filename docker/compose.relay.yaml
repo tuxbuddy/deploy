@@ -46,6 +46,9 @@ services:
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-b-config.yaml:/opt/manage-agent/config.yaml:ro"
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-b-machine-id:/etc/machine-id:ro"
       - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
+    # HA 双上游演练：把 B 隧道端口映射到宿主机，供宿主机可杀 TCP 代理转发（--ha 使用）。
+    ports:
+      - "127.0.0.1:${RELAY_B_TUNNEL_PORT:-19443}:19443"
     depends_on:
       manage-service:
         condition: service_healthy
@@ -60,6 +63,9 @@ services:
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-c-config.yaml:/opt/manage-agent/config.yaml:ro"
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-c-machine-id:/etc/machine-id:ro"
       - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
+    # HA 演练：C 经 host.docker.internal 访问宿主机 TCP 代理（主链路），Linux CI 也能解析。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       manage-service:
         condition: service_healthy

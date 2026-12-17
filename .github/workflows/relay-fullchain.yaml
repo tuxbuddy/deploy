@@ -6,6 +6,8 @@
 #   failover  杀 relay-c → 入口明确失败（no_route/unreachable）→ 重启恢复
 #   perf      单 yamux 会话 streams（默认 1000）并发流压测 → 吞吐/p99/内存
 #   all       依次执行以上三段
+#   e2e=true  开启 A↔D 内层 TLS 并追加负向验证
+#   ha=true   开启 C→B 双上游主备并验证 <1s 故障切换/不回切
 #
 # 镜像策略同 fullchain-e2e / outage-drill：ghcr 包私有，CI 一律从兄弟仓源码自建
 # （manage / manage-service / manage-agent 三仓；console/AI 不参与本演练）。
@@ -36,6 +38,11 @@ on:
         default: '10s'
       e2e:
         description: 启用 A↔D 内层 TLS 加密（含两端不一致/错误 CA 负向验证）
+        type: boolean
+        required: false
+        default: false
+      ha:
+        description: 启用 C→B 双上游主备演练（主链路代理断开 <1s 接管/不回切）
         type: boolean
         required: false
         default: false
@@ -76,6 +83,9 @@ jobs:
           args=(--mode "${{ inputs.mode }}" --streams "${{ inputs.streams }}" --duration "${{ inputs.duration }}")
           if [ "${{ inputs.e2e }}" = "true" ]; then
             args+=(--e2e)
+          fi
+          if [ "${{ inputs.ha }}" = "true" ]; then
+            args+=(--ha)
           fi
           bash scripts/e2e/relay-fullchain.sh "${args[@]}"
 

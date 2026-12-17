@@ -16,7 +16,9 @@ import argparse
 import json
 import os
 import re
+import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -144,7 +146,8 @@ def cmd_wait_agents(args: argparse.Namespace) -> int:
     return 0
 
 
-def relay_payloads(project_id: int, agents: dict[str, Any], e2e: bool = False) -> dict[str, dict[str, Any]]:
+def relay_payloads(project_id: int, agents: dict[str, Any], e2e: bool = False,
+                   ha: bool = False, ha_proxy_addr: str = "") -> dict[str, dict[str, Any]]:
     limits = {"max_streams": 2048, "hop_limit": 16, "open_timeout_ms": 5000}
     telemetry = {"enabled": True, "push_interval": "2s"}
 
@@ -172,7 +175,7 @@ def relay_payloads(project_id: int, agents: dict[str, Any], e2e: bool = False) -
             "crl_file": "",
         }
 
-    return {
+    payloads = {
         "a": {
             "agent_id": agents["a"]["agent_id"], "name": "relay-a-ingress", "node_id": "/chain/a",
             "enabled": True, "listen": "0.0.0.0:19443", "links": [], "expose": [],
@@ -199,13 +202,25 @@ def relay_payloads(project_id: int, agents: dict[str, Any], e2e: bool = False) -
             "ingress": [], "limits": limits, "tls": tls("d"), "telemetry": telemetry, "e2e": e2e_cfg("d", e2e),
         },
     }
+    if ha:
+        # 双上游主备（manage-agent#104）：C 拨号 B 的主链路经可杀 TCP 代理（priority 0），
+        # 备链路直连 relay-b:19443（priority 1）；B 作为父节点也需开启 HA 以保留备 session。
+        payloads["b"]["ha"] = {"enabled": True, "failback": False}
+        payloads["c"]["ha"] = {"enabled": True, "failback": False}
+        # 主链路经宿主机代理地址（host.docker.internal）拨号，外层 mTLS 按证书 SAN 校验。
+        payloads["c"]["tls"]["server_name"] = "relay-b"
+        payloads["c"]["links"] = [
+            {"peer_id": "/chain/a/b", "addr": ha_proxy_addr, "dial": "self", "priority": 0},
+            {"peer_id": "/chain/a/b", "addr": "relay-b:19443", "dial": "self", "priority": 1},
+        ]
+    return payloads
 
 
 def cmd_create_apply(args: argparse.Namespace) -> int:
     setup = json.load(open(args.setup, encoding="utf-8"))
     agents = json.load(open(args.agents, encoding="utf-8"))["agents"]
     base, token, project_id = setup["base"], setup["token"], setup["project_id"]
-    payloads = relay_payloads(project_id, agents, e2e=args.e2e)
+    payloads = relay_payloads(project_id, agents, e2e=args.e2e, ha=args.ha, ha_proxy_addr=args.ha_proxy_addr)
     nodes: dict[str, Any] = {}
     tasks: dict[str, Any] = {}
     for name in ["a", "b", "c", "d"]:
@@ -252,6 +267,7 @@ def node_payload(node: dict[str, Any]) -> dict[str, Any]:
         "tls": node.get("tls") or {},
         "telemetry": node.get("telemetry") or {},
         "e2e": node.get("e2e") or {},
+        "ha": node.get("ha") or {},
     }
 
 
@@ -423,6 +439,126 @@ def cmd_e2e_negative(args: argparse.Namespace) -> int:
     if not all_ok:
         raise RuntimeError("e2e negative scenarios failed (see output json)")
     return 0
+
+
+def cmd_tcp_proxy(args: argparse.Namespace) -> int:
+    listen_host, listen_port = args.listen.rsplit(":", 1)
+    target_host, target_port = args.target.rsplit(":", 1)
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((listen_host, int(listen_port)))
+    srv.listen(64)
+    print(f"tcp-proxy listening {args.listen} -> {args.target}", flush=True)
+
+    def pump(src: socket.socket, dst: socket.socket) -> None:
+        try:
+            while True:
+                data = src.recv(65536)
+                if not data:
+                    break
+                dst.sendall(data)
+        except OSError:
+            pass
+        finally:
+            for sock in (src, dst):
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+
+    while True:
+        client, _ = srv.accept()
+        try:
+            upstream = socket.create_connection((target_host, int(target_port)), timeout=2)
+        except OSError:
+            client.close()
+            continue
+        client.settimeout(None)
+        upstream.settimeout(None)
+        threading.Thread(target=pump, args=(client, upstream), daemon=True).start()
+        threading.Thread(target=pump, args=(upstream, client), daemon=True).start()
+
+
+def cmd_probe_fast(args: argparse.Namespace) -> int:
+    start = time.monotonic()
+    deadline = start + args.timeout_ms / 1000.0
+    last_status = 0
+    last_err = ""
+    while time.monotonic() < deadline:
+        remaining = max(0.05, min(0.5, deadline - time.monotonic()))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(args.url, method="GET"), timeout=remaining) as resp:
+                body = resp.read(300).decode(errors="replace")
+                last_status = resp.status
+                if resp.status == 200 and args.want in body:
+                    elapsed = (time.monotonic() - start) * 1000.0
+                    payload = {"ok": True, "elapsed_ms": round(elapsed, 2), "http_status": resp.status}
+                    write_json(args.out, payload)
+                    print(f"probe-fast ok in {elapsed:.1f}ms (http=200)")
+                    return 0
+        except urllib.error.HTTPError as exc:
+            last_status = exc.code
+            last_err = str(exc)
+        except Exception as exc:
+            last_status = 0
+            last_err = str(exc)
+        time.sleep(0.01)
+    elapsed = (time.monotonic() - start) * 1000.0
+    write_json(args.out, {"ok": False, "elapsed_ms": round(elapsed, 2),
+                          "http_status": last_status, "error": last_err})
+    raise RuntimeError(f"probe-fast {args.url} not ok within {args.timeout_ms}ms "
+                       f"(last status={last_status} err={last_err})")
+
+
+def metric_rows(base: str, token: str, project: int, agent_id: int, metric: str) -> list[dict[str, Any]]:
+    to = int(time.time()) + 60
+    data = api_data(base, "GET",
+                    f"/api/v1/projects/{project}/metrics?agent_id={agent_id}&metric={metric}&from=1&to={to}&limit=5000",
+                    token=token, timeout=30)
+    return data.get("list") or []
+
+
+def metric_latest_value(rows: list[dict[str, Any]]) -> float | None:
+    if not rows:
+        return None
+    best_ts = ""
+    value = None
+    for row in rows:
+        ts = str(row.get("ts") or "")
+        if value is None or ts >= best_ts:
+            best_ts = ts
+            value = float(row.get("value") or 0)
+    return value
+
+
+def metric_max_value(rows: list[dict[str, Any]]) -> float:
+    return max([float(row.get("value") or 0) for row in rows] or [0.0])
+
+
+def cmd_metrics_ha_wait(args: argparse.Namespace) -> int:
+    deadline = time.time() + args.timeout
+    snapshot: dict[str, Any] = {}
+    while time.time() < deadline:
+        c_pri = metric_latest_value(metric_rows(args.base, args.token, args.project,
+                                                 args.agent_c, "relay.active_uplink_priority"))
+        c_fail = metric_max_value(metric_rows(args.base, args.token, args.project,
+                                               args.agent_c, "relay.failovers_total"))
+        b_fail = metric_max_value(metric_rows(args.base, args.token, args.project,
+                                               args.agent_b, "relay.failovers_total"))
+        snapshot = {
+            "c_active_priority": c_pri,
+            "c_failovers_total": c_fail,
+            "b_failovers_total": b_fail,
+            "timeout": args.timeout,
+        }
+        pri_ok = args.expect_c_priority < 0 or (c_pri is not None and c_pri == float(args.expect_c_priority))
+        if pri_ok and c_fail >= args.min_c_failovers and b_fail >= args.min_b_failovers:
+            write_json(args.out, snapshot)
+            print(json.dumps(snapshot, ensure_ascii=False))
+            return 0
+        time.sleep(1)
+    write_json(args.out, snapshot)
+    raise RuntimeError(f"metrics-ha-wait timeout: {snapshot}")
 
 
 def cmd_metrics_wait_failure(args: argparse.Namespace) -> int:
@@ -628,6 +764,11 @@ def cmd_summary(args: argparse.Namespace) -> int:
             "enabled": args.e2e == "1",
             "negative": read_json(args.e2e_negative) if args.e2e_negative else None,
         },
+        "ha": {
+            "enabled": args.ha == "1",
+            "failover": read_json(args.ha_failover) if args.ha_failover else None,
+            "metrics": read_json(args.ha_metrics) if args.ha_metrics else None,
+        },
         "topology": {
             "agents": agents.get("agents") if isinstance(agents, dict) else None,
             "nodes": nodes.get("nodes") if isinstance(nodes, dict) else None,
@@ -654,6 +795,14 @@ def cmd_summary(args: argparse.Namespace) -> int:
                      f"recovered={args.failover_recovered == '1'} recovery={args.recovery}s")
         if failover:
             lines.append(f"  - relay.open_total failure codes: {json.dumps((failover or {}).get('failure_codes'), ensure_ascii=False)}")
+    if args.ha == "1":
+        ha_fail = (summary.get("ha") or {}).get("failover") or {}
+        ha_metrics = (summary.get("ha") or {}).get("metrics") or {}
+        lines.append(f"- ha: enabled=true failover_ok={ha_fail.get('ok', '-')} "
+                     f"failover_ms={ha_fail.get('elapsed_ms', '-')} "
+                     f"c_active_priority={ha_metrics.get('c_active_priority', '-')} "
+                     f"c_failovers={ha_metrics.get('c_failovers_total', '-')} "
+                     f"b_failovers={ha_metrics.get('b_failovers_total', '-')}")
     if args.perf_ran == "1" and perf:
         lat = perf.get("latency_ms") or {}
         lines += [
@@ -701,8 +850,35 @@ def main() -> int:
     p.add_argument("--agents", required=True)
     p.add_argument("--timeout", type=int, default=120)
     p.add_argument("--e2e", action="store_true", help="启用 A↔D 内层 TLS 加密（ingress/expose e2e=true）")
+    p.add_argument("--ha", action="store_true", help="启用 C→B 双上游主备（links priority + ha.enabled）")
+    p.add_argument("--ha-proxy-addr", default="", help="主链路代理地址（C 容器视角，如 host.docker.internal:19445）")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_create_apply)
+
+    p = sub.add_parser("tcp-proxy")
+    p.add_argument("--listen", required=True)
+    p.add_argument("--target", required=True)
+    p.set_defaults(func=cmd_tcp_proxy)
+
+    p = sub.add_parser("probe-fast")
+    p.add_argument("--url", required=True)
+    p.add_argument("--want", default="relay-echo-ok")
+    p.add_argument("--timeout-ms", type=int, default=1000)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_probe_fast)
+
+    p = sub.add_parser("metrics-ha-wait")
+    p.add_argument("--base", required=True)
+    p.add_argument("--token", required=True)
+    p.add_argument("--project", type=int, required=True)
+    p.add_argument("--agent-c", type=int, required=True)
+    p.add_argument("--agent-b", type=int, required=True)
+    p.add_argument("--expect-c-priority", type=int, default=-1)
+    p.add_argument("--min-c-failovers", type=float, default=0)
+    p.add_argument("--min-b-failovers", type=float, default=0)
+    p.add_argument("--timeout", type=int, default=25)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_metrics_ha_wait)
 
     p = sub.add_parser("e2e-negative")
     p.add_argument("--setup", required=True)
@@ -758,6 +934,9 @@ def main() -> int:
     p.add_argument("--nodes", default="")
     p.add_argument("--e2e", default="0")
     p.add_argument("--e2e-negative", default="")
+    p.add_argument("--ha", default="0")
+    p.add_argument("--ha-failover", default="")
+    p.add_argument("--ha-metrics", default="")
     p.set_defaults(func=cmd_summary)
 
     args = parser.parse_args()
