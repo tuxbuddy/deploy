@@ -90,6 +90,11 @@ spec:
               value: ""
             - name: CLICKHOUSE_URL
               value: ""
+            # 指标采样点保留期（小时）：缺省 720（30 天）会让单机 sqlite 的
+            # app.db 持续膨胀（os_monitor 多挂载/虚拟网卡历史数据放大）；前端最长 7d
+            # 查询，与 plugin_data 同口径收紧到 168（7 天）。
+            - name: METRIC_RETENTION_HOURS
+              value: "168"
             # 仓库运维「AI 分析」：manage-service 走 OpenAI 兼容的
             # {AI_BASE_URL}/v1/chat/completions（不带 /v1 前缀），复用 ai-service
             # 正在用的同一上游模型端点与密钥（密钥取自 manage-secrets/LLM_API_KEY，
