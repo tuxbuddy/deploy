@@ -144,9 +144,22 @@ def cmd_wait_agents(args: argparse.Namespace) -> int:
     return 0
 
 
-def relay_payloads(project_id: int, agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def relay_payloads(project_id: int, agents: dict[str, Any], e2e: bool = False) -> dict[str, dict[str, Any]]:
     limits = {"max_streams": 2048, "hop_limit": 16, "open_timeout_ms": 5000}
     telemetry = {"enabled": True, "push_interval": "2s"}
+
+    def e2e_cfg(name: str, enabled: bool) -> dict[str, Any]:
+        if not enabled:
+            return {"enabled": False, "tls": {"ca_file": "", "cert_file": "", "key_file": "", "server_name": ""}}
+        return {
+            "enabled": True,
+            "tls": {
+                "ca_file": "/etc/relay-tls/ca.crt",
+                "cert_file": f"/etc/relay-tls/{name}.crt",
+                "key_file": f"/etc/relay-tls/{name}.key",
+                "server_name": "relay-d",
+            },
+        }
 
     def tls(name: str) -> dict[str, Any]:
         return {
@@ -163,27 +176,27 @@ def relay_payloads(project_id: int, agents: dict[str, Any]) -> dict[str, dict[st
         "a": {
             "agent_id": agents["a"]["agent_id"], "name": "relay-a-ingress", "node_id": "/chain/a",
             "enabled": True, "listen": "0.0.0.0:19443", "links": [], "expose": [],
-            "ingress": [{"listen": "0.0.0.0:18090", "target": "/chain/a/b/c/d", "service": "http"}],
-            "limits": limits, "tls": tls("a"), "telemetry": telemetry,
+            "ingress": [{"listen": "0.0.0.0:18090", "target": "/chain/a/b/c/d", "service": "http", **({"e2e": True} if e2e else {})}],
+            "limits": limits, "tls": tls("a"), "telemetry": telemetry, "e2e": e2e_cfg("a", e2e),
         },
         "b": {
             "agent_id": agents["b"]["agent_id"], "name": "relay-b", "node_id": "/chain/a/b",
             "enabled": True, "listen": "0.0.0.0:19443",
             "links": [{"peer_id": "/chain/a", "addr": "relay-a:19443", "dial": "self"}],
-            "expose": [], "ingress": [], "limits": limits, "tls": tls("b"), "telemetry": telemetry,
+            "expose": [], "ingress": [], "limits": limits, "tls": tls("b"), "telemetry": telemetry, "e2e": e2e_cfg("b", False),
         },
         "c": {
             "agent_id": agents["c"]["agent_id"], "name": "relay-c", "node_id": "/chain/a/b/c",
             "enabled": True, "listen": "0.0.0.0:19443",
             "links": [{"peer_id": "/chain/a/b", "addr": "relay-b:19443", "dial": "self"}],
-            "expose": [], "ingress": [], "limits": limits, "tls": tls("c"), "telemetry": telemetry,
+            "expose": [], "ingress": [], "limits": limits, "tls": tls("c"), "telemetry": telemetry, "e2e": e2e_cfg("c", False),
         },
         "d": {
             "agent_id": agents["d"]["agent_id"], "name": "relay-d-endpoint", "node_id": "/chain/a/b/c/d",
             "enabled": True, "listen": "",
             "links": [{"peer_id": "/chain/a/b/c", "addr": "relay-c:19443", "dial": "self"}],
-            "expose": [{"name": "http", "addr": "relay-echo:8080", "allow_from": ["/chain/a"]}],
-            "ingress": [], "limits": limits, "tls": tls("d"), "telemetry": telemetry,
+            "expose": [{"name": "http", "addr": "relay-echo:8080", "allow_from": ["/chain/a"], **({"e2e": True} if e2e else {})}],
+            "ingress": [], "limits": limits, "tls": tls("d"), "telemetry": telemetry, "e2e": e2e_cfg("d", e2e),
         },
     }
 
@@ -192,7 +205,7 @@ def cmd_create_apply(args: argparse.Namespace) -> int:
     setup = json.load(open(args.setup, encoding="utf-8"))
     agents = json.load(open(args.agents, encoding="utf-8"))["agents"]
     base, token, project_id = setup["base"], setup["token"], setup["project_id"]
-    payloads = relay_payloads(project_id, agents)
+    payloads = relay_payloads(project_id, agents, e2e=args.e2e)
     nodes: dict[str, Any] = {}
     tasks: dict[str, Any] = {}
     for name in ["a", "b", "c", "d"]:
@@ -225,6 +238,193 @@ def cmd_create_apply(args: argparse.Namespace) -> int:
     return 0
 
 
+def node_payload(node: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "agent_id": int(node["agent_id"]),
+        "name": node.get("name", ""),
+        "node_id": node.get("node_id", ""),
+        "enabled": bool(node.get("enabled")),
+        "listen": node.get("listen") or "",
+        "links": node.get("links") or [],
+        "expose": node.get("expose") or [],
+        "ingress": node.get("ingress") or [],
+        "limits": node.get("limits") or {},
+        "tls": node.get("tls") or {},
+        "telemetry": node.get("telemetry") or {},
+        "e2e": node.get("e2e") or {},
+    }
+
+
+def get_node(base: str, token: str, node_id: int) -> dict[str, Any]:
+    return api_data(base, "GET", f"/api/v1/relay/nodes/{node_id}", token=token, timeout=30)["node"]
+
+
+def update_node(base: str, token: str, node: dict[str, Any], mutate) -> dict[str, Any]:
+    payload = node_payload(node)
+    mutate(payload)
+    updated = api_data(base, "PUT", f"/api/v1/relay/nodes/{node['id']}", token=token, body=payload, timeout=30)
+    return updated["node"]
+
+
+def apply_and_wait(base: str, token: str, node_id: int, timeout: int = 120) -> int:
+    applied = api_data(base, "POST", f"/api/v1/relay/nodes/{node_id}/apply", token=token, body={}, timeout=30)
+    task_id = int(applied["task"]["id"])
+    deadline = time.time() + timeout
+    status = ""
+    reason = ""
+    while time.time() < deadline:
+        detail = api_data(base, "GET", f"/api/v1/ops-tasks/{task_id}", token=token, timeout=30)["task"]
+        status = detail.get("status", "")
+        reason = detail.get("reason", "")
+        if status in ("success", "partial_success", "failed", "canceled", "unknown"):
+            break
+        time.sleep(1)
+    if status != "success":
+        raise RuntimeError(f"apply node {node_id} task {task_id} failed: {status} {reason}")
+    return task_id
+
+
+def open_results(base: str, token: str, project: int, agent_id: int) -> dict[str, float]:
+    to = int(time.time()) + 60
+    data = api_data(base, "GET",
+                    f"/api/v1/projects/{project}/metrics?agent_id={agent_id}&metric=relay.open_total&from=1&to={to}&limit=5000",
+                    token=token, timeout=30)
+    out: dict[str, float] = {}
+    for row in data.get("list") or []:
+        m = re.search(r"result=([a-z0-9_]+)", row.get("tags") or "")
+        if not m:
+            continue
+        out[m.group(1)] = max(out.get(m.group(1), 0.0), float(row.get("value") or 0))
+    return out
+
+
+def wait_open_result(base: str, token: str, project: int, agent_id: int,
+                     code: str, timeout: int = 30) -> dict[str, float]:
+    deadline = time.time() + timeout
+    seen: dict[str, float] = {}
+    while time.time() < deadline:
+        seen = open_results(base, token, project, agent_id)
+        if seen.get(code, 0) > 0:
+            return seen
+        time.sleep(1)
+    return seen
+
+
+def probe_entry(url: str, timeout: int = 5) -> tuple[int, str, str]:
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=timeout) as resp:
+            return resp.status, resp.read(200).decode(errors="replace"), ""
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(200).decode(errors="replace"), str(exc)
+    except Exception as exc:
+        return 0, "", str(exc)
+
+
+def wait_entry_ok(url: str, timeout: int = 45) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status, body, _ = probe_entry(url, timeout=4)
+        if status == 200 and "relay-echo-ok" in body:
+            return True
+        time.sleep(1)
+    return False
+
+
+def probe_until_code(entry_url: str, base: str, token: str, project: int, agent_id: int,
+                     code: str, timeout: int = 45) -> tuple[bool, int, str, dict[str, float], str]:
+    """反复探测入口直到遥测出现预期错误码；一旦出现 200 立即失败（禁止降级明文）。"""
+    deadline = time.time() + timeout
+    last_status, last_err = 0, ""
+    seen: dict[str, float] = {}
+    while time.time() < deadline:
+        status, body, err = probe_entry(entry_url)
+        last_status, last_err = status, err
+        if status == 200 and "relay-echo-ok" in body:
+            return False, status, err, open_results(base, token, project, agent_id), "unexpected plaintext success"
+        seen = open_results(base, token, project, agent_id)
+        if seen.get(code, 0) > 0:
+            return True, status, err, seen, ""
+        time.sleep(1)
+    return False, last_status, last_err, seen, f"timeout waiting result={code}"
+
+
+def cmd_e2e_negative(args: argparse.Namespace) -> int:
+    setup = json.load(open(args.setup, encoding="utf-8"))
+    nodes = json.load(open(args.nodes, encoding="utf-8"))["nodes"]
+    base, token, project = setup["base"], setup["token"], setup["project_id"]
+    entry_url = args.entry_url.rstrip("/") + "/"
+    out: dict[str, Any] = {"scenarios": {}}
+    all_ok = True
+
+    # 场景 1：一端开一端关（A ingress.e2e=true，D expose.e2e=false）→ 明确 denied，不回落明文。
+    d = get_node(base, token, int(nodes["d"]["id"]))
+
+    def disable_d_expose_e2e(payload: dict[str, Any]) -> None:
+        for item in payload["expose"]:
+            if item.get("name") == "http":
+                item["e2e"] = False
+
+    update_node(base, token, d, disable_d_expose_e2e)
+    apply_and_wait(base, token, int(nodes["d"]["id"]), args.timeout)
+    mismatch_ok, status, err, codes, reason = probe_until_code(
+        entry_url, base, token, project, int(nodes["a"]["agent_id"]), "denied", args.timeout)
+    out["scenarios"]["mismatch"] = {
+        "ok": mismatch_ok, "http_status": status, "error": err,
+        "open_result_seen": codes, "expect_code": "denied", "reason": reason,
+    }
+    all_ok = all_ok and mismatch_ok
+
+    # 恢复 D expose.e2e=true。
+    d = get_node(base, token, int(nodes["d"]["id"]))
+
+    def enable_d_expose_e2e(payload: dict[str, Any]) -> None:
+        for item in payload["expose"]:
+            if item.get("name") == "http":
+                item["e2e"] = True
+
+    update_node(base, token, d, enable_d_expose_e2e)
+    apply_and_wait(base, token, int(nodes["d"]["id"]), args.timeout)
+    restored_after_mismatch = wait_entry_ok(entry_url, args.timeout)
+
+    # 场景 2：错误 CA（A 内层 CA 换成不受 D 证书信任的 bad-ca）→ e2e_failed，不降级明文。
+    a = get_node(base, token, int(nodes["a"]["id"]))
+    original_ca = (a.get("e2e") or {}).get("tls", {}).get("ca_file", "")
+
+    def use_bad_ca(payload: dict[str, Any]) -> None:
+        payload["e2e"]["tls"]["ca_file"] = "/etc/relay-tls/bad-ca.crt"
+
+    update_node(base, token, a, use_bad_ca)
+    apply_and_wait(base, token, int(nodes["a"]["id"]), args.timeout)
+    wrong_ca_ok, status, err, codes, reason = probe_until_code(
+        entry_url, base, token, project, int(nodes["a"]["agent_id"]), "e2e_failed", args.timeout)
+    out["scenarios"]["wrong_ca"] = {
+        "ok": wrong_ca_ok, "http_status": status, "error": err,
+        "open_result_seen": codes, "expect_code": "e2e_failed", "reason": reason,
+    }
+    all_ok = all_ok and wrong_ca_ok
+
+    # 恢复 A 原始 CA。
+    a = get_node(base, token, int(nodes["a"]["id"]))
+
+    def restore_ca(payload: dict[str, Any]) -> None:
+        payload["e2e"]["tls"]["ca_file"] = original_ca
+
+    update_node(base, token, a, restore_ca)
+    apply_and_wait(base, token, int(nodes["a"]["id"]), args.timeout)
+    restored_after_wrong_ca = wait_entry_ok(entry_url, args.timeout)
+    out["restored"] = {
+        "after_mismatch": restored_after_mismatch,
+        "after_wrong_ca": restored_after_wrong_ca,
+    }
+    all_ok = all_ok and restored_after_mismatch and restored_after_wrong_ca
+    out["ok"] = all_ok
+    write_json(args.out, out)
+    print(json.dumps(out, ensure_ascii=False))
+    if not all_ok:
+        raise RuntimeError("e2e negative scenarios failed (see output json)")
+    return 0
+
+
 def cmd_metrics_wait_failure(args: argparse.Namespace) -> int:
     deadline = time.time() + args.timeout
     codes: dict[str, float] = {}
@@ -239,7 +439,7 @@ def cmd_metrics_wait_failure(args: argparse.Namespace) -> int:
         for row in data.get("list") or []:
             tags = row.get("tags") or ""
             val = float(row.get("value") or 0)
-            m = re.search(r"result=([a-z_]+)", tags)
+            m = re.search(r"result=([a-z0-9_]+)", tags)
             if not m:
                 continue
             code = m.group(1)
@@ -310,7 +510,7 @@ def cmd_metrics_streams(args: argparse.Namespace) -> int:
         maxes = {}
         for row in data.get("list") or []:
             tags = row.get("tags") or ""
-            m = re.search(r"result=([a-z_]+)", tags)
+            m = re.search(r"result=([a-z0-9_]+)", tags)
             if not m:
                 continue
             code = m.group(1)
@@ -424,6 +624,10 @@ def cmd_summary(args: argparse.Namespace) -> int:
             "relay_metrics": streams,
             "memory": memory,
         },
+        "e2e": {
+            "enabled": args.e2e == "1",
+            "negative": read_json(args.e2e_negative) if args.e2e_negative else None,
+        },
         "topology": {
             "agents": agents.get("agents") if isinstance(agents, dict) else None,
             "nodes": nodes.get("nodes") if isinstance(nodes, dict) else None,
@@ -439,6 +643,12 @@ def cmd_summary(args: argparse.Namespace) -> int:
         f"- verdict: **{summary['verdict']}** (failures={args.failures})",
         f"- smoke: {'PASS' if summary['smoke_ok'] else 'FAIL'} (chain_up={args.chain_up}s)",
     ]
+    if args.e2e == "1":
+        neg = summary.get("e2e", {}).get("negative") or {}
+        lines.append(f"- e2e: enabled=true negative_ok={neg.get('ok', '-')} "
+                     f"mismatch={((neg.get('scenarios') or {}).get('mismatch') or {}).get('ok', '-')} "
+                     f"wrong_ca={((neg.get('scenarios') or {}).get('wrong_ca') or {}).get('ok', '-')} "
+                     f"restored={neg.get('restored', '-')}")
     if args.failover_ran == "1":
         lines.append(f"- failover: http_failed={args.failover_failed == '1'} failure_code={args.failure_code or '-'} "
                      f"recovered={args.failover_recovered == '1'} recovery={args.recovery}s")
@@ -490,8 +700,17 @@ def main() -> int:
     p.add_argument("--setup", required=True)
     p.add_argument("--agents", required=True)
     p.add_argument("--timeout", type=int, default=120)
+    p.add_argument("--e2e", action="store_true", help="启用 A↔D 内层 TLS 加密（ingress/expose e2e=true）")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_create_apply)
+
+    p = sub.add_parser("e2e-negative")
+    p.add_argument("--setup", required=True)
+    p.add_argument("--nodes", required=True)
+    p.add_argument("--entry-url", required=True)
+    p.add_argument("--timeout", type=int, default=30)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_e2e_negative)
 
     p = sub.add_parser("metrics-wait-failure")
     p.add_argument("--base", required=True)
@@ -537,6 +756,8 @@ def main() -> int:
     p.add_argument("--perf-ok", default="0")
     p.add_argument("--agents", default="")
     p.add_argument("--nodes", default="")
+    p.add_argument("--e2e", default="0")
+    p.add_argument("--e2e-negative", default="")
     p.set_defaults(func=cmd_summary)
 
     args = parser.parse_args()

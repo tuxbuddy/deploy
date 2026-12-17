@@ -147,6 +147,18 @@ relay:
 
 `relay.yaml` 中的 `version` / `description` / `exec_path` / `args` / `timeout` 等清单字段由 agent 合并时保留；控制面覆盖顶层 `enable` 与 `relay:` 段。
 
+### 端到端内层加密（A↔D，默认关）
+
+逐跳 mTLS 只保护每一条链路，中间节点 B/C 仍能看到 OPEN 之后的明文业务流。需要跨不可信中继保密时，
+在入口 A 与端点 D 的配置中开启内层 TLS 1.3（双向认证，每 stream 握一次，典型链路 A→B→C→D）：
+
+- 入口 A：`e2e.enabled: true` + `e2e.tls` 四项（ca/cert/key/server_name），且对应 `ingress[].e2e: true`；
+- 端点 D：`e2e.enabled: true` + `e2e.tls` 四项，且对应 `expose[].e2e: true`（`server_name` 应匹配 D 证书 SAN）；
+- 中继 B/C：保持 `e2e.enabled: false`（不加载内层证书、零额外握手），只透传路由头与密文；
+- 两端条目不一致时端点明确返回 `denied`；内层握手失败返回 `e2e_failed` 并关闭流，绝不降级明文；
+- 默认关闭时清单不渲染 `e2e:` 段、配置校验拒绝条目级 `e2e: true`，行为与旧版逐字节一致；
+- 性能基线见 `manage-agent/plugins/relay/README.md`（本机 1000 并发流开启后 QPS 约 -19%、p99 约 +121%）。
+
 ## 5. 控制台操作步骤
 
 1. 以项目管理员（或超管）登录，进入**系统管理 → 中继管理**（路由 `#/manage/relay?project_id=<id>`）。
@@ -157,6 +169,8 @@ relay:
    - 入口转发（入口）：本地监听、目标节点前缀、目标服务名；
    - 限额：并发 stream 上限（1–65535）、最大跳数（1–64）、OPEN 超时毫秒；
    - 逐跳 TLS：`ca_file` / `cert_file` / `key_file` / `server_name`（三项全填或全空）；
+   - 端到端内层加密（默认关）：总开关开启后填写内层 TLS 的 `ca_file` / `cert_file` / `key_file` / `server_name`，
+     并分别勾选入口 `ingress` 与端点 `expose` 条目的 E2E（两端必须同时勾选）；
    - 运行态指标（默认关）：开启后填写 `push_interval`（Go duration，如 `60s`、`10s`）。
 3. 点击**保存**（仅写控制面配置）或**保存并下发**。按 A→B→C→D 顺序启用并下发（端点/中继就绪后再启用入口，便于排障）。
 4. 每次下发会创建一条 `plugin_action configure` 运维任务。页面行内显示任务状态（等待执行/执行中/下发成功/失败）、失败原因，并可点击**运维任务详情**跳转到运维任务抽屉查看载荷与回执。成功下发后 agent 会退出并由 systemd/容器重启，使新清单生效。
@@ -365,7 +379,9 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
 - `mode=smoke`：四节点真实进程链 HTTP 200（目标 <3min）；
 - `mode=failover`：杀 `relay-c` → 入口明确失败（遥测 `relay.open_total{result=no_route|unreachable}`）→ 重启 C 后自动恢复；
 - `mode=perf`：`streams`（默认 1000）条长连接并发流持续 `duration`（默认 10s），记录 QPS / 吞吐 / p50/p95/p99 / 容器峰值内存；
-- `mode=all`：依次执行以上三段。
+- `mode=all`：依次执行以上三段；
+- `e2e=true`（CLI `--e2e`）：开启 A↔D 内层 TLS，smoke 后追加两端不一致（`denied`）与错误 CA（`e2e_failed`）负向验证，
+  验证后自动恢复并确认入口 HTTP 200。
 
 结果写入 run summary，并上传 artifact（`summary.json`、`summary.md`、`perf-loadtest.json`、
 `perf-memory.log`、`streams-metrics.json`、各容器日志，保留 90 天）。
@@ -376,6 +392,7 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
 bash scripts/e2e/relay-fullchain.sh --mode smoke
 bash scripts/e2e/relay-fullchain.sh --mode failover
 bash scripts/e2e/relay-fullchain.sh --mode perf --streams 1000 --duration 10s
+bash scripts/e2e/relay-fullchain.sh --mode smoke --e2e      # 开启端到端内层加密 + 负向验证
 # 调试：--keep 保留栈与工作目录；已预先构建/加载 ghcr.io/tuxbuddy/*:latest 时可设 RELAY_SKIP_BUILD=1
 ```
 
@@ -398,7 +415,7 @@ CI 为 `relay-fullchain-ci`），并在有旧数据卷时默认拒绝以防误�
 | `relay.children` | gauge | - | 当前活跃子节点会话数 |
 | `relay.streams_active` | gauge | - | 当前活跃代理 stream 数 |
 | `relay.streams_total` | counter | - | 接收的代理 stream 总数 |
-| `relay.open_total` | counter | `result` | 按结果分类的 OPEN 次数（8 类固定值） |
+| `relay.open_total` | counter | `result` | 按结果分类的 OPEN 次数（9 类固定值：`ok` / `no_route` / `denied` / `unreachable` / `deadline` / `loop` / `busy` / `bad_request` / `e2e_failed`） |
 | `relay.dial_failures_total` | counter | - | 上游链路拨号失败次数 |
 | `relay.reconnects_total` | counter | - | 上游链路重连尝试次数 |
 | `relay.bytes_rx_total` | counter | - | 隧道 stream 读入字节数 |
@@ -419,6 +436,7 @@ CI 为 `relay-fullchain-ci`），并在有旧数据卷时默认拒绝以防误�
 | `loop` | 跳数耗尽（`hop_limit`） | `node_id` 前缀嵌套过深或链路成环；链路 `peer_id` 必须是祖先/后代；把 `hop_limit` 调到大于实际跳数（上限 64） |
 | `busy` | 并发 stream 超过 `max_streams` | 检查节点流量/长连接泄漏，提高 `max_streams`（上限 65535）或分流；同时看活跃流指标 |
 | `bad_request` | 报文协议/参数非法 | 版本不匹配、缺 target/service 等；检查两端插件版本与配置；查看拒绝日志中的 message |
+| `e2e_failed` | A↔D 内层 TLS 握手/协商失败 | 1) 检查两端 `e2e.enabled` 与对应条目 `e2e: true` 是否同时开启；2) 核对 `e2e.tls` 的 CA/证书/私钥与 `server_name` 是否匹配对端证书 SAN；3) 确认文件在 agent 主机存在且可读；4) 查看两端 `relay.open_total{result=e2e_failed}` 与拒绝日志 |
 | 连接被拒/无响应（应用层看到 502/EOF） | 入口端口已监听但隧道未通 | 1) 入口节点是否启用并下发成功；2) 先看 `relay.open_total` 的 result 分布定位上述错误码；3) 按 A→B→C→D 顺序检查每跳日志 "relay tunnel established"；4) 确认 agent 已重启加载新 `relay.yaml` |
 
 排障常用命令：
@@ -466,4 +484,4 @@ sed -n '1,80p' /opt/manage-agent/plugin-conf/relay.yaml
 - Docker 部署：[deploy-docker.md](deploy-docker.md)
 - Kubernetes / Helm 部署：[deploy-k8s.md](deploy-k8s.md)
 - 架构与端口：[architecture.md](architecture.md)
-- 相关 issue：配置面/页面 [#15](https://github.com/tuxbuddy/manage-frontend/issues/15)、运行态自观测 [#102](https://github.com/tuxbuddy/manage-agent/issues/102)、全链路 e2e/压测 [#20](https://github.com/tuxbuddy/manage/issues/20)、文档 [#19](https://github.com/tuxbuddy/manage/issues/19)
+- 相关 issue：配置面/页面 [#15](https://github.com/tuxbuddy/manage-frontend/issues/15)、运行态自观测 [#102](https://github.com/tuxbuddy/manage-agent/issues/102)、端到端内层加密 [#103](https://github.com/tuxbuddy/manage-agent/issues/103)、全链路 e2e/压测 [#20](https://github.com/tuxbuddy/manage/issues/20)、文档 [#19](https://github.com/tuxbuddy/manage/issues/19)

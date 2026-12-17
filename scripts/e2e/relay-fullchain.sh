@@ -17,6 +17,7 @@
 #   --mode all       依次执行以上三段
 #   --streams N      并发流数（默认 1000）
 #   --duration D     压测时长（Go duration，默认 10s）
+#   --e2e            开启 A↔D 内层 TLS 加密（smoke 后自动跑两端不一致/错误 CA 负向验证）
 #   --keep           保留栈与工作目录以便排查（打印清理命令）
 #
 # 组网（D1 选择 A：compose 多容器真实进程）：
@@ -39,6 +40,7 @@ OUT_ROOT="$ROOT/scripts/e2e/relay-out"
 MODE="smoke"
 STREAMS=1000
 DURATION="10s"
+E2E=0
 KEEP=0
 
 while [ $# -gt 0 ]; do
@@ -46,8 +48,9 @@ while [ $# -gt 0 ]; do
         --mode)     MODE="${2:?--mode 需要 smoke|failover|perf|all}"; shift 2 ;;
         --streams)  STREAMS="${2:?--streams 需要正整数}"; shift 2 ;;
         --duration) DURATION="${2:?--duration 需要时长（如 10s）}"; shift 2 ;;
+        --e2e)      E2E=1; shift ;;
         --keep)     KEEP=1; shift ;;
-        *) echo "未知参数：$1（支持 --mode smoke|failover|perf|all --streams N --duration 10s --keep）" >&2; exit 1 ;;
+        *) echo "未知参数：$1（支持 --mode smoke|failover|perf|all --streams N --duration 10s --e2e --keep）" >&2; exit 1 ;;
     esac
 done
 case "$MODE" in
@@ -247,6 +250,11 @@ EOF
     chmod 600 "$WORK/tls/${_name}.key"
     rm -f "$WORK/tls/${_name}.csr"
 done
+# 负向验证用：另一套无关 CA（不签 D 证书），供 --e2e 错误 CA 场景。
+openssl req -x509 -newkey rsa:2048 -nodes -days 7 \
+    -keyout "$WORK/ca/bad-ca.key" -out "$WORK/tls/bad-ca.crt" \
+    -subj "/CN=tuxbuddy-relay-e2e-bad-ca" >/dev/null 2>&1 \
+    || die "生成错误测试 CA 失败"
 ok "测试 CA 与 A/B/C/D 证书就绪（CN/SAN=relay node_id，verify_identity 可用）"
 
 # ---- 5. 四个 agent 配置 + 起 relay 节点容器与 echo 端点 ----
@@ -300,9 +308,16 @@ AGENT_D="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["agent
 ok "$(cat "$OUT_DIR/agents.log")"
 
 # ---- 7. 控制台 API 创建 4 个 relay 节点并 apply，等下发任务成功 ----
-echo "== 7. API 创建 4 条 relay 节点配置并 apply（plugin_action configure）=="
-python3 "$API_HELPER" create-apply --setup "$WORK/setup.json" \
-    --agents "$OUT_DIR/agents.json" --timeout 120 --out "$OUT_DIR/nodes.json" \
+if [ "$E2E" = 1 ]; then
+    echo "== 7. API 创建 4 条 relay 节点配置并 apply（E2E 开启：A ingress / D expose 内层 TLS）=="
+else
+    echo "== 7. API 创建 4 条 relay 节点配置并 apply（plugin_action configure）=="
+fi
+CREATE_ARGS=(--setup "$WORK/setup.json" --agents "$OUT_DIR/agents.json" --timeout 120 --out "$OUT_DIR/nodes.json")
+if [ "$E2E" = 1 ]; then
+    CREATE_ARGS=(--setup "$WORK/setup.json" --agents "$OUT_DIR/agents.json" --timeout 120 --e2e --out "$OUT_DIR/nodes.json")
+fi
+python3 "$API_HELPER" create-apply "${CREATE_ARGS[@]}" \
     >"$OUT_DIR/apply.log" 2>&1 \
     || { cat "$OUT_DIR/apply.log" >&2; collect_logs; die "relay 节点创建/下发失败（详见 $OUT_DIR/apply.log）"; }
 cat "$OUT_DIR/apply.log"
@@ -322,6 +337,23 @@ T_CHAIN_END="$(date +%s)"
 CHAIN_UP_SEC=$((T_CHAIN_END - T_CHAIN_START))
 if [ "$SMOKE_OK" = 1 ]; then
     ok "四节点真实进程链打通，入口 HTTP 200（耗时 ${CHAIN_UP_SEC}s）：$(tr -d '\n' <"$OUT_DIR/smoke-body.txt")"
+fi
+
+# ---- 8b. e2e 负向：两端不一致 denied / 错误 CA e2e_failed，失败不降级明文 ----
+E2E_NEG_FILE=""
+if [ "$E2E" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
+    echo "== 8b. e2e 负向验证：两端不一致 → denied；错误 CA → e2e_failed；恢复后 HTTP 200 =="
+    E2E_NEG_OUT="$OUT_DIR/e2e-negative.json"
+    if python3 "$API_HELPER" e2e-negative --setup "$WORK/setup.json" \
+        --nodes "$OUT_DIR/nodes.json" --entry-url "$ENTRY_URL" --timeout 45 \
+        --out "$E2E_NEG_OUT" >"$OUT_DIR/e2e-negative.log" 2>&1; then
+        E2E_NEG_FILE="$E2E_NEG_OUT"
+        ok "e2e 负向验证通过：$(tr -d '\n' <"$OUT_DIR/e2e-negative.log")"
+    else
+        cat "$OUT_DIR/e2e-negative.log" >&2
+        fail "e2e 负向验证失败（详见 e2e-negative.log）"
+        collect_logs
+    fi
 fi
 
 # ---- 9. failover：杀 C → 明确错误码 → 重启 C 恢复 ----
@@ -501,6 +533,7 @@ python3 "$API_HELPER" summary --out-dir "$OUT_DIR" --mode "$MODE" \
     --failure-code "$FAILURE_CODE" --failover-recovered "$FAILOVER_RECOVERED" \
     --recovery "$RECOVERY_SEC" --perf-ran "$PERF_RAN" --perf-ok "$PERF_OK" \
     --agents "$OUT_DIR/agents.json" --nodes "$OUT_DIR/nodes.json" \
+    --e2e "$E2E" --e2e-negative "$E2E_NEG_FILE" \
     >"$OUT_DIR/summary.out" 2>&1 || fail "生成 summary 失败"
 if [ -f "$OUT_DIR/summary.md" ]; then
     cat "$OUT_DIR/summary.md"
@@ -513,4 +546,4 @@ if [ "$FAILURES" -gt 0 ]; then
     echo "== 中继全链路演练失败：${FAILURES} 项（现场：${OUT_DIR}）=="
     exit 1
 fi
-echo "== 中继全链路演练通过（mode=${MODE}；留档：${OUT_DIR}/summary.json）=="
+echo "== 中继全链路演练通过（mode=${MODE} e2e=${E2E}；留档：${OUT_DIR}/summary.json）=="
