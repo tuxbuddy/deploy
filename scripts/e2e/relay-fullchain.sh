@@ -253,6 +253,9 @@ ok "测试 CA 与 A/B/C/D 证书就绪（CN/SAN=relay node_id，verify_identity 
 echo "== 5. 启动 relay-a/b/c/d 与 relay-echo =="
 for _name in a b c d; do
     _token="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["register_tokens"][sys.argv[2]])' "$WORK/setup.json" "$_name")"
+    # 每容器独立 /etc/machine-id：Docker 容器共享宿主 /sys/class/dmi/id/product_uuid，
+    # 不隔离会让四个 agent 采到同一 agent_uuid，被控制面当成同一个节点。
+    head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$WORK/runtime/relay-${_name}-machine-id"
     cat >"$WORK/runtime/relay-${_name}-config.yaml" <<EOF
 # 中继全链路演练专用 agent（relay-fullchain.sh 生成；一次性令牌仅注册消费）。
 gateway_addrs: []

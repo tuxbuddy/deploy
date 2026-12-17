@@ -21,9 +21,11 @@ services:
   relay-a:
     image: ghcr.io/tuxbuddy/manage-agent:latest
     profiles: ["relay"]
+    hostname: relay-a
     mac_address: "${RELAY_A_MAC:-02:42:ac:11:00:0a}"
     volumes:
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-a-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-a-machine-id:/etc/machine-id:ro"
       - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
     ports:
       - "${RELAY_ENTRY_PORT:-18090}:18090"
@@ -38,9 +40,11 @@ services:
   relay-b:
     image: ghcr.io/tuxbuddy/manage-agent:latest
     profiles: ["relay"]
+    hostname: relay-b
     mac_address: "${RELAY_B_MAC:-02:42:ac:11:00:0b}"
     volumes:
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-b-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-b-machine-id:/etc/machine-id:ro"
       - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
     depends_on:
       manage-service:
@@ -50,9 +54,11 @@ services:
   relay-c:
     image: ghcr.io/tuxbuddy/manage-agent:latest
     profiles: ["relay"]
+    hostname: relay-c
     mac_address: "${RELAY_C_MAC:-02:42:ac:11:00:0c}"
     volumes:
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-c-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-c-machine-id:/etc/machine-id:ro"
       - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
     depends_on:
       manage-service:
@@ -62,9 +68,11 @@ services:
   relay-d:
     image: ghcr.io/tuxbuddy/manage-agent:latest
     profiles: ["relay"]
+    hostname: relay-d
     mac_address: "${RELAY_D_MAC:-02:42:ac:11:00:0d}"
     volumes:
       - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-d-config.yaml:/opt/manage-agent/config.yaml:ro"
+      - "${RELAY_RUNTIME_DIR:-./relay-runtime}/relay-d-machine-id:/etc/machine-id:ro"
       - "${RELAY_TLS_DIR:-./relay-tls}:/etc/relay-tls:ro"
     depends_on:
       manage-service:
