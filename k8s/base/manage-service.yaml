@@ -89,7 +89,13 @@ spec:
             - name: LEGACY_TRPC_LISTEN_ADDR
               value: ""
             - name: CLICKHOUSE_URL
-              value: ""
+              value: "http://clickhouse:8123"
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: manage-secrets
+                  key: CLICKHOUSE_PASSWORD
+                  optional: true
             # 指标采样点保留期（小时）：缺省 720（30 天）会让单机 sqlite 的
             # app.db 持续膨胀（os_monitor 多挂载/虚拟网卡历史数据放大）；前端最长 7d
             # 查询，与 plugin_data 同口径收紧到 168（7 天）。
