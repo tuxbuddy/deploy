@@ -174,7 +174,7 @@ relay:
 - 主链路恢复：`failback: false` 默认不自动回切（仅预热为备）；`failback: true` 可配自动回切，拨号侧通过 Hello 把策略同步给对端；
 - 两链路都断：明确 `no_route`/`unreachable`，各链路独立指数退避（1s→5s + jitter），无重连风暴；
 - 多入口：同一入口节点支持多条 `ingress`（不同 `listen`）；下游节点主动 dial 多个入口或前置 LB，重复 listen 仍被拒绝；
-- 指标新增 `relay.failovers_total` 与 `relay.active_uplink_priority`；切换日志 `relay session failover` 记录 `role/peer/reason/from_priority/to_priority/from_addr/to_addr`。
+- 指标新增 `relay.failovers_total`（仅统计故障接管/回切，初始主链路收敛不计）与 `relay.active_uplink_priority`（未开启 HA 或无 active 父链路为 -1）；日志 `relay session primary selected` 记录初始主链路收敛、`relay session failover` 记录故障接管/回切（`role/peer/reason/from_priority/to_priority/from_addr/to_addr`）。
 
 ### 流控（带宽配额 / 流空闲超时 / 写超时，默认关，manage-agent#105）
 
