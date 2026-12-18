@@ -8,6 +8,12 @@
 `tuxbuddy/manage-frontend`（Vue3 + TDesign 控制台）、`tuxbuddy/ai-service`（AI 助手）、
 `tuxbuddy/manage-agent`（节点 agent）。本目录是 **43 环境的落地件**，上游 clone 保持原样未改。
 
+> **2026-12-18 17:40 发布 v0.1.0 版本到 43（manage-service ddc5546 + manage-frontend 8741a76）**
+>
+> - **manage-service**：按 `scripts/release-service.sh` 从干净 HEAD `ddc5546` 交叉编译并注入版本（`/version` 实测 `version=ddc5546`、`git_commit=ddc554691b54…`、`build_time=2026-12-18T09:33:32Z`），镜像 `docker.io/tuxbuddy/manage-service:k3s43`（config `5f085794…`），三节点导入、2/2 滚动就绪、登录校验 `/api/v1/projects -> 200`；基线 `service-release.json` 更新为 `ddc5546` / pod imageID `6957edae…`，`service-image.tgz` 已刷新。
+> - **manage-frontend**：按 `scripts/release-frontend.sh` 构建 HEAD `8741a76`（入口 `assets/index-8a8d0fe7.js`，含 SSO 过渡/回调页），镜像 config `c33bd144…`（构建时因 Docker Hub metadata 超时，用本地留存镜像 tag 为 `alpine:latest`/`nginx:alpine` 作构建基座），三节点导入、滚动就绪；线上入口与 chunk 标记 `chat-sender-chip` 对拍通过；基线 `frontend-release.json` 更新为 `8741a76` / `assets/index-8a8d0fe7.js` / `deployed_tag=tuxbuddy/manage-frontend:k3s43`。
+> - **踩坑与修复**：① 43 的 nginx 基座若是 openresty 编译前缀，`nginx -g daemon off;` 默认读 `/usr/local/openresty/nginx/conf/nginx.conf` 而忽略 `/etc/nginx/nginx.conf`（实弹 404）；`Dockerfile.frontend` CMD 改为显式 `nginx -c /etc/nginx/nginx.conf -g daemon off;`。② `release-frontend.sh` 原 `kubectl apply -k k8s/base` 会把线上 manage-service 的 OIDC/CA/hostAliases/ConfigMap 覆盖回仓库基线；脚本改为只更新 `manage-nginx` ConfigMap 与 `k8s/base/manage-frontend.yaml`。本次发布后 OIDC `status.enabled=true`、`issuer=https://zeus.10.60.226.44.nip.io` 已复核。
+>
 > **2026-12-10 23:25 全量回归（协议重构版）+ 基线对齐到并行会话的 -r13 构建**
 >
 > 1. **全量回归**：在 `ec73557` 这版上跑完 t1–t14 共 **575 项**：62+70+51+67+78+87+26+45+36+53。

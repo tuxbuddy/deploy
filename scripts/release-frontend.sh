@@ -58,7 +58,12 @@ IMAGES="$IMAGE" bash import-images.sh >/tmp/release-frontend-import.log 2>&1 || 
 
 echo "== 5/6 应用清单并重启（${NAMESPACE}）"
 # nginx.conf 走 ConfigMap（subPath 挂载，不热更新）：只重启 Pod 不够，必须先 apply。
-kubectl --context k3s43 -n "$NAMESPACE" apply -k k8s/base >/dev/null
+# 只更新前端资源，不要 apply 整份 k8s/base——那会把线上 manage-service 的
+# OIDC/CA/hostAliases 等环境特化配置覆盖回仓库基线（43 实弹）。
+kubectl --context k3s43 -n "$NAMESPACE" create configmap manage-nginx \
+  --from-file=nginx.conf="$ROOT/k8s/base/manage-console.nginx.conf" \
+  --dry-run=client -o yaml | kubectl --context k3s43 -n "$NAMESPACE" apply -f - >/dev/null
+kubectl --context k3s43 -n "$NAMESPACE" apply -f "$ROOT/k8s/base/manage-frontend.yaml" >/dev/null
 kubectl --context k3s43 -n "$NAMESPACE" rollout restart deploy/manage-frontend
 kubectl --context k3s43 -n "$NAMESPACE" rollout status deploy/manage-frontend --timeout=300s
 
