@@ -45,9 +45,9 @@ repos:
     version_kind: semver
     version_source: package_json
     version_file: package.json
-    version: 0.2.0
-    # 注意：仓内另有 VERSION 文件写着 1.0.3，与 package.json(0.2.0) 和 git tag
-    # v0.2.0 均不一致 —— 属历史遗留漂移，以 package.json 为准，待上游清理。
+    version: 0.3.0
+    # 2026-12-18 发布 v0.3.0（OIDC SSO 过渡/回调页 + 中继管理配置 + 监控/认证修复）；
+    # VERSION / package.json / package-lock / git tag v0.3.0 已对齐。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-frontend
     protocol: "消费 manage-service HTTP /api/v1"

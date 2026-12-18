@@ -40,18 +40,18 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-15 核对）
+## 当前版本事实来源（2026-12-18 核对）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | Makefile（默认 git short SHA，ldflags 注入） | rolling（镜像 tag k3s43） | 无语义版本 tag |
-| manage-agent | agent | Makefile `VERSION ?=`（ldflags 注入） | 0.2.6-srctags（tag 无） | 与 43 及受管车队实跑版本一致 |
-| manage-frontend | frontend | package.json | 0.2.0（tag v0.2.0） | VERSION 文件已对齐 0.2.0（原 1.0.3 漂移已清理） |
-| ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.1.1（tag v0.1.1） | release-ai-service.sh 默认从最近 tag 推导 `<tag>+<commit>`（如 0.1.1+af1b0a9），可用 APP_VERSION 覆盖 |
-| ai-agent | ai | VERSION 文件 | 2.1.0（tag v2.1.0） | 三处一致，正面样例 |
-| bianque | ai | Go ldflags（version=dev） | rolling | 仓内常量 extapi/mcpserver 0.1.0 |
-| system-monitor | observability | Cargo.toml workspace version | 0.1.0 | MCP 2025-06-18 / bpf-event/v1 |
-| manage | docs | k8s/manage/Chart.yaml | 0.6.0（chart-v0.6.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
+| manage-service | control-plane | VERSION 文件 | 0.1.0（tag v0.1.0） | 2026-12-18 首个语义化发布（VERSION/CHANGELOG/tag 一致） |
+| manage-agent | agent | Makefile `VERSION ?=`（ldflags 注入） | 0.3.0（tag v0.3.0） | 2026-12-18 中继 HA/证书/限额 + 插件采集扩展 + oekit 原语收敛 |
+| manage-frontend | frontend | package.json | 0.3.0（tag v0.3.0） | 2026-12-18 OIDC SSO 过渡/回调页 + 中继管理配置 + 监控/认证修复；VERSION/package.json/package-lock 一致 |
+| ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.2.0（tag v0.2.0） | 2026-12-18 诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛 |
+| ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
+| bianque | ai | git tag + Go ldflags | 0.1.0（tag v0.1.0） | 2026-12-18 首个公开版（嵌入控制台二进制；含 OIDC/P2 Cookie 会话与迁移 0008） |
+| system-monitor | observability | Cargo.toml workspace version | 0.15.0（tag v0.15.0） | MCP 2025-06-18 / bpf-event/v1 |
+| manage | docs | k8s/manage/Chart.yaml | 0.6.0 | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
 | ai | docs | — | — | AI Suite 部署与产品站集中仓 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
