@@ -45,6 +45,15 @@ services:
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?set ADMIN_INITIAL_PASSWORD in .env}
       AGENT_REGISTER_TOKEN: ${AGENT_REGISTER_TOKEN:?set AGENT_REGISTER_TOKEN in .env}
+      # OIDC 统一身份登录（可选；默认关闭。启用时需 .env 提供 issuer/client，且
+      # configs/manage-service.yaml 的 auth.cookie.enabled=true）。
+      AUTH_OIDC_ENABLED: ${AUTH_OIDC_ENABLED:-false}
+      AUTH_OIDC_ISSUER_URL: ${AUTH_OIDC_ISSUER_URL:-}
+      AUTH_OIDC_CLIENT_ID: ${AUTH_OIDC_CLIENT_ID:-}
+      AUTH_OIDC_CLIENT_SECRET: ${AUTH_OIDC_CLIENT_SECRET:-}
+      AUTH_OIDC_REDIRECT_URL: ${AUTH_OIDC_REDIRECT_URL:-}
+      AUTH_OIDC_POST_LOGOUT_REDIRECT: ${AUTH_OIDC_POST_LOGOUT_REDIRECT:-}
+      AUTH_OIDC_PUBLIC_ORIGINS: ${AUTH_OIDC_PUBLIC_ORIGINS:-}
       # 旧版存量 agent 的 TCP 帧网关（不需要旧 agent 兼容时留空）
       AGENT_TCP_LISTEN_ADDR: ${AGENT_TCP_LISTEN_ADDR:-}
       # 旧 tRPC 二进制协议入口（外部调用方仍走 tRPC 时开启）

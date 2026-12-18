@@ -137,6 +137,14 @@ spec:
                 secretKeyRef:
                   name: {{ include "manage.secretName" . }}
                   key: AGENT_REGISTER_TOKEN
+            # OIDC 客户端密钥（可选；existingSecret 可在外部 Secret 中提供该键；
+            # 未启用 OIDC 时缺失不影响启动）。
+            - name: AUTH_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "manage.secretName" . }}
+                  key: AUTH_OIDC_CLIENT_SECRET
+                  optional: true
             # 旧 TCP 帧网关 / 旧 tRPC 二进制协议：开启时 chart 自动建 Service
             - name: AGENT_TCP_LISTEN_ADDR
               {{- if .Values.service.agentTcp.enabled }}

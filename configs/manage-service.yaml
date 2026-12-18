@@ -30,6 +30,24 @@ auth:
   login_lockout_threshold: 5
   login_lockout_window_minutes: 10
   login_lockout_duration_minutes: 15
+  # Cookie 会话（manage-frontend release 构建 VITE_AUTH_MODE=cookie 依赖）。
+  # OIDC 统一身份登录要求 enabled: true（关闭时 OIDC 自动停用并告警）。
+  cookie:
+    enabled: true
+    secure: auto
+    same_site: lax
+  # OIDC 统一身份登录（默认关闭；客户端凭据仅经环境变量 AUTH_OIDC_CLIENT_SECRET 注入）。
+  oidc:
+    enabled: false
+    issuer_url: ""
+    client_id: ""
+    redirect_url: ""
+    public_origins: []
+    scopes: ["openid", "profile", "email"]
+    email_claim: "email"
+    link_by_email: false
+    login_redirect: "/manage/dashboard"
+    post_logout_redirect: ""
 
 command:
   default_timeout_sec: 120

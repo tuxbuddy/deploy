@@ -25,6 +25,27 @@
 | `AGENT_REGISTER_TOKEN` | Agent 共享注册令牌；release 下禁止为空（可用一次性注册令牌替代） |
 | `AUTH_TOKEN_TTL_HOURS`（yaml `auth.token_ttl_hours`） | JWT TTL，默认 24 |
 
+### Cookie 会话与 OIDC 统一身份登录（zeus）
+
+| 环境变量 | YAML 键 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `AUTH_COOKIE_ENABLED` | `auth.cookie.enabled` | false（示例配置 true） | Cookie 会话总开关；OIDC 要求为 true（关闭时 OIDC 自动停用并告警） |
+| `AUTH_OIDC_ENABLED` | `auth.oidc.enabled` | false | 统一身份登录总开关 |
+| `AUTH_OIDC_ISSUER_URL` | `auth.oidc.issuer_url` | — | zeus issuer（与 discovery `issuer` 逐字一致） |
+| `AUTH_OIDC_CLIENT_ID` | `auth.oidc.client_id` | — | 客户端 ID（manage 为 `tuxbuddy-manage`） |
+| `AUTH_OIDC_CLIENT_SECRET` | —（仅 env / Secret） | — | 客户端密钥；YAML 不接收，生产经 Secret 注入 |
+| `AUTH_OIDC_REDIRECT_URL` | `auth.oidc.redirect_url` | 空 | 显式回调地址（最高优先）；留空时按 `PUBLIC_ORIGINS` 推导 |
+| `AUTH_OIDC_PUBLIC_ORIGINS` | `auth.oidc.public_origins` | 空 | 允许的登录入口 origin 白名单（CSV），命中才推导 `<origin>/api/v1/auth/oidc/callback` |
+| `AUTH_OIDC_SCOPES` | `auth.oidc.scopes` | `openid,profile,email` | 授权 scope |
+| `AUTH_OIDC_EMAIL_CLAIM` | `auth.oidc.email_claim` | `email` | 邮箱/用户名 claim |
+| `AUTH_OIDC_LINK_BY_EMAIL` | `auth.oidc.link_by_email` | false | 是否允许首次登录按 email 绑定已有普通账号（默认关闭） |
+| `AUTH_OIDC_LOGIN_REDIRECT` | `auth.oidc.login_redirect` | `/manage/dashboard` | 无 return_to 时的默认落地（hash 路由站内路径） |
+| `AUTH_OIDC_POST_LOGOUT_REDIRECT` | `auth.oidc.post_logout_redirect` | 空 | 向 zeus 登记的登出中转地址（无 fragment）；留空由回调地址同源推导 |
+
+> 启用 OIDC 前：① `auth.cookie.enabled=true`，manage-frontend 以 `VITE_AUTH_MODE=cookie` 构建；
+> ② zeus 侧登记回调/登出中转/back-channel 地址并注入 `AUTH_OIDC_CLIENT_SECRET`；
+> ③ 完整清单、迁移与验收步骤见 `TuxBuddy/docs/specs/2026-12-18-zeus-oidc-rollout-runbook.md`。
+
 ### Agent 相关监听器
 
 | 环境变量 | 说明 |

@@ -193,6 +193,7 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `service.agentTcp.enabled` 等 | `false` | 旧 TCP 网关开关，自动建 Service（listenAddr/serviceType/nodePort） |
 | `service.legacyTrpc.enabled` 等 | `false` | 旧 tRPC 协议开关，同上 |
 | `service.extraEnv` | `{}` | 追加环境变量 |
+| `secrets.oidcClientSecret` | `""` | OIDC 客户端密钥（可选；注入 `AUTH_OIDC_CLIENT_SECRET`；`existingSecret` 方式请在外部 Secret 提供同名键） |
 | `service.extraVolumes` / `extraVolumeMounts` | `[]` | 追加卷挂载（如自定义 CA） |
 | `ingress.enabled` / `className` / `host` / `tls` | `true` / `nginx` / 空 / `[]` | 入口 |
 | `mysql.enabled` / `clickhouse.enabled` | `false` | 可选组件开关（打开后自动接线） |
@@ -323,6 +324,17 @@ kubectl -n manage port-forward svc/manage-grafana 3000:3000
   「看板来源」。
 - **边界**：数据卷为 emptyDir，Pod 重启指标历史清空；生产告警/长期存储外接
   既有监控栈（C 路径），见 [monitoring.md](monitoring.md) 已知边界。
+
+## 12. 统一身份登录（zeus OIDC，可选）
+
+默认关闭。启用步骤：
+
+1. zeus 侧完成 `tuxbuddy-manage` 客户端登记（回调 `/api/v1/auth/oidc/callback`、登出中转 `/api/v1/auth/oidc/logout/callback`、back-channel `/api/v1/auth/oidc/backchannel-logout`，back-channel 要求公网 HTTPS）。
+2. 编辑仓库根 `configs/manage-service.yaml` 的 `auth.oidc` 段（`enabled: true`、`issuer_url`、`client_id`、`redirect_url`、`post_logout_redirect`），确保 `auth.cookie.enabled: true`；执行 `./scripts/sync-k8s-configs.sh`。
+3. values 填 `secrets.oidcClientSecret`（或 `existingSecret` 外部 Secret 提供 `AUTH_OIDC_CLIENT_SECRET`），`helm upgrade manage ./k8s/manage -n manage -f my-values.yaml`，随后 `kubectl -n manage rollout restart deploy/manage-service` 让 ConfigMap/Secret 生效。
+4. 访问 `https://<入口>/api/v1/auth/oidc/status` 确认 `enabled=true`；登录页出现「统一身份登录（SSO）」，回调后 URL 不带 token、`/api/v1/auth/me` 可恢复会话。
+
+完整登记清单、环境矩阵、存量迁移与验收/回滚步骤见 `TuxBuddy/docs/specs/2026-12-18-zeus-oidc-rollout-runbook.md`。
 
 ## 常见问题
 

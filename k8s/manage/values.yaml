@@ -23,7 +23,7 @@ image:
 imagePullSecrets: []
 
 # 密钥注入：existingSecret 留空时，Chart 会用下面的值创建 Secret；
-# 已有外部 Secret（键名 AUTH_JWT_SECRET / ADMIN_INITIAL_PASSWORD / AGENT_REGISTER_TOKEN /
+# 已有外部 Secret（键名 AUTH_JWT_SECRET / ADMIN_INITIAL_PASSWORD / AGENT_REGISTER_TOKEN / AUTH_OIDC_CLIENT_SECRET /
 # MYSQL_ROOT_PASSWORD / CLICKHOUSE_PASSWORD）时填其名字并留空下面各项。
 existingSecret: ""
 secrets:
@@ -32,6 +32,8 @@ secrets:
   agentRegisterToken: ""       # Agent 注册共享令牌
   mysqlRootPassword: ""
   clickhousePassword: ""
+  # OIDC 统一身份登录客户端密钥（可选；启用 OIDC 时填，注入为 AUTH_OIDC_CLIENT_SECRET）
+  oidcClientSecret: ""
 
 service:
   # ===== 运行模式（顶层 mode 字段）：standalone（默认）/ cluster / edge =====
