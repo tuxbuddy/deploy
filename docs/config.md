@@ -65,7 +65,10 @@
 | `REPOSITORY_REVISION_KEEP` | 10 | 版本保留数；0 = 不 GC |
 | `REPOSITORY_PUBLIC_BASE_URL` | 请求 Host | 生成 yum/apt 源 URL 前缀 |
 | `ARTIFACT_ROOT` | ./data/artifacts | 物料 CAS 根 |
-| `CLICKHOUSE_URL` | 空=写关系库 | 指标库；自动建 MergeTree 表 |
+| `CLICKHOUSE_URL` | 空=写关系库 | 指标库；自动建 MergeTree 表（大规模/长保留可选，简易监控无需） |
+| `METRIC_RETENTION_HOURS` | 720 | 关系库采样保留（小时）；0 = 不清理 |
+| `METRIC_RAW_RETENTION_HOURS` | 48 | 轻量分层：原始样本保留窗口（小时）；更早数据读 5m/1h rollup 汇总；0 = 禁用分层全量保留 |
+| `METRIC_ROLLUP_INTERVAL_SEC` | 60 | rollup 巡检周期（秒） |
 | `AUDIT_READ_ENABLED` | false | 额外记录 GET 读审计 |
 | `AI_ATTACHMENT_DIR` | ./data/ai-attachments | 附件目录（24h TTL 自动清理） |
 | `LEGACY_TRPC_LISTEN_ADDR` | 空=关闭 | 旧 tRPC 二进制协议监听 |
