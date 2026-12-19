@@ -2015,3 +2015,9 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布流程：`scripts/release-service.sh`（`git archive HEAD` 干净树交叉编译 arm64 → 镜像 config `sha256:a8037075…` → 三节点导入 → 2 副本滚动重启），保留 PostgreSQL env、OIDC env 与 `zeus-ca` 卷、`AI_ATTACHMENT_DIR=/data/ai-attachments`。
 - 验收：`/version` = `20897b6`（build_time `2026-12-19T05:00:47Z`）；两 Pod 2/2 同 imageID `sha256:921f5a95…`；`GET /api/v1/ai/sessions/999999` → HTTP 404 `{code:1004, message:"ai-service HTTP 404: SESSION_NOT_FOUND"}`；`GET /api/v1/ai/sessions/search` 无参数 → HTTP 400 `{code:1001, message:"ai-service HTTP 400: MISSING_KEYWORD"}`；登录与 `/api/v1/projects` 200。
 - 守护基线 `.deploy-state/service-release.json` 已更新（commit `20897b6`、pod_image_id `sha256:921f5a95…`、保留 database/db_service 字段）；`guard.log` 输出 `[svc] ok image=921f5a95… commit=20897b6`。
+
+## 2026-12-19 nginx /api/ 关闭请求体临时文件缓冲（#25）
+
+- 现象：`manage-frontend` 日志每几秒出现 `a client request body is buffered to a temporary file`（agent metrics POST，默认 8k/16k 缓冲）。
+- 修复：`k8s/base/manage-console.nginx.conf` 的 `location /api/` 增加 `proxy_request_buffering off;`；ConfigMap `manage-nginx` 同步更新后，因 Deployment 使用 `subPath` 挂载（ConfigMap 更新不热同步），执行 `rollout restart deploy/manage-frontend`（单副本，镜像未变）生效。
+- 验证：Pod 内 `nginx -t` 通过且配置含 `proxy_request_buffering off`；重启后 45s 观察窗口内 `buffered to a temporary file` 告警 0 条，metrics 上报 200 正常，前端入口 200、`/api/v1/auth/login` 路由正常（未登录 401）。
