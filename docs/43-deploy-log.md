@@ -2008,3 +2008,10 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 ### 回滚
 1. `kubectl scale deploy/manage-service --replicas=0` 后 `kubectl replace -f .deploy-state/manage-service-deploy-before-pg.yaml`（恢复 SQLite env；节点上 `:k3s43` 镜像为 fe16481，兼容 SQLite），再 scale 回 2；原 `manage-data` PVC 未被修改，最终快照另存 `.deploy-state/manage-sqlite-before-pg.tar.gz`。
 2. PG 资源 `manage-postgres`/PVC/Secret 保留，确认稳定后再决定清理。
+
+## 2026-12-19 manage-service 20897b6 发布（#87 AI 上游 4xx 业务语义）
+
+- 提交：manage-service main `20897b6`（`internal/app/aisvc/client.go` 新增 `upstreamHTTPError`，400/401/403/404/409/429 等映射为对应业务码，5xx/其他保持 503/1007；普通请求与 `ChatStream` 统一使用）。
+- 发布流程：`scripts/release-service.sh`（`git archive HEAD` 干净树交叉编译 arm64 → 镜像 config `sha256:a8037075…` → 三节点导入 → 2 副本滚动重启），保留 PostgreSQL env、OIDC env 与 `zeus-ca` 卷、`AI_ATTACHMENT_DIR=/data/ai-attachments`。
+- 验收：`/version` = `20897b6`（build_time `2026-12-19T05:00:47Z`）；两 Pod 2/2 同 imageID `sha256:921f5a95…`；`GET /api/v1/ai/sessions/999999` → HTTP 404 `{code:1004, message:"ai-service HTTP 404: SESSION_NOT_FOUND"}`；`GET /api/v1/ai/sessions/search` 无参数 → HTTP 400 `{code:1001, message:"ai-service HTTP 400: MISSING_KEYWORD"}`；登录与 `/api/v1/projects` 200。
+- 守护基线 `.deploy-state/service-release.json` 已更新（commit `20897b6`、pod_image_id `sha256:921f5a95…`、保留 database/db_service 字段）；`guard.log` 输出 `[svc] ok image=921f5a95… commit=20897b6`。
