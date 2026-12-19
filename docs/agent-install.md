@@ -53,6 +53,8 @@ sudo CONTROL_PLANE_URL=... REGISTER_TOKEN=... \
 | `apply_repositories` | 应用控制台下发的 yum/apt 源配置（仅允许写 yum.repos.d、pki、sources.list.d、keyrings，命令白名单校验） |
 | `execute_commands` | 是否执行控制台自定义命令（默认 false，按需打开） |
 | `command_poll_interval_sec` / `command_workers` | 命令轮询 |
+| `enable_terminal` | 远程终端（会话式 shell）；需 `execute_commands` 同时为 true，默认 false |
+| `terminal_poll_interval_ms` | 终端输入/输出轮询周期毫秒（缺省 300，最小 100） |
 
 ## 4. 旧 TCP 模式（兼容存量 manage-agent）
 
