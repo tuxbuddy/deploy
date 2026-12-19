@@ -2051,3 +2051,10 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
   - #91：`scripts/e2e/perf1000.sh` 默认导出 `METRICS_TOKEN`；`cmd/perf1000` 校验 /metrics HTTP 200、统计抓取失败并在报告/JSON 标注。
 - 修复后本地 PG16 1000 节点 ×60s 复测：rollup 失败 0（`bpf_histogram_rollups` 13744 行、samples 2000、buckets 6000），ERROR 0，slow SQL 1120→7（均为 200ms 级点查，无 Overview 慢 SQL），日志 5.4MB→4.5KB；全部门槛 PASS：`dispatch/pull` p99 859ms→38.6ms、`query/overview` p99 137.9ms→57.8ms（p50 16.7→3.1ms）、整体 QPS 62→72；`goroutines_max` 398→99、`rss_max` 115.1MiB、`bpf_items_delta=2000`（默认脚本下观测生效）。
 - 发布：`scripts/release-service.sh` 从 `2ab8fb1`（含远端 main 的 metric 分层 rollup 功能）构建，备份 `.deploy-state/service-image-before-89.tgz` / `service-release-before-89.json`；2 副本滚动就绪，imageID `sha256:418a2aa7…`，`/version=2ab8fb1`，登录与 `/api/v1/projects` 200，启动迁移正常；基线 `.deploy-state/service-release.json` 保留 database/db_service 字段。
+
+## 2026-12-19 manage-service 6f76d39 发布（#103/#104 阶段 0/1 接入优化）
+
+- #103 审计：`audit.Service.RecordBatch` + `AuditRepository.CreateBatch`（50 行/批）；中间件队列容量 1024→8192，2 个 worker 按「最多 64 条或 100ms」攒批落库；perf1000 报告移除 `/1024` 硬编码。新增 `TestRecordBatchCreatesRows`。
+- #104 指标：新增 `internal/app/metric/cache.go` 进程内 TTL 缓存（`agentStateTTL=5s` 状态/项目、`catalogCacheTTL=10min` 已登记指标名；绑定当前 `*gorm.DB`，上限 500k），Ingest 与 registerCatalog 去掉每请求 `agents`/`metric_catalog` 查库，新指标仍会登记；新增 `TestIngestCachesAgentStateAndCatalog`。
+- 验证：本地 PG16 1000 agents ×60s 压测——审计丢弃 setup/total 均 0、`audit_depth_max=0`（此前 setup 丢弃 471）、`audit_logs` 落库 3030 行；`metric_samples` 24000 行、`metric_catalog` 6 行；全部门槛 PASS、0 ERROR；全量 `go test ./...` 通过。
+- 发布：`scripts/release-service.sh` 构建 `6f76d39`，备份 `.deploy-state/service-image-before-103.tgz` / `service-release-before-103.json`；2 副本就绪 imageID `sha256:8096ae86…`，`/version=6f76d39`，登录/projects 200；k3s43 ClickHouse 指标继续写入（`manage_metrics` 18,772,148 行，max ts 正常增长），服务日志仅标准启动告警；guard `[svc] ok image=8096ae86… commit=6f76d39`。
