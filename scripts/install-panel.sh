@@ -554,7 +554,14 @@ install_docker() {
 }
 
 if [ "$ACTION" = status ]; then do_status; exit 0; fi
-[ "$(id -u)" = 0 ] || die "请用 root/sudo 执行"
+if [ "$(id -u)" != 0 ]; then
+    # docker 模式写的是用户指定的数据目录 + docker compose，非 root 可运行
+    # （macOS Docker Desktop / 免 sudo 开发机场景）；systemd 模式必须 root。
+    if [ "${PANEL_ALLOW_NONROOT:-0}" != 1 ] || [ "$MODE" != docker ]; then
+        die "请用 root/sudo 执行"
+    fi
+    warn "非 root 运行 docker 模式（PANEL_ALLOW_NONROOT=1）：仅建议本机 Docker Desktop/开发环境使用"
+fi
 if [ "$ACTION" = uninstall ]; then do_uninstall; exit 0; fi
 
 case "$MODE" in
