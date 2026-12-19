@@ -52,6 +52,39 @@ else
     echo "skip: 无 shellcheck"
 fi
 
+echo "== nginx 五份配置 /api/ 漂移闸（check-nginx-consistency.sh，manage#26）=="
+# 必须在 sync 之前跑：sync 会 cp 覆盖 chart 副本，先跑才能拦下已提交的「源改了、
+# 副本忘了同步」漂移；正路径断言五份配置（含渲染出的面板容器 conf）关键指令一致。
+expect_ok "漂移闸：五份 /api/ 关键指令一致" bash scripts/ci/check-nginx-consistency.sh
+# 负路径（沙箱副本）：丢指令 / 副本不同步必须红
+NGX_TMP="$(mktemp -d)"
+mkdir -p "$NGX_TMP/nginx" "$NGX_TMP/k8s/base" "$NGX_TMP/k8s/manage/files"
+build_nginx_sandbox() {
+    cp nginx/manage-console.conf nginx/manage-panel.conf.tmpl "$NGX_TMP/nginx/"
+    cp k8s/base/manage-console.nginx.conf "$NGX_TMP/k8s/base/"
+    cp k8s/manage/files/manage-console.conf "$NGX_TMP/k8s/manage/files/"
+}
+build_nginx_sandbox
+sed -e '/proxy_request_buffering off;/d' "$NGX_TMP/nginx/manage-console.conf" \
+    > "$NGX_TMP/nginx/manage-console.conf.new" \
+    && mv "$NGX_TMP/nginx/manage-console.conf.new" "$NGX_TMP/nginx/manage-console.conf"
+expect_fail "漂移闸拦截丢失 proxy_request_buffering" "proxy_request_buffering off" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+build_nginx_sandbox
+printf '# drift\n' >> "$NGX_TMP/k8s/manage/files/manage-console.conf"
+expect_fail "漂移闸拦截 chart 副本漂移" "逐字节一致" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+build_nginx_sandbox
+sed -e 's/proxy_set_header Connection "";//' "$NGX_TMP/nginx/manage-panel.conf.tmpl" \
+    > "$NGX_TMP/nginx/manage-panel.conf.tmpl.new" \
+    && mv "$NGX_TMP/nginx/manage-panel.conf.tmpl.new" "$NGX_TMP/nginx/manage-panel.conf.tmpl"
+expect_fail "漂移闸拦截面板模板偏离" "proxy_set_header Connection" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+build_nginx_sandbox
+printf '    # __NEW_PH__\n' >> "$NGX_TMP/nginx/manage-panel.conf.tmpl"
+expect_fail "漂移闸拦截模板残留未替换占位符" "残留未替换占位符" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+
 echo "== sync-k8s-configs.sh 真实执行（仅 cp，跨平台安全）=="
 expect_ok "sync 运行" bash ./scripts/sync-k8s-configs.sh
 [ -f k8s/manage/files/manage-service.yaml ] && ok "service 配置副本生成" \
@@ -133,8 +166,9 @@ fi
 TMPDIR_SELFTEST="$(mktemp -d)"
 # backup.sh 校验链自测（docker 桩）的工作区；与上面共用一条 EXIT trap，
 # 后设 trap 会覆盖前者——合并写进同一条，避免重蹈 trap 互相覆盖的坑
+# （$NGX_TMP 是漂移闸负路径沙箱，同样并入这里清理）
 TMPDIR_BACKUP="$(mktemp -d)"
-trap 'rm -rf "$TMPDIR_SELFTEST" "$TMPDIR_BACKUP"' EXIT
+trap 'rm -rf "$TMPDIR_SELFTEST" "$TMPDIR_BACKUP" "$NGX_TMP"' EXIT
 echo hi > "$TMPDIR_SELFTEST/a.txt"
 (cd "$TMPDIR_SELFTEST" && bash "$ROOT/scripts/sign-artifacts.sh" checksums a.txt >/dev/null) \
     && ok "sign-artifacts checksums" || fail "sign-artifacts checksums"

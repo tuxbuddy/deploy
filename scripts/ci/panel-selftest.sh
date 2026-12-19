@@ -153,7 +153,21 @@ grep -q '^ADMIN_INITIAL_PASSWORD=Passw0rdTest123$' "$ENV_FILE" && ok "env admin 
 [ -f "$WORK/usr/share/manage-console/index.html" ] && ok "前端已复制" || fail "前端缺失"
 [ -f "$WORK/etc/systemd/system/manage-service.service" ] && ok "systemd unit 已写入" || fail "systemd unit 缺失"
 grep -q 'listen 8080 default_server;' "$WORK/etc/nginx/conf.d/manage-panel.conf" && ok "nginx listen 端口" || fail "nginx listen 端口"
-grep -q 'proxy_pass http://127.0.0.1:18081;' "$WORK/etc/nginx/conf.d/manage-panel.conf" && ok "nginx 上游改写" || fail "nginx 上游"
+grep -q 'server 127.0.0.1:18081;' "$WORK/etc/nginx/conf.d/manage-panel.conf" \
+    && ok "nginx upstream 地址渲染" || fail "nginx upstream 地址渲染"
+grep -q 'keepalive 32;' "$WORK/etc/nginx/conf.d/manage-panel.conf" \
+    && ok "nginx upstream keepalive" || fail "nginx upstream keepalive"
+grep -q 'proxy_pass http://manage_service;' "$WORK/etc/nginx/conf.d/manage-panel.conf" \
+    && ok "nginx upstream 反代" || fail "nginx upstream 反代"
+grep -q "proxy_set_header X-Forwarded-Proto \$upstream_proto;" "$WORK/etc/nginx/conf.d/manage-panel.conf" \
+    && ok "nginx X-Forwarded-Proto 透传（upstream_proto map）" || fail "nginx X-Forwarded-Proto 透传"
+grep -q 'proxy_request_buffering off;' "$WORK/etc/nginx/conf.d/manage-panel.conf" \
+    && ok "nginx /api/ 请求体不缓冲" || fail "nginx /api/ 请求体不缓冲"
+if grep -q '/api/v2/ai/' "$WORK/etc/nginx/conf.d/manage-panel.conf"; then
+    fail "单机面板不应有 /api/v2/ai/ 死配置（不部署 ai-service）"
+else
+    ok "无 /api/v2/ai/ 死配置"
+fi
 grep -q 'root /.*manage-console;' "$WORK/etc/nginx/conf.d/manage-panel.conf" && ok "nginx root 渲染" || fail "nginx root"
 grep -q 'enable --now manage-service' "$WORK/systemctl.log" && ok "systemctl 启动 service" || fail "systemctl 启动 service"
 grep -q 'reload-or-restart nginx' "$WORK/systemctl.log" && ok "nginx 已 reload" || fail "nginx reload"
@@ -193,8 +207,12 @@ grep -q '^SERVICE_PORT=18081$' "$DOCKER_DIR/.env" && ok ".env SERVICE_PORT" || f
 grep -q '^PANEL_HOSTNAME=panel-test-host$' "$DOCKER_DIR/.env" && ok ".env PANEL_HOSTNAME" || fail ".env PANEL_HOSTNAME"
 [ -f "$DOCKER_DIR/compose.panel.yaml" ] && ok "compose.panel.yaml 已复制" || fail "compose.panel.yaml 缺失"
 [ -f "$DOCKER_DIR/manage-panel-container.conf" ] && ok "容器 nginx 配置已复制" || fail "容器 nginx 配置缺失"
-grep -q 'proxy_pass http://manage-service:18080;' "$DOCKER_DIR/manage-panel-server.conf" \
-    && ok "docker nginx 上游" || fail "docker nginx 上游"
+grep -q 'server manage-service:18080;' "$DOCKER_DIR/manage-panel-server.conf" \
+    && ok "docker nginx upstream 地址" || fail "docker nginx upstream 地址"
+grep -q 'proxy_pass http://manage_service;' "$DOCKER_DIR/manage-panel-server.conf" \
+    && ok "docker nginx upstream 反代" || fail "docker nginx upstream 反代"
+grep -q 'proxy_request_buffering off;' "$DOCKER_DIR/manage-panel-server.conf" \
+    && ok "docker nginx /api/ 请求体不缓冲" || fail "docker nginx /api/ 请求体不缓冲"
 grep -q 'register_token: "mrt_test_token"' "$DOCKER_DIR/agent-config.yaml" \
     && ok "agent-config 一次性令牌" || fail "agent-config 令牌"
 grep -q 'execute_commands: true' "$DOCKER_DIR/agent-config.yaml" \

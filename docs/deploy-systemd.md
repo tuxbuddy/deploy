@@ -60,7 +60,8 @@ sudo cp -r dist/* /usr/share/manage-console/
 
 # 用本仓库 nginx/manage-console.conf，改两处：
 #   root /usr/share/manage-console;
-#   proxy_pass http://127.0.0.1:18080;   （三处）
+#   upstream manage_service 的 server 地址（manage-service:18080 → 127.0.0.1:18080；
+#   各 location 的 proxy_pass 走上游名，改这一处即可）
 sudo cp nginx/manage-console.conf /etc/nginx/nginx.conf   # 或并入 conf.d（去掉 user/pid/events/http 外壳）
 sudo nginx -t && sudo systemctl reload nginx
 ```

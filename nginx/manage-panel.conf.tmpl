@@ -1,9 +1,25 @@
-# manage 单机面板 nginx server 块模板（systemd 模式渲染到 /etc/nginx/conf.d/manage-panel.conf；
+# manage 单机面板 nginx 配置模板（systemd 模式渲染到 /etc/nginx/conf.d/manage-panel.conf；
 # docker 模式渲染为 manage-panel-server.conf 由 manage-panel-container.conf include）。
+# 两种形态都在 http 上下文展开（conf.d / http{} include），map 与 upstream 块可同文件。
 # 占位符由 scripts/install-panel.sh 替换：
 #   __LISTEN_PORT__    对外控制台端口（systemd: --port；docker: 80）
-#   __SERVICE_ADDR__   manage-service 上游地址（如 http://127.0.0.1:18080）
+#   __SERVICE_ADDR__   manage-service 上游地址（host:port，不含 scheme；如 127.0.0.1:18080）
 #   __CONSOLE_ROOT__   前端静态目录（systemd: /usr/share/manage-console；docker: /usr/share/nginx/html）
+
+# 反代前端不应把入口 TLS 终止后的 X-Forwarded-Proto=https 覆盖成 $scheme=http：
+# 透传外层代理给的值，仅直连无该头时回退 $scheme（cookie Secure=auto 依赖此头）。
+map $http_x_forwarded_proto $upstream_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+# upstream + keepalive：复用到 manage-service 的 TCP 连接（manage#26）。
+# 前提：location 级 proxy_http_version 1.1 + proxy_set_header Connection ""。
+upstream manage_service {
+    server __SERVICE_ADDR__;
+    keepalive 32;
+}
+
 server {
     listen __LISTEN_PORT__ default_server;
     listen [::]:__LISTEN_PORT__ default_server;
@@ -25,39 +41,27 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
     location /api/ {
-        proxy_pass __SERVICE_ADDR__;
+        proxy_pass http://manage_service;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $upstream_proto;
+        # 复用 upstream keepalive 连接必须显式清空 Connection 头（默认 close）
+        proxy_set_header Connection "";
         proxy_read_timeout 300s;
         # agent 的 metrics/plugin-data 上报体常超默认 8k/16k 缓冲：关闭请求体
         # 临时文件缓冲（对齐 k8s/base 的 #25 修复；manage#26）。
         proxy_request_buffering off;
     }
 
-    # AI 助手 BFF（/api/v2/ai/*，SSE 流式，不缓冲）
-    location /api/v2/ai/ {
-        proxy_pass __SERVICE_ADDR__;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Connection "";
-        proxy_buffering off;
-        proxy_cache off;
-        chunked_transfer_encoding on;
-        proxy_read_timeout 600s;
-    }
-
     # 公开镜像源（无 JWT；包体已压缩，关闭 gzip）
     location /repo/ {
         gzip off;
-        proxy_pass __SERVICE_ADDR__;
+        proxy_pass http://manage_service;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
+        proxy_set_header Connection "";
         proxy_read_timeout 600s;
     }
 
