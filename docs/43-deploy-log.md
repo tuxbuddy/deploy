@@ -2021,3 +2021,10 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 现象：`manage-frontend` 日志每几秒出现 `a client request body is buffered to a temporary file`（agent metrics POST，默认 8k/16k 缓冲）。
 - 修复：`k8s/base/manage-console.nginx.conf` 的 `location /api/` 增加 `proxy_request_buffering off;`；ConfigMap `manage-nginx` 同步更新后，因 Deployment 使用 `subPath` 挂载（ConfigMap 更新不热同步），执行 `rollout restart deploy/manage-frontend`（单副本，镜像未变）生效。
 - 验证：Pod 内 `nginx -t` 通过且配置含 `proxy_request_buffering off`；重启后 45s 观察窗口内 `buffered to a temporary file` 告警 0 条，metrics 上报 200 正常，前端入口 200、`/api/v1/auth/login` 路由正常（未登录 401）。
+
+## 2026-12-19 manage-service 0053450 发布（#88 克隆 machine-id 身份隔离）
+
+- 现象：k3s43 控制面旧节点（17/18/26 等共享 `agent_uuid` 的克隆机）令牌互踢，`manage-frontend` 每分钟约 90~130 条 401，`POST /api/v1/agents/register` 每 2 分钟约 28 次（大量 429）；同一 agent ID 的 hostname/mac/token_prefix 每隔几秒轮换。
+- 修复：`internal/app/agent/service.go` 注册身份解析重构——同一 `agent_uuid` 下 MAC 相同视为同一台机器（沿用原行），MAC 不同则按 `(uuid, hostname, mac)` 派生稳定身份 `<base47>#<hash16>` 建独立节点行并签发独立 token；被 blocked 的原 uuid 行不允许克隆另起新行。
+- 发布流程：`scripts/release-service.sh` 干净树构建 `0053450`（含远端 main 的告警/终端功能与迁移）→ 三节点导入 → 2 副本滚动重启；发布前备份 `.deploy-state/service-image-before-88.tgz` 与 `service-release-before-88.json`。
+- 验收：`/version` = `0053450`；两 Pod 2/2 同 imageID `sha256:e038d756…`；admin 登录与 `/api/v1/projects` 200，agents 列表 35（含 12 个 `uuid#hash` 派生行）；旧节点行 hostname/mac/token 稳定；前端 401 从每 30 秒约 100+ 条降为 0；注册请求从每 2 分钟 28 次降为每 60 秒 2 次且均 200；service 日志 2 分钟内无 WARN/ERROR/panic；`guard.log` 输出 `[svc] ok image=e038d756… commit=0053450`。
