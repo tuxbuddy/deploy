@@ -52,20 +52,24 @@ fi
 
 # verify: 0 一致 / 1 漂移 / 2 不可达或正在滚动
 verify() {
-  local out count
+  local out uniq unique_count
+  # 只看 Running Pod：Succeeded/Failed 残留不计入；多副本同镜像属于稳态，
+  # 只有 Running Pod 之间存在多个不同 imageID 才判滚动中（旧实现见到 >1 Pod
+  # 就永久 skip rolling，2 副本上线后守卫实际上不再校验镜像基线）。
   out="$(kubectl --context "$CONTEXT" -n "$NAMESPACE" get pod -l app.kubernetes.io/name=manage-service \
-    -o jsonpath='{range .items[*]}{.status.containerStatuses[0].imageID}{"\n"}{end}' 2>/dev/null)"
+    --field-selector=status.phase=Running \
+    -o jsonpath='{range .items[*]}{.status.containerStatuses[0].imageID}{"\n"}{end}' 2>/dev/null | grep . || true)"
   if [ -z "$out" ]; then
     return 2
   fi
-  count="$(printf '%s' "$out" | grep -c . || true)"
-  # 滚动更新期间会同时存在新旧 Pod，此时不下结论。
-  if [ "$count" -gt 1 ]; then
+  uniq="$(printf '%s\n' "$out" | sort -u)"
+  unique_count="$(printf '%s\n' "$uniq" | grep -c . || true)"
+  if [ "$unique_count" -gt 1 ]; then
     LIVE_ID="rolling"
     return 2
   fi
-  LIVE_ID="$out"
-  [ "$out" = "$EXPECT_ID" ] || return 1
+  LIVE_ID="$uniq"
+  [ "$uniq" = "$EXPECT_ID" ] || return 1
   return 0
 }
 
