@@ -10,7 +10,7 @@ schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
 release: 0.1.0
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-18"
+updated: "2026-12-19"
 
 repos:
   # ---- 控制面 ----
@@ -20,8 +20,9 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.1.0
-    # 2026-12-18 首个语义化发布 v0.1.0（VERSION/CHANGELOG/tag 三处一致，release 工作流门禁）。
+    version: 0.1.1
+    # 2026-12-19 发布 v0.1.1（事件多副本在线状态/租约修复、SQLite 多副本并发与 PostgreSQL 兼容、
+    # AI 代理 4xx 业务状态语义、deps 版本矩阵同步；VERSION/CHANGELOG/tag 三处一致）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "TCP agent 协议 0x01 + HTTP /api/v1"
@@ -32,9 +33,10 @@ repos:
     version_kind: semver
     version_source: makefile
     version_file: Makefile
-    # Makefile: VERSION ?= 0.3.0，ldflags 注入 internal/version.Version。
-    # 2026-12-18 发布 v0.3.0（中继 HA/证书/限额 + 插件采集扩展 + oekit 原语收敛）。
-    version: 0.3.0
+    # Makefile: VERSION ?= 0.3.1，ldflags 注入 internal/version.Version。
+    # 2026-12-19 发布 v0.3.1（inventory 401 重注册身份修复、插件 run_on_boot 首跑时序与
+    # Snapshot 状态修复；继承 v0.3.0 中继 HA/证书/限额与插件采集扩展）。
+    version: 0.3.1
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-agent
     protocol: "TCP agent 协议 0x01"
@@ -45,9 +47,9 @@ repos:
     version_kind: semver
     version_source: package_json
     version_file: package.json
-    version: 0.3.0
-    # 2026-12-18 发布 v0.3.0（OIDC SSO 过渡/回调页 + 中继管理配置 + 监控/认证修复）；
-    # VERSION / package.json / package-lock / git tag v0.3.0 已对齐。
+    version: 0.3.1
+    # 2026-12-19 发布 v0.3.1（空库部门信息空态文案与创建引导修复；继承 v0.3.0 功能面）；
+    # VERSION / package.json / package-lock / git tag v0.3.1 已对齐。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-frontend
     protocol: "消费 manage-service HTTP /api/v1"
@@ -106,9 +108,11 @@ repos:
     version_kind: semver
     version_source: helm_chart
     version_file: k8s/manage/Chart.yaml
-    version: 0.6.0
+    version: 0.7.0
+    # 2026-12-19 发布 chart 0.7.0（累计 OIDC/Cookie 配置、中继可写 plugins_conf_dir、
+    # nginx X-Forwarded-Proto / AI BFF 反代、monitoring 与 Edge 档等变更）。
     # Chart appVersion 目前为 "latest"；组件镜像版本由 values.image.*Tag 决定。
-    image_tag: chart-v0.6.0
+    image_tag: chart-v0.7.0
 
   - repo: ai
     role: docs
@@ -200,7 +204,7 @@ compatibility:
     between: [manage, manage-service, manage-frontend]
     description: Helm chart 与组件镜像的兼容声明；chart 通过 values.image.*Tag 拉起组件
     contract: chart version ↔ image tag
-    current: "chart 0.6.0 / image k3s43（滚动）"
+    current: "chart 0.7.0 / image k3s43（滚动）"
     source:
       - k8s/manage/Chart.yaml
       - k8s/manage/values.yaml
