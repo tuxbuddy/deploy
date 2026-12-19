@@ -32,6 +32,9 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 300s;
+        # agent 的 metrics/plugin-data 上报体常超默认 8k/16k 缓冲：关闭请求体
+        # 临时文件缓冲（对齐 k8s/base 的 #25 修复；manage#26）。
+        proxy_request_buffering off;
     }
 
     # AI 助手 BFF（/api/v2/ai/*，SSE 流式，不缓冲）
