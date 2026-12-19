@@ -432,6 +432,7 @@ install_systemd() {
         printf 'SERVER_MODE=release\n'
         printf 'SERVER_HOST=127.0.0.1\n'
         printf 'SERVER_PORT=%s\n' "$SERVICE_PORT"
+        printf 'MIGRATION_MODE=auto\n'
         printf 'DB_DRIVER=sqlite\n'
         printf 'DB_NAME=%s/app.db\n' "$SERVICE_DATA_DIR"
         printf 'ARTIFACT_ROOT=%s/artifacts\n' "$SERVICE_DATA_DIR"

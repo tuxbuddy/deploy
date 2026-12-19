@@ -146,6 +146,7 @@ else
 fi
 ENV_FILE="$WORK/etc/manage-service/manage-service.env"
 grep -q '^SERVER_PORT=18081$' "$ENV_FILE" && ok "env SERVER_PORT" || fail "env SERVER_PORT"
+grep -q '^MIGRATION_MODE=auto$' "$ENV_FILE" && ok "env MIGRATION_MODE=auto（全新库自动建表）" || fail "env MIGRATION_MODE"
 grep -q '^AUTH_COOKIE_ENABLED=true$' "$ENV_FILE" && ok "env AUTH_COOKIE_ENABLED" || fail "env AUTH_COOKIE_ENABLED"
 grep -q '^ADMIN_INITIAL_PASSWORD=Passw0rdTest123$' "$ENV_FILE" && ok "env admin 密码" || fail "env admin 密码"
 [ -x "$WORK/usr/local/bin/manage-service" ] && ok "service 二进制已安装" || fail "service 二进制缺失"
