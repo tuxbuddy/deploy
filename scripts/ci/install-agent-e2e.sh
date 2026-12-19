@@ -42,11 +42,25 @@ grep -q 'register_token: "tok123"' /opt/manage-agent/config.yaml \
     && ok "config.register_token 正确" || fail "config.register_token 错误"
 grep -q 'insecure_skip_verify: false' /opt/manage-agent/config.yaml \
     && ok "config.insecure_skip_verify 默认 false" || fail "insecure_skip_verify 默认值错误"
+grep -q 'execute_commands: false' /opt/manage-agent/config.yaml \
+    && ok "config.execute_commands 默认 false" || fail "execute_commands 默认值错误"
 [ -f /etc/systemd/system/manage-agent.service ] && ok "systemd 单元已写入" \
     || fail "systemd 单元缺失"
 grep -q "daemon-reload" /tmp/shim/systemctl.log && grep -q "enable --now manage-agent" \
     /tmp/shim/systemctl.log && ok "systemctl reload+enable 已调用" \
     || fail "systemctl 调用序列不对：$(cat /tmp/shim/systemctl.log)"
+
+echo "== EXECUTE_COMMANDS=true 覆盖 =="
+rm -rf /opt/manage-agent
+CONTROL_PLANE_URL="https://manage.example.com" \
+REGISTER_TOKEN="tok123" \
+EXECUTE_COMMANDS="true" \
+DOWNLOAD_URL="file:///tmp/manage-agent" \
+SHA256="$SUM" \
+bash "$ROOT/scripts/install-agent.sh" >/tmp/install-exec.log 2>&1 \
+    && ok "EXECUTE_COMMANDS 安装退出 0" || fail "EXECUTE_COMMANDS 安装失败（见 /tmp/install-exec.log）"
+grep -q 'execute_commands: true' /opt/manage-agent/config.yaml \
+    && ok "config.execute_commands 已开启" || fail "execute_commands 未按 EXECUTE_COMMANDS=true 渲染"
 
 echo "== SHA256 不符 → 拒绝且不留残骸 =="
 rm -rf /opt/manage-agent

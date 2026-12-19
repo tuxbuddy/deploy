@@ -51,7 +51,7 @@ control_plane:
   insecure_skip_verify: ${INSECURE_SKIP_VERIFY:-false}
 $CAT_CA
   apply_repositories: true
-  execute_commands: false      # 允许控制台下发自定义命令后改为 true
+  execute_commands: ${EXECUTE_COMMANDS:-false}      # 默认 false；单机面板安装脚本传 true
   command_poll_interval_sec: 5
   command_workers: 2
 
