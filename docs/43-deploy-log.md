@@ -2058,3 +2058,8 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - #104 指标：新增 `internal/app/metric/cache.go` 进程内 TTL 缓存（`agentStateTTL=5s` 状态/项目、`catalogCacheTTL=10min` 已登记指标名；绑定当前 `*gorm.DB`，上限 500k），Ingest 与 registerCatalog 去掉每请求 `agents`/`metric_catalog` 查库，新指标仍会登记；新增 `TestIngestCachesAgentStateAndCatalog`。
 - 验证：本地 PG16 1000 agents ×60s 压测——审计丢弃 setup/total 均 0、`audit_depth_max=0`（此前 setup 丢弃 471）、`audit_logs` 落库 3030 行；`metric_samples` 24000 行、`metric_catalog` 6 行；全部门槛 PASS、0 ERROR；全量 `go test ./...` 通过。
 - 发布：`scripts/release-service.sh` 构建 `6f76d39`，备份 `.deploy-state/service-image-before-103.tgz` / `service-release-before-103.json`；2 副本就绪 imageID `sha256:8096ae86…`，`/version=6f76d39`，登录/projects 200；k3s43 ClickHouse 指标继续写入（`manage_metrics` 18,772,148 行，max ts 正常增长），服务日志仅标准启动告警；guard `[svc] ok image=8096ae86… commit=6f76d39`。
+
+## 2026-12-19 manage-service 65e2eb6 发布（#105 热点路径窄查询与告警项目复用）
+
+- 修复：DAO 新增 `AuthStateByID`/`AccessStateByID`/`GetForHeartbeat`/`AgentIDsByProject`/`ProjectIDByID`/`AgentUUIDByID`/`ListBriefByProject`；`Authenticate`、心跳、`ops.Pull/Report`、`diagnosis.Pull/Report`、`plugindata.Ingest`、仓库配置/回执、`k8s.Ingest`、`metric.Latest`、metric/bpf 项目节点解析改用窄字段查询；`alert.EvaluateOnce` 每轮按项目复用一次窄字段节点列表（O(规则数×N) → O(项目数×N)），入站告警匹配同样复用。
+- 验证：相关包单测 + parity + 全量 `go test ./...` 通过；发布为 `scripts/release-service.sh` 构建 `65e2eb6`（备份 `service-image-before-105.tgz`/`service-release-before-105.json`），2 副本就绪 imageID `sha256:393a6102…`，`/version=65e2eb6`，登录/projects 200，agent 心跳/plugin-data/ops-tasks 均 200；k3s43 ClickHouse `manage_metrics` 继续增长（19,241,696 行），无 ERROR；guard 收敛至 `commit=65e2eb6`。
