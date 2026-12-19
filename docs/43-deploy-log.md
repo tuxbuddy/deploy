@@ -2034,3 +2034,10 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 构建：用部署仓 `tuxbuddy/agent-builder:1.27`（linux/arm64）从 `manage-agent@98b495b`（v0.4.0）干净树编译主程序（`CGO_ENABLED=1` 静态 musl 链接，注入 Version=0.4.0/Commit=98b495b/BuildDate）与全部 8 个插件（os_monitor、sysinfo_collector、kernel_monitor、kmsg_monitor、exporter_bridge、relay、disk_health、ebpf_sensor）及插件配置；构建产物落在 `agent-dist/`，旧上下文备份为 `agent-dist.bak`（发布后清理）。
 - 镜像与发布：`Dockerfile.agent` 构建 `tuxbuddy/manage-agent:k3s43`（config `sha256:ae5d3412…`），`IMAGES=... bash import-images.sh` 三节点导入，`rollout restart ds/manage-agent`；当前镜像备份 `.deploy-state/agent-image-before-v040.tgz`。
 - 验收：3/3 Pod 同 imageID `sha256:36b199b2…`，`manage-agent -v` = `0.4.0`；控制面 agent 1/2/3 版本均为 `0.4.0` 且 online；#112 生效——`refresh relay CRL failed` 每 Pod 仅启动首轮 1 条（错误体只含稳定的 `HTTP 400: agent certificate authority is not configured`，不含 trace_id），后续 30s 周期不再重复告警；新 Pod 未见插件首跑 exit status 1 等错误。
+
+## 2026-12-19 manage-frontend v0.4.0 发布
+
+- 版本：manage-frontend main `d61cd80`（v0.4.0，含 #19 空库引导修复、告警中心/远程终端页面与主机列表批量操作入口）；发布前基线备份 `.deploy-state/frontend-release-before-v031.json`。
+- 发布：`scripts/release-frontend.sh`（`npm run build` → 入口 `assets/index-e71db586.js` → arm64 镜像 config `sha256:0dfe7b74…` → 三节点导入 → 更新 `manage-nginx` ConfigMap + apply `k8s/base/manage-frontend.yaml` → 滚动重启并校验线上 chunk 标记）。
+- 验收：单副本 1/1 Running；线上入口 `assets/index-e71db586.js`；Pod 内 `nginx -t` 通过且保留 `proxy_request_buffering off`；前端日志 60s 内无 warn/error（含 `buffered to a temporary file`）；guard `ok live=assets/index-e71db586.js commit=d61cd80`；admin 登录与 `/api/v1/projects` 200。
+- 同期整体回归：service `/version=0053450`（2/2）、agent 3/3 v0.4.0 online、frontend v0.4.0、postgres/ai-service 正常；旧节点 401 近 60s 为 0；agent CRL 告警近 90s 每 Pod 为 0。
