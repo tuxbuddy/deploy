@@ -230,7 +230,7 @@ trap 'note "err: line ${LINENO} rc=$? cmd: ${BASH_COMMAND}"' ERR
 wait_http() { # <url> <substring> <timeout_sec>
     local _url="$1" _want="$2" _timeout="$3" _i _body
     for _i in $(seq 1 "$_timeout"); do
-        if _body="$(curl -fsS --max-time 5 "$_url" 2>/dev/null)" && printf '%s' "$_body" | grep -q "$_want"; then
+        if _body="$(curl -fsS --max-time 5 "$_url" 2>/dev/null)" && grep -q "$_want" <<<"$_body"; then
             return 0
         fi
         sleep 1
@@ -241,7 +241,7 @@ wait_http() { # <url> <substring> <timeout_sec>
 entry_up() {
     local _body
     _body="$(curl -fsS --max-time 5 "$ENTRY_URL/" 2>/dev/null)" || return 1
-    printf '%s' "$_body" | grep -q 'relay-echo-ok'
+    grep -q 'relay-echo-ok' <<<"$_body"
 }
 
 # ---- 1. 镜像构建（复用 compose build；不改兄弟仓工作区）----
@@ -426,11 +426,8 @@ if [ "$E2E" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
 fi
 
 # ---- 8c. HA 双上游主备：主链路代理断开 → 备链路 <1s 接管 → 恢复不自动回切 ----
-HA_RAN=0
-HA_OK=0
 if [ "$HA" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
     echo "== 8c. HA 双上游主备：断开 C→B 主链路代理 → 备链路 <1s 接管 → failback=false 不回切 =="
-    HA_RAN=1
     HA_FAILOVER_FILE="$OUT_DIR/ha-failover-probe.json"
     HA_METRICS_FILE="$OUT_DIR/ha-metrics.json"
     if python3 "$API_HELPER" metrics-ha-wait --base "$CP_URL" --token "$ADMIN_TOKEN" \
@@ -492,9 +489,6 @@ if [ "$HA" = 1 ] && [ "$SMOKE_OK" = 1 ]; then
             fail "HA 主链路恢复后入口请求失败"
         fi
     fi
-    if [ "$FAILURES" = 0 ]; then
-        HA_OK=1
-    fi
 fi
 
 # ---- 8d. 流控：节点级带宽上限 + 流空闲超时 + 活跃流不误杀 ----
@@ -528,7 +522,6 @@ if [ "$SMOKE_OK" = 1 ] && { [ "$MODE" = "failover" ] || [ "$MODE" = "all" ]; }; 
     if [ -z "$C_ID" ]; then
         fail "找不到 relay-c 容器"
     else
-        T_KILL="$(date +%s)"
         docker kill "$C_ID" >/dev/null 2>&1 && ok "relay-c 已 kill（${C_ID}）" || fail "docker kill relay-c 失败"
         FAILED=0
         for _i in $(seq 1 15); do

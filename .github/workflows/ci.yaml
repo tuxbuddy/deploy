@@ -205,19 +205,19 @@ jobs:
           # 断言在滤掉注释行后做：模板头注释会提到这些字面量，直接 grep 会假阳。
           strip_comments() { grep -v '^[[:space:]]*#' "$1"; }
           # 默认渲染（agent.enabled=false）：整个 chart 零特权、零 BPF 能力
-          ! strip_comments /tmp/base.yaml | grep -qE 'privileged: true|CAP_BPF'
+          ! grep -qE 'privileged: true|CAP_BPF' < <(strip_comments /tmp/base.yaml)
           # agent 开、观测档关：渲染 DaemonSet，但仍零能力零特权
           helm template manage k8s/manage $V --set agent.enabled=true > /tmp/agent.yaml
           grep -q "kind: DaemonSet" /tmp/agent.yaml
-          ! strip_comments /tmp/agent.yaml | grep -qE 'privileged: true|CAP_BPF'
+          ! grep -qE 'privileged: true|CAP_BPF' < <(strip_comments /tmp/agent.yaml)
           # 观测档开：CAP_BPF/CAP_PERFMON + hostPID + /sys 只读挂载出现，
           # 且依旧不得出现 privileged: true（能力集，不是全特权）
           helm template manage k8s/manage $V --set agent.enabled=true \
             --set agent.observability.enabled=true > /tmp/agent-obs.yaml
           for pat in 'CAP_BPF' 'CAP_PERFMON' 'hostPID: true' 'path: /sys'; do
-            strip_comments /tmp/agent-obs.yaml | grep -q "$pat"
+            grep -q "$pat" < <(strip_comments /tmp/agent-obs.yaml)
           done
-          ! strip_comments /tmp/agent-obs.yaml | grep -q 'privileged: true'
+          ! grep -q 'privileged: true' < <(strip_comments /tmp/agent-obs.yaml)
           # 令牌守卫：agent.enabled=true 但无令牌（existingSecret 绕开必填校验）→ 渲染期拒绝
           if helm template manage k8s/manage --set existingSecret=ext --set agent.enabled=true \
             >/dev/null 2>/tmp/agent-notoken.err; then
@@ -230,7 +230,7 @@ jobs:
             --set agent.controlPlane.allowPluginManagement=true \
             --set agent.pluginsConf.hostPath=/opt/manage-agent/plugin-conf > /tmp/agent-relay.yaml
           for pat in 'name: seed-plugin-conf' 'relay.yaml: |' 'enable_ops: true' 'allow_plugin_management: true' 'mountPath: /etc/manage-agent'; do
-            strip_comments /tmp/agent-relay.yaml | grep -q "$pat"
+            grep -q "$pat" < <(strip_comments /tmp/agent-relay.yaml)
           done
           if helm template manage k8s/manage $V --set agent.enabled=true \
             --set agent.pluginsConf.hostPath=/a --set agent.pluginsConf.existingClaim=b \
@@ -240,14 +240,14 @@ jobs:
           grep -q "只能设置一个" /tmp/relay-conflict.err
           # ===== 监控栈（issue #10）：默认不渲染，monitoring.enabled=true 才出现 =====
           # 断言同样滤注释行：模板头注释含 prometheus/grafana 字面量会假阳
-          ! strip_comments /tmp/base.yaml | grep -qE 'prom/prometheus|grafana/grafana'
+          ! grep -qE 'prom/prometheus|grafana/grafana' < <(strip_comments /tmp/base.yaml)
           helm template manage k8s/manage $V --set monitoring.enabled=true > /tmp/monitoring.yaml
           grep -q 'prom/prometheus:v3.17.0' /tmp/monitoring.yaml
           grep -q 'grafana/grafana:13.3.3' /tmp/monitoring.yaml
           # 抓取配置（manage-service Service DNS）与看板 ConfigMap 随开随渲染
           grep -q 'job_name: manage-service' /tmp/monitoring.yaml
           grep -q 'manage-agent.json' /tmp/monitoring.yaml
-          ! strip_comments /tmp/monitoring.yaml | grep -q 'privileged: true'
+          ! grep -q 'privileged: true' < <(strip_comments /tmp/monitoring.yaml)
           echo "template smoke OK"
 
   validate-compose:
