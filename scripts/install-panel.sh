@@ -163,7 +163,9 @@ load_or_init_secrets() {
     [ -n "$AGENT_REGISTER_TOKEN" ] || AGENT_REGISTER_TOKEN="$(rand_hex 16)"
 }
 
-render_panel_nginx() { # listen_port service_addr console_root
+render_panel_nginx() { # listen_port service_hostport console_root
+    # service_hostport 为不含 scheme 的 host:port（模板里渲染进 upstream manage_service
+    # 的 server 指令；各 location 的 proxy_pass 走上游名 http://manage_service）。
     local tmpl="$ROOT/nginx/manage-panel.conf.tmpl"
     [ -f "$tmpl" ] || die "缺少 nginx 模板: $tmpl"
     sed -e "s|__LISTEN_PORT__|$1|g" \
@@ -452,7 +454,7 @@ install_systemd() {
 
     install -d "$CONSOLE_ROOT"
     cp -R "$FRONTEND_DIR"/. "$CONSOLE_ROOT"/
-    render_panel_nginx "$CONSOLE_PORT" "http://127.0.0.1:${SERVICE_PORT}" "$CONSOLE_ROOT" \
+    render_panel_nginx "$CONSOLE_PORT" "127.0.0.1:${SERVICE_PORT}" "$CONSOLE_ROOT" \
         | write_file_mode "$NGINX_SITE_CONF" 0644
     nginx -t >/dev/null || die "nginx 配置校验失败（$NGINX_SITE_CONF）"
     systemctl enable nginx
@@ -527,7 +529,7 @@ install_docker() {
 
     cp "$COMPOSE_PANEL_FILE" "$DATA_DIR/compose.panel.yaml"
     cp "$ROOT/nginx/manage-panel-container.conf" "$DATA_DIR/manage-panel-container.conf"
-    render_panel_nginx 80 "http://manage-service:18080" "/usr/share/nginx/html" \
+    render_panel_nginx 80 "manage-service:18080" "/usr/share/nginx/html" \
         | write_file_mode "$DATA_DIR/manage-panel-server.conf" 0644
 
     compose() { docker compose --project-name manage-panel --env-file "$env_file" \

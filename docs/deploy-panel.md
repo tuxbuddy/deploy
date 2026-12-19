@@ -105,7 +105,7 @@ sudo TAG=latest bash scripts/install-panel.sh --mode docker \
 | `.env`（0600） | `TAG` / `SERVICE_PORT` / `CONSOLE_PORT` / `PANEL_HOSTNAME` / 三个密钥 |
 | `compose.panel.yaml` | 单机面板 compose（项目名 `manage-panel`，来自 `docker/compose.panel.yaml`） |
 | `manage-panel-container.conf` | 前端容器 nginx 主配置 |
-| `manage-panel-server.conf` | 渲染后的 server 块（upstream `http://manage-service:18080`） |
+| `manage-panel-server.conf` | 渲染后的 nginx 片段（`$upstream_proto` map + `upstream manage_service`（keepalive）+ server 块，上游 `manage-service:18080`） |
 | `agent-config.yaml`（0600） | 本机 agent 配置（一次性注册令牌、`execute_commands: true`） |
 
 容器职责：

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# 五份 nginx 配置 location /api/ 关键指令漂移闸（manage#26 验收）。
+# 覆盖落点：
+#   1. nginx/manage-console.conf            （compose / 镜像内主配置，同步源）
+#   2. k8s/base/manage-console.nginx.conf   （kustomize base，关键指令须与源一致）
+#   3. k8s/manage/files/manage-console.conf （chart 副本，须与源 byte-equal）
+#   4. nginx/manage-panel.conf.tmpl         （单机面板模板）
+#   5. 上式按 docker 模式参数渲染出的 manage-panel-server.conf（容器路径实际生效形态）
+# 任何一份丢掉关键指令（如 proxy_request_buffering off）或偏离源配置即失败。
+# selftest.sh 必须在 sync-k8s-configs.sh 之前调用本脚本：sync 会 cp 覆盖 chart 副本，
+# 先跑才能拦下「源改了、副本忘了同步」的已提交漂移。
+# bash 3.2 兼容（无关联数组）；错误只走 stderr；可传沙箱根目录参数供负路径自测。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BASE="${1:-$ROOT}"
+FAILURES=0
+
+fail() { echo "漂移闸 FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
+
+# location /api/ 必须逐条具备的关键指令（与 nginx/manage-console.conf 源一致）。
+# 单引号字面量：$upstream_proto 是 nginx 变量，不是 shell 变量（SC2016 有意为之）
+# shellcheck disable=SC2016
+CRITICAL_LINES='proxy_pass http://manage_service;
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_set_header X-Forwarded-Proto $upstream_proto;
+proxy_request_buffering off;'
+
+# 抽取 location /api/ { ... } 整块（花括号计数，命中第一个即止；允许行首缩进）
+extract_api_location() {
+    awk '
+        !inblock && /^[[:space:]]*location \/api\/ \{/ { inblock = 1; depth = 0 }
+        inblock {
+            line = $0
+            depth += gsub(/\{/, "{", line) - gsub(/\}/, "}", line)
+            print line
+            if (depth <= 0) exit
+        }
+    ' "$1"
+}
+
+check_api_block() { # file
+    local file="$1" block want
+    if [ ! -f "$file" ]; then
+        fail "$file 不存在"
+        return
+    fi
+    block="$(extract_api_location "$file" | sed 's/^[[:space:]]*//')"
+    if [ -z "$block" ]; then
+        fail "$file 未找到 location /api/ 块"
+        return
+    fi
+    while IFS= read -r want; do
+        [ -n "$want" ] || continue
+        # here-string 喂 grep，不走管道（pipefail 下 grep 退出码有竞态，SC2337）
+        if ! grep -Fqx -- "$want" <<< "$block"; then
+            fail "$file 的 location /api/ 缺少/偏离关键指令: $want"
+        fi
+    done <<< "$CRITICAL_LINES"
+}
+
+# 1) chart 副本 byte-equal（sync-k8s-configs.sh 的产物；漂移 = 忘了跑 sync）
+# 纪律：过程输出一律 stderr，stdout 只留最终通过判定一行（负路径自测断言 stdout 干净）
+if [ ! -f "$BASE/k8s/manage/files/manage-console.conf" ]; then
+    fail "k8s/manage/files/manage-console.conf 不存在（跑 scripts/sync-k8s-configs.sh）"
+elif ! cmp -s "$BASE/nginx/manage-console.conf" "$BASE/k8s/manage/files/manage-console.conf"; then
+    fail "k8s/manage/files/manage-console.conf 与 nginx/manage-console.conf 不是逐字节一致（跑 scripts/sync-k8s-configs.sh）"
+fi
+
+# 2) 三份源配置的 /api/ 关键指令集合
+check_api_block "$BASE/nginx/manage-console.conf"
+check_api_block "$BASE/k8s/base/manage-console.nginx.conf"
+check_api_block "$BASE/nginx/manage-panel.conf.tmpl"
+
+# 3) 渲染出的面板容器路径（与 install-panel.sh render_panel_nginx 的 docker 模式参数一致：
+#    listen 80 / 上游 manage-service:18080 / 静态根 /usr/share/nginx/html）
+RENDER_TMP="$(mktemp)"
+trap 'rm -f "$RENDER_TMP"' EXIT
+if [ -f "$BASE/nginx/manage-panel.conf.tmpl" ]; then
+    sed -e 's|__LISTEN_PORT__|80|g' \
+        -e 's|__SERVICE_ADDR__|manage-service:18080|g' \
+        -e 's|__CONSOLE_ROOT__|/usr/share/nginx/html|g' \
+        "$BASE/nginx/manage-panel.conf.tmpl" > "$RENDER_TMP"
+    check_api_block "$RENDER_TMP"
+    # 模板占位符必须全部被 render_panel_nginx 的三个替换覆盖，不得残留
+    if grep -n '__[A-Z][A-Z_]*__' "$RENDER_TMP" >/dev/null; then
+        # awk 读全量输入（不用 head，避免 pipefail 下 grep SIGPIPE 竞态）
+        fail "面板模板渲染后残留未替换占位符（新增占位符须同步 render_panel_nginx）: $(grep '__[A-Z][A-Z_]*__' "$RENDER_TMP" | awk 'NR<=3')"
+    fi
+fi
+
+if [ "$FAILURES" -gt 0 ]; then
+    echo "漂移闸：$FAILURES 项失败" >&2
+    exit 1
+fi
+echo "漂移闸通过：五份 nginx 配置 /api/ 关键指令一致"
