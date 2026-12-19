@@ -132,9 +132,15 @@ resolve_artifacts() {
         done
     fi
     if [ "$MODE" = systemd ]; then
-        [ -n "$SERVICE_BIN" ] && [ -f "$SERVICE_BIN" ] || die "未找到 manage-service 二进制；请用 --package-dir 指定或先构建产物"
-        [ -n "$AGENT_BIN" ] && [ -f "$AGENT_BIN" ] || die "未找到 manage-agent 二进制；请用 --package-dir 指定或先构建产物"
-        [ -n "$FRONTEND_DIR" ] && [ -f "$FRONTEND_DIR/index.html" ] || die "未找到 frontend 构建产物（index.html）；请用 --package-dir 指定或先构建产物"
+        if [ -z "$SERVICE_BIN" ] || [ ! -f "$SERVICE_BIN" ]; then
+            die "未找到 manage-service 二进制；请用 --package-dir 指定或先构建产物"
+        fi
+        if [ -z "$AGENT_BIN" ] || [ ! -f "$AGENT_BIN" ]; then
+            die "未找到 manage-agent 二进制；请用 --package-dir 指定或先构建产物"
+        fi
+        if [ -z "$FRONTEND_DIR" ] || [ ! -f "$FRONTEND_DIR/index.html" ]; then
+            die "未找到 frontend 构建产物（index.html）；请用 --package-dir 指定或先构建产物"
+        fi
     else
         [ -f "$COMPOSE_PANEL_FILE" ] || die "未找到 compose.panel.yaml"
     fi
@@ -183,7 +189,7 @@ ensure_nginx() {
 }
 
 wait_health() {
-    local i=0 max="$WAIT_SECONDS" hint="${1:-}"
+    local i=0 max="$WAIT_SECONDS" hint="${LOG_HINT:-}"
     [ "$max" -ge 1 ] 2>/dev/null || max=1
     while [ "$i" -lt "$max" ]; do
         if curl -fsS "http://127.0.0.1:${SERVICE_PORT}/health" >/dev/null 2>&1; then
@@ -194,6 +200,7 @@ wait_health() {
     done
     die "等待 manage-service 健康检查超时（http://127.0.0.1:${SERVICE_PORT}/health）${hint:+；排障: $hint}"
 }
+
 
 json_get() {
     python3 -c '
@@ -378,7 +385,9 @@ do_uninstall() {
     systemctl daemon-reload 2>/dev/null || true
     rm -f "$NGINX_SITE_CONF"
     if command -v nginx >/dev/null 2>&1; then
-        nginx -t >/dev/null 2>&1 && systemctl reload-or-restart nginx 2>/dev/null || true
+        if nginx -t >/dev/null 2>&1; then
+            systemctl reload-or-restart nginx 2>/dev/null || true
+        fi
     fi
     if [ "$PURGE" = 1 ]; then
         rm -rf "$SERVICE_ETC_DIR" "$SERVICE_DATA_DIR" "$SERVICE_LOG_DIR" "$CONSOLE_ROOT" "$AGENT_DIR"
@@ -450,6 +459,7 @@ install_systemd() {
     systemctl reload-or-restart nginx
 
     log "manage-service 与前端已安装（控制台端口 ${CONSOLE_PORT}）"
+    LOG_HINT="journalctl -u manage-service -n 100"
     bootstrap_console
     install_local_agent_systemd
     LOG_HINT="journalctl -u manage-agent -n 100"
@@ -525,6 +535,7 @@ install_docker() {
     compose up -d manage-service manage-frontend || die "docker compose 启动 manage-service/manage-frontend 失败"
     log "manage-service 与前端容器已启动（控制台端口 ${CONSOLE_PORT}）"
 
+    LOG_HINT="docker compose --project-name manage-panel --env-file $env_file -f $DATA_DIR/compose.panel.yaml logs manage-service"
     bootstrap_console
     if [ "${BOOTSTRAP_SKIPPED:-0}" = 1 ]; then
         if [ -f "$DATA_DIR/agent-config.yaml" ]; then
