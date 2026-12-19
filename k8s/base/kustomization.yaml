@@ -6,6 +6,7 @@ namespace: manage
 resources:
   - namespace.yaml
   - manage-postgres.yaml
+  - manage-redis.yaml
   - manage-service.yaml
   - manage-frontend.yaml
   - ai-service.yaml

@@ -2063,3 +2063,10 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 
 - 修复：DAO 新增 `AuthStateByID`/`AccessStateByID`/`GetForHeartbeat`/`AgentIDsByProject`/`ProjectIDByID`/`AgentUUIDByID`/`ListBriefByProject`；`Authenticate`、心跳、`ops.Pull/Report`、`diagnosis.Pull/Report`、`plugindata.Ingest`、仓库配置/回执、`k8s.Ingest`、`metric.Latest`、metric/bpf 项目节点解析改用窄字段查询；`alert.EvaluateOnce` 每轮按项目复用一次窄字段节点列表（O(规则数×N) → O(项目数×N)），入站告警匹配同样复用。
 - 验证：相关包单测 + parity + 全量 `go test ./...` 通过；发布为 `scripts/release-service.sh` 构建 `65e2eb6`（备份 `service-image-before-105.tgz`/`service-release-before-105.json`），2 副本就绪 imageID `sha256:393a6102…`，`/version=65e2eb6`，登录/projects 200，agent 心跳/plugin-data/ops-tasks 均 200；k3s43 ClickHouse `manage_metrics` 继续增长（19,241,696 行），无 ERROR；guard 收敛至 `commit=65e2eb6`。
+
+## 2026-12-19 新增 manage-redis 并发布 manage-service 901204c（#106 Redis 鉴权缓存）
+
+- Redis 部署：新增 `k8s/base/manage-redis.yaml`（Deployment 1 副本 + ClusterIP Service `manage-redis:6379`，镜像 `docker.m.daocloud.io/library/redis:7.2.3-alpine` 经 `import-images.sh` 灌入三节点，`imagePullPolicy: Never`；纯缓存关闭 RDB/AOF，`--maxmemory 256mb --maxmemory-policy allkeys-lru`，emptyDir，无持久化）；同步加入 `k8s/base/kustomization.yaml`。
+- manage-service：Deployment JSON patch 追加 `REDIS_ADDR=manage-redis:6379`（保留 PostgreSQL/OIDC/CA/`AI_ATTACHMENT_DIR` 等 env）；`scripts/release-service.sh` 发布 `901204c`（备份 `service-image-before-106.tgz`/`service-release-before-106.json`）。
+- #106 代码：新增 `internal/app/agent/auth_cache.go`（Redis 共享键 `agent:auth:<id>` TTL 5min，鉴权成功快照；`Authenticate` 命中即校验 hash/状态/过期并免 DB 查询，异常回落 DB；`finishRegister/RevokeAgentToken/UpdateStatus(For)/Assign/Delete(For)/BatchDeleteFor` 全部主动 DEL 实现多副本即时失效）；`repo/redis.Close` 清空全局 client；新增 `TestAgentAuthCacheRedis`（真实 Redis 下已验证命中免 DB、blocked 即时 DEL、重新注册重建缓存）。
+- 验收：全量 `go test ./...` 通过；`/version=901204c`，2 副本就绪同 imageID `sha256:e3101c2f…`；启动日志 `redis connected addr=manage-redis:6379`；30s 后 Redis 中 `agent:auth:*` 已写入 30 个键（例：TTL 244s，value 为 project_id/status/auth_token_hash 快照）；agent 心跳/指标/plugin-data/ops-tasks 均 200，无 ERROR；基线已补 database/db_service 字段。

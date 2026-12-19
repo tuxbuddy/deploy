@@ -1,0 +1,85 @@
+# manage-redis —— 43 环境共享 Redis（manage-service 鉴权缓存/吊销共享）。
+#
+# 纯缓存用途：关闭 RDB/AOF，emptyDir 不挂 PVC；单副本 ClusterIP，imagePullPolicy: Never。
+# 镜像 docker.m.daocloud.io/library/redis:7.2.3-alpine 需先经 import-images.sh 灌入三节点。
+apiVersion: v1
+kind: Service
+metadata:
+  name: manage-redis
+  namespace: manage
+  labels:
+    app: manage-redis
+    app.kubernetes.io/name: manage-redis
+    app.kubernetes.io/part-of: manage
+spec:
+  type: ClusterIP
+  selector:
+    app: manage-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manage-redis
+  namespace: manage
+  labels:
+    app: manage-redis
+    app.kubernetes.io/name: manage-redis
+    app.kubernetes.io/part-of: manage
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: manage-redis
+  template:
+    metadata:
+      labels:
+        app: manage-redis
+        app.kubernetes.io/name: manage-redis
+    spec:
+      containers:
+        - name: redis
+          image: docker.m.daocloud.io/library/redis:7.2.3-alpine
+          imagePullPolicy: Never
+          args:
+            - "--save"
+            - ""
+            - "--appendonly"
+            - "no"
+            - "--maxmemory"
+            - "256mb"
+            - "--maxmemory-policy"
+            - "allkeys-lru"
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
