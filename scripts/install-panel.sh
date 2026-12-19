@@ -456,11 +456,94 @@ install_systemd() {
     print_summary "$first_install" "journalctl -u manage-service -n 100"
 }
 
+write_docker_agent_config() { # path token
+    local path="$1" token="$2"
+    {
+        printf 'gateway_addrs: []\n'
+        printf 'heartbeat_interval_sec: 60\n'
+        printf 'data_dir: /opt/manage-agent/data\n'
+        printf 'plugins_conf_dir: /opt/manage-agent/plugin-conf\n'
+        printf 'log:\n  level: info\n  output: stdout\n'
+        printf 'control_plane:\n'
+        printf '  enabled: true\n'
+        printf '  base_url: "http://manage-service:18080"\n'
+        printf '  register_token: "%s"\n' "$token"
+        printf '  ca_file: ""\n'
+        printf '  insecure_skip_verify: false\n'
+        printf '  heartbeat_interval_sec: 60\n'
+        printf '  apply_repositories: true\n'
+        printf '  repo_apply_root: ""\n'
+        printf '  state_file: "/opt/manage-agent/data/http-agent-state.json"\n'
+        printf '  execute_commands: true\n'
+        printf '  command_host_root: ""\n'
+        printf '  enable_ops: false\n'
+        printf '  allow_plugin_management: false\n'
+        printf '  allow_upgrade: false\n'
+        printf '  allow_restart: false\n'
+        printf '  allow_package_install: false\n'
+        printf '  enable_metrics: true\n'
+        printf '  metrics_interval_sec: 60\n'
+        printf '  enable_inventory: false\n'
+    } | write_file_mode "$path" 0600
+}
+
+install_docker() {
+    need_cmd docker
+    docker compose version >/dev/null 2>&1 || die "需要 Docker Compose v2（docker compose）"
+    need_cmd curl
+    need_cmd python3
+    resolve_artifacts
+    [ -f "$COMPOSE_PANEL_FILE" ] || die "未找到 compose.panel.yaml"
+    [ -n "$DATA_DIR" ] || DATA_DIR="$PANEL_DOCKER_DIR"
+    mkdir -p "$DATA_DIR"
+
+    local env_file="$DATA_DIR/.env" first_install=0 host tag
+    [ -f "$env_file" ] || first_install=1
+    load_or_init_secrets "$env_file"
+    host="$(hostname 2>/dev/null || uname -n)"
+    tag="${TAG:-latest}"
+    {
+        printf 'TAG=%s\n' "$tag"
+        printf 'SERVICE_PORT=%s\n' "$SERVICE_PORT"
+        printf 'CONSOLE_PORT=%s\n' "$CONSOLE_PORT"
+        printf 'PANEL_HOSTNAME=%s\n' "$host"
+        printf 'AUTH_JWT_SECRET=%s\n' "$AUTH_JWT_SECRET"
+        printf 'ADMIN_INITIAL_PASSWORD=%s\n' "$ADMIN_PASSWORD"
+        printf 'AGENT_REGISTER_TOKEN=%s\n' "$AGENT_REGISTER_TOKEN"
+    } | write_file_mode "$env_file" 0600
+
+    cp "$COMPOSE_PANEL_FILE" "$DATA_DIR/compose.panel.yaml"
+    cp "$ROOT/nginx/manage-panel-container.conf" "$DATA_DIR/manage-panel-container.conf"
+    render_panel_nginx 80 "http://manage-service:18080" "/usr/share/nginx/html" \
+        | write_file_mode "$DATA_DIR/manage-panel-server.conf" 0644
+
+    compose() { docker compose --project-name manage-panel --env-file "$env_file" \
+        -f "$DATA_DIR/compose.panel.yaml" "$@"; }
+    compose up -d manage-service manage-frontend || die "docker compose 启动 manage-service/manage-frontend 失败"
+    log "manage-service 与前端容器已启动（控制台端口 ${CONSOLE_PORT}）"
+
+    bootstrap_console
+    if [ "${BOOTSTRAP_SKIPPED:-0}" = 1 ]; then
+        if [ -f "$DATA_DIR/agent-config.yaml" ]; then
+            compose up -d manage-agent || die "docker compose 启动 manage-agent 失败"
+        else
+            warn "跳过本机 agent（bootstrap 未完成且无已有 agent-config.yaml）"
+        fi
+    else
+        write_docker_agent_config "$DATA_DIR/agent-config.yaml" "$ONE_TIME_TOKEN"
+        compose up -d manage-agent || die "docker compose 启动 manage-agent 失败"
+        log "本机 manage-agent 容器已启动"
+    fi
+    LOG_HINT="docker compose --project-name manage-panel --env-file $env_file -f $DATA_DIR/compose.panel.yaml logs manage-agent"
+    wait_and_assign_agent
+    print_summary "$first_install" "docker compose --project-name manage-panel --env-file $env_file -f $DATA_DIR/compose.panel.yaml logs manage-service"
+}
+
 if [ "$ACTION" = status ]; then do_status; exit 0; fi
 [ "$(id -u)" = 0 ] || die "请用 root/sudo 执行"
 if [ "$ACTION" = uninstall ]; then do_uninstall; exit 0; fi
 
 case "$MODE" in
     systemd) install_systemd ;;
-    docker) die "docker 模式待实现" ;;
+    docker) install_docker ;;
 esac

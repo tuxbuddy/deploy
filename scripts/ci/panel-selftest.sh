@@ -103,6 +103,14 @@ case "$url" in
     echo '{"code":0,"message":"success","data":{}}' ;;
 esac
 EOF
+cat > "$SHIM/docker" <<EOF
+#!/usr/bin/env bash
+echo "docker \$*" >> "$WORK/docker.log"
+case "\$1 \${2:-}" in
+  "compose version") exit 0 ;;
+  *) exit 0 ;;
+esac
+EOF
 chmod +x "$SHIM"/*
 printf '#!/bin/sh\necho service-fake\n' > "$WORK/pkg/server"
 printf '#!/bin/sh\necho agent-fake\n' > "$WORK/pkg/manage-agent"
@@ -164,6 +172,38 @@ env "${BASE_ENV[@]}" bash scripts/install-panel.sh --mode systemd \
     && ok "systemd 重跑退出 0" || fail "systemd 重跑失败：$(cat "$WORK/install2.err")"
 [ "$(sed -n 's/^AUTH_JWT_SECRET=//p' "$ENV_FILE")" = "$JWT_BEFORE" ] && ok "重跑复用 JWT 密钥" || fail "重跑 JWT 密钥变化"
 [ "$(sed -n 's/^ADMIN_INITIAL_PASSWORD=//p' "$ENV_FILE")" = "$PASS_BEFORE" ] && ok "重跑不覆盖 admin 密码" || fail "重跑覆盖 admin 密码"
+
+echo "== docker 模式安装（stub docker + fake API）=="
+rm -rf "$FAKE_API_STATE"
+mkdir -p "$FAKE_API_STATE"
+DOCKER_DIR="$WORK/opt/manage-panel"
+if env "${BASE_ENV[@]}" bash scripts/install-panel.sh --mode docker \
+    --port 8080 --service-port 18081 --data-dir "$DOCKER_DIR" \
+    --admin-password Passw0rdTest123 >"$WORK/docker.out" 2>"$WORK/docker.err"; then
+    ok "docker 安装退出 0"
+else
+    fail "docker 安装失败：$(cat "$WORK/docker.err")"
+fi
+[ -f "$DOCKER_DIR/.env" ] && ok "docker .env 已生成" || fail "docker .env 缺失"
+PERM="$(stat -c %a "$DOCKER_DIR/.env" 2>/dev/null || stat -f %Lp "$DOCKER_DIR/.env" 2>/dev/null || echo unknown)"
+[ "$PERM" = "600" ] && ok "docker .env 权限 600" || fail "docker .env 权限不是 600（$PERM）"
+grep -q '^CONSOLE_PORT=8080$' "$DOCKER_DIR/.env" && ok ".env CONSOLE_PORT" || fail ".env CONSOLE_PORT"
+grep -q '^SERVICE_PORT=18081$' "$DOCKER_DIR/.env" && ok ".env SERVICE_PORT" || fail ".env SERVICE_PORT"
+grep -q '^PANEL_HOSTNAME=panel-test-host$' "$DOCKER_DIR/.env" && ok ".env PANEL_HOSTNAME" || fail ".env PANEL_HOSTNAME"
+[ -f "$DOCKER_DIR/compose.panel.yaml" ] && ok "compose.panel.yaml 已复制" || fail "compose.panel.yaml 缺失"
+[ -f "$DOCKER_DIR/manage-panel-container.conf" ] && ok "容器 nginx 配置已复制" || fail "容器 nginx 配置缺失"
+grep -q 'proxy_pass http://manage-service:18080;' "$DOCKER_DIR/manage-panel-server.conf" \
+    && ok "docker nginx 上游" || fail "docker nginx 上游"
+grep -q 'register_token: "mrt_test_token"' "$DOCKER_DIR/agent-config.yaml" \
+    && ok "agent-config 一次性令牌" || fail "agent-config 令牌"
+grep -q 'execute_commands: true' "$DOCKER_DIR/agent-config.yaml" \
+    && ok "agent-config execute_commands" || fail "agent-config execute_commands"
+grep -q 'up -d manage-service manage-frontend' "$WORK/docker.log" \
+    && ok "docker compose 先起 service/frontend" || fail "docker compose 起 service/frontend"
+grep -q 'up -d manage-agent' "$WORK/docker.log" \
+    && ok "docker compose 后起 agent" || fail "docker compose 起 agent"
+grep -q 'PATCH http://127.0.0.1:18081/api/v1/agents/1/assignment' "$FAKE_API_STATE/requests.log" \
+    && ok "docker 模式已绑定默认项目" || fail "docker 模式未绑定默认项目"
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "== panel 自测失败：$FAILURES 项 =="
