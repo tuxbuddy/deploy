@@ -2028,3 +2028,9 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 修复：`internal/app/agent/service.go` 注册身份解析重构——同一 `agent_uuid` 下 MAC 相同视为同一台机器（沿用原行），MAC 不同则按 `(uuid, hostname, mac)` 派生稳定身份 `<base47>#<hash16>` 建独立节点行并签发独立 token；被 blocked 的原 uuid 行不允许克隆另起新行。
 - 发布流程：`scripts/release-service.sh` 干净树构建 `0053450`（含远端 main 的告警/终端功能与迁移）→ 三节点导入 → 2 副本滚动重启；发布前备份 `.deploy-state/service-image-before-88.tgz` 与 `service-release-before-88.json`。
 - 验收：`/version` = `0053450`；两 Pod 2/2 同 imageID `sha256:e038d756…`；admin 登录与 `/api/v1/projects` 200，agents 列表 35（含 12 个 `uuid#hash` 派生行）；旧节点行 hostname/mac/token 稳定；前端 401 从每 30 秒约 100+ 条降为 0；注册请求从每 2 分钟 28 次降为每 60 秒 2 次且均 200；service 日志 2 分钟内无 WARN/ERROR/panic；`guard.log` 输出 `[svc] ok image=e038d756… commit=0053450`。
+
+## 2026-12-19 manage-agent v0.4.0 发布（含 #109/#108/#112 修复）
+
+- 构建：用部署仓 `tuxbuddy/agent-builder:1.27`（linux/arm64）从 `manage-agent@98b495b`（v0.4.0）干净树编译主程序（`CGO_ENABLED=1` 静态 musl 链接，注入 Version=0.4.0/Commit=98b495b/BuildDate）与全部 8 个插件（os_monitor、sysinfo_collector、kernel_monitor、kmsg_monitor、exporter_bridge、relay、disk_health、ebpf_sensor）及插件配置；构建产物落在 `agent-dist/`，旧上下文备份为 `agent-dist.bak`（发布后清理）。
+- 镜像与发布：`Dockerfile.agent` 构建 `tuxbuddy/manage-agent:k3s43`（config `sha256:ae5d3412…`），`IMAGES=... bash import-images.sh` 三节点导入，`rollout restart ds/manage-agent`；当前镜像备份 `.deploy-state/agent-image-before-v040.tgz`。
+- 验收：3/3 Pod 同 imageID `sha256:36b199b2…`，`manage-agent -v` = `0.4.0`；控制面 agent 1/2/3 版本均为 `0.4.0` 且 online；#112 生效——`refresh relay CRL failed` 每 Pod 仅启动首轮 1 条（错误体只含稳定的 `HTTP 400: agent certificate authority is not configured`，不含 trace_id），后续 30s 周期不再重复告警；新 Pod 未见插件首跑 exit status 1 等错误。
