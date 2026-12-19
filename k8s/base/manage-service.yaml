@@ -53,8 +53,8 @@ spec:
               value: /data/artifacts
             - name: REPOSITORY_PUBLISH_ROOT
               value: /data/publish
-            - name: OCAI_ATTACHMENT_DIR
-              value: /data/ocai-attachments
+            - name: AI_ATTACHMENT_DIR
+              value: /data/ai-attachments
             - name: AUTH_JWT_SECRET
               valueFrom:
                 secretKeyRef:
