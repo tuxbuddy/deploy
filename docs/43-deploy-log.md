@@ -2070,3 +2070,9 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - manage-service：Deployment JSON patch 追加 `REDIS_ADDR=manage-redis:6379`（保留 PostgreSQL/OIDC/CA/`AI_ATTACHMENT_DIR` 等 env）；`scripts/release-service.sh` 发布 `901204c`（备份 `service-image-before-106.tgz`/`service-release-before-106.json`）。
 - #106 代码：新增 `internal/app/agent/auth_cache.go`（Redis 共享键 `agent:auth:<id>` TTL 5min，鉴权成功快照；`Authenticate` 命中即校验 hash/状态/过期并免 DB 查询，异常回落 DB；`finishRegister/RevokeAgentToken/UpdateStatus(For)/Assign/Delete(For)/BatchDeleteFor` 全部主动 DEL 实现多副本即时失效）；`repo/redis.Close` 清空全局 client；新增 `TestAgentAuthCacheRedis`（真实 Redis 下已验证命中免 DB、blocked 即时 DEL、重新注册重建缓存）。
 - 验收：全量 `go test ./...` 通过；`/version=901204c`，2 副本就绪同 imageID `sha256:e3101c2f…`；启动日志 `redis connected addr=manage-redis:6379`；30s 后 Redis 中 `agent:auth:*` 已写入 30 个键（例：TTL 244s，value 为 project_id/status/auth_token_hash 快照）；agent 心跳/指标/plugin-data/ops-tasks 均 200，无 ERROR；基线已补 database/db_service 字段。
+
+## 2026-12-19 manage-service 70e28e3 发布（#107 心跳 Redis 节流）
+
+- 修复：`internal/app/agent/auth_cache.go` 新增 `claimHeartbeatPersist`（`SETNX agent:hb:persist:<id> EX offlineThreshold/2`，默认 90s），`Heartbeat` 仅在竞争到键时执行 `repo.Touch` 写 DB；响应仍按当次心跳时间/版本构造 View；Redis 未配置或异常回落每次写库。
+- 验证：真实 Redis 7.2.3 下 `TestHeartbeatPersistThrottleRedis` 通过（首跳写库、窗口内心跳 DB 不变但响应版本更新、删键后恢复写库）；无 Redis 回落路径与全量 `go test ./...` 通过。
+- 发布：`scripts/release-service.sh` 构建 `70e28e3`（备份 `service-image-before-107.tgz`/`service-release-before-107.json`），2 副本就绪 imageID `sha256:ad319bfd…`，`/version=70e28e3`，登录/projects 200；上线 35s 后 Redis `agent:hb:persist:*` 29 个键（TTL 30~62s 递减中），三台真实节点 DB `last_seen_at` 年龄 32~59s 仍在线；guard `[svc] ok image=ad319bfd… commit=70e28e3`。
