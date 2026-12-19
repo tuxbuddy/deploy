@@ -268,6 +268,9 @@ expect_fail "relay-fc 未知参数被拒"     "未知参数"   bash scripts/e2e/
 expect_fail "relay-fc 非法 mode 被拒"   "只支持"     bash scripts/e2e/relay-fullchain.sh --mode bogus
 expect_fail "relay-fc streams 非正整数"  "需要正整数" bash scripts/e2e/relay-fullchain.sh --mode perf --streams 0
 
+echo "== panel 自测（scripts/ci/panel-selftest.sh）=="
+if bash scripts/ci/panel-selftest.sh; then ok "panel 自测"; else fail "panel 自测"; fi
+
 if [ "$FAILURES" -gt 0 ]; then
     echo "== 自测失败：$FAILURES 项 =="
     exit 1
