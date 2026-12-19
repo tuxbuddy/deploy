@@ -52,6 +52,7 @@ control_plane:
 $CAT_CA
   apply_repositories: true
   execute_commands: ${EXECUTE_COMMANDS:-false}      # 默认 false；单机面板安装脚本传 true
+  enable_terminal: ${EXECUTE_TERMINAL:-false}      # 远程终端（会话式 shell）；需 execute_commands 同时为 true
   command_poll_interval_sec: 5
   command_workers: 2
 

@@ -117,7 +117,7 @@ printf '#!/bin/sh\necho agent-fake\n' > "$WORK/pkg/manage-agent"
 printf '<html>panel</html>\n' > "$WORK/pkg/frontend/index.html"
 cat > "$WORK/fake-install-agent.sh" <<EOF
 #!/usr/bin/env bash
-echo "agent-script EXECUTE_COMMANDS=\${EXECUTE_COMMANDS:-} CONTROL_PLANE_URL=\${CONTROL_PLANE_URL:-} REGISTER_TOKEN=\${REGISTER_TOKEN:-} ARG=\${1:-}" >> "$WORK/install-agent.log"
+echo "agent-script EXECUTE_COMMANDS=\${EXECUTE_COMMANDS:-} EXECUTE_TERMINAL=\${EXECUTE_TERMINAL:-} CONTROL_PLANE_URL=\${CONTROL_PLANE_URL:-} REGISTER_TOKEN=\${REGISTER_TOKEN:-} ARG=\${1:-}" >> "$WORK/install-agent.log"
 exit 0
 EOF
 chmod +x "$WORK/fake-install-agent.sh"
@@ -156,8 +156,8 @@ grep -q 'proxy_pass http://127.0.0.1:18081;' "$WORK/etc/nginx/conf.d/manage-pane
 grep -q 'root /.*manage-console;' "$WORK/etc/nginx/conf.d/manage-panel.conf" && ok "nginx root 渲染" || fail "nginx root"
 grep -q 'enable --now manage-service' "$WORK/systemctl.log" && ok "systemctl 启动 service" || fail "systemctl 启动 service"
 grep -q 'reload-or-restart nginx' "$WORK/systemctl.log" && ok "nginx 已 reload" || fail "nginx reload"
-grep -q "agent-script EXECUTE_COMMANDS=true CONTROL_PLANE_URL=http://127.0.0.1:18081 REGISTER_TOKEN=mrt_test_token" "$WORK/install-agent.log" \
-    && ok "本机 agent 安装参数（EXECUTE_COMMANDS/URL/一次性令牌）" || fail "agent 安装参数错误：$(cat "$WORK/install-agent.log" 2>/dev/null)"
+grep -q "agent-script EXECUTE_COMMANDS=true EXECUTE_TERMINAL=true CONTROL_PLANE_URL=http://127.0.0.1:18081 REGISTER_TOKEN=mrt_test_token" "$WORK/install-agent.log" \
+    && ok "本机 agent 安装参数（EXECUTE_COMMANDS/EXECUTE_TERMINAL/URL/一次性令牌）" || fail "agent 安装参数错误：$(cat "$WORK/install-agent.log" 2>/dev/null)"
 grep -q 'PATCH http://127.0.0.1:18081/api/v1/agents/1/assignment' "$FAKE_API_STATE/requests.log" \
     && ok "已调用 agent assignment 绑定项目" || fail "未调用 assignment"
 grep -q 'POST http://127.0.0.1:18081/api/v1/agent-register-tokens' "$FAKE_API_STATE/requests.log" \
@@ -198,6 +198,8 @@ grep -q 'register_token: "mrt_test_token"' "$DOCKER_DIR/agent-config.yaml" \
     && ok "agent-config 一次性令牌" || fail "agent-config 令牌"
 grep -q 'execute_commands: true' "$DOCKER_DIR/agent-config.yaml" \
     && ok "agent-config execute_commands" || fail "agent-config execute_commands"
+grep -q 'enable_terminal: true' "$DOCKER_DIR/agent-config.yaml" \
+    && ok "agent-config enable_terminal" || fail "agent-config enable_terminal"
 grep -q 'up -d manage-service manage-frontend' "$WORK/docker.log" \
     && ok "docker compose 先起 service/frontend" || fail "docker compose 起 service/frontend"
 grep -q 'up -d manage-agent' "$WORK/docker.log" \

@@ -175,7 +175,8 @@ bootstrap 登录使用 `ADMIN_INITIAL_PASSWORD`；若环境已改密导致登录
 - release 模式校验全部满足：随机 `AUTH_JWT_SECRET`、`ADMIN_INITIAL_PASSWORD` 非 `admin123`、
   未启用独立 agent 监听（不需要 TLS 证书）。
 - 控制台前端 release 构建依赖 Cookie 会话，env 固定设置 `AUTH_COOKIE_ENABLED=true`。
-- 本机 agent 默认 `execute_commands: true`（命令执行有审计与超时清理；面板登录受鉴权控制），
+- 本机 agent 默认 `execute_commands: true`、`enable_terminal: true`（命令执行有审计与超时清理，
+  远程终端为会话式 shell、输入/输出落库审计、会话有项目权限校验；面板登录受鉴权控制），
   `enable_ops` / `allow_upgrade` / `allow_restart` / `allow_package_install` 保持默认关闭。
 - 首次安装打印的随机初始密码仅显示一次，请登录后立即改密。
 

@@ -323,6 +323,7 @@ install_local_agent_systemd() {
         return 0
     fi
     EXECUTE_COMMANDS=true \
+    EXECUTE_TERMINAL=true \
     CONTROL_PLANE_URL="http://127.0.0.1:${SERVICE_PORT}" \
     REGISTER_TOKEN="$ONE_TIME_TOKEN" \
     bash "$INSTALL_AGENT_SCRIPT" "$AGENT_BIN" >/dev/null || die "本机 manage-agent 安装失败"
@@ -475,6 +476,8 @@ write_docker_agent_config() { # path token
         printf '  repo_apply_root: ""\n'
         printf '  state_file: "/opt/manage-agent/data/http-agent-state.json"\n'
         printf '  execute_commands: true\n'
+        printf '  enable_terminal: true\n'
+        printf '  terminal_poll_interval_ms: 300\n'
         printf '  command_host_root: ""\n'
         printf '  enable_ops: false\n'
         printf '  allow_plugin_management: false\n'
