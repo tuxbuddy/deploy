@@ -2076,3 +2076,8 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 修复：`internal/app/agent/auth_cache.go` 新增 `claimHeartbeatPersist`（`SETNX agent:hb:persist:<id> EX offlineThreshold/2`，默认 90s），`Heartbeat` 仅在竞争到键时执行 `repo.Touch` 写 DB；响应仍按当次心跳时间/版本构造 View；Redis 未配置或异常回落每次写库。
 - 验证：真实 Redis 7.2.3 下 `TestHeartbeatPersistThrottleRedis` 通过（首跳写库、窗口内心跳 DB 不变但响应版本更新、删键后恢复写库）；无 Redis 回落路径与全量 `go test ./...` 通过。
 - 发布：`scripts/release-service.sh` 构建 `70e28e3`（备份 `service-image-before-107.tgz`/`service-release-before-107.json`），2 副本就绪 imageID `sha256:ad319bfd…`，`/version=70e28e3`，登录/projects 200；上线 35s 后 Redis `agent:hb:persist:*` 29 个键（TTL 30~62s 递减中），三台真实节点 DB `last_seen_at` 年龄 32~59s 仍在线；guard `[svc] ok image=ad319bfd… commit=70e28e3`。
+
+## 2026-12-19 manage-service 2d6ed36 发布（#108 Redis 熔断降级 + miniredis 测试）
+
+- 修复：`internal/repo/redis/redis.go` 用 `oekit/concurrency/breaker` 统一包裹全部便捷操作（1 次失败开闸、冷却 5s、半开探活；`redis.Nil` 不计失败）；`Init` Ping 失败不再 fail-fast，保留 go-redis 客户端并 Warn 降级运行（DB 回落）；`repo/redis.Close` 清空 client/重置 breaker，新增 `ResetBreakerForTest`；`app/auth/revocation.go` 改走统一 helper；测试改用 `github.com/alicebob/miniredis/v2 v2.41.0`（不再依赖 `REDIS_TEST_ADDR`/外部容器），覆盖鉴权缓存 TTL/失效/Redis 故障回落 DB（旧令牌拒绝、新令牌成功、恢复重建）、心跳节流 TTL 到期/故障期每次写库/恢复、启动不可达降级与熔断快速失败恢复；`go.mod` 提升 miniredis 与 go-redis 为直接依赖。
+- 验证：全量 `go test ./...` 通过；`scripts/release-service.sh` 构建 `2d6ed36`（备份 `service-image-before-108.tgz`/`service-release-before-108.json`），2 副本就绪 imageID `sha256:06ef7226…`，`/version=2d6ed36`；日志 `redis connected addr=manage-redis:6379`；`agent:auth:*` 30 键、`agent:hb:persist:*` 23 键正常；登录/projects 200，无 ERROR；guard `[svc] ok image=06ef7226… commit=2d6ed36`。
