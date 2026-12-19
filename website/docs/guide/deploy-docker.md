@@ -173,6 +173,22 @@ docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring u
 loopback 放开 + 限源前置**（manage-agent#51 D2-A）与告警规则入口见
 [monitoring.md](monitoring.md)（含 Helm / 自备栈两种替代形态与看板来源）。
 
+## 10. 统一身份登录（zeus OIDC，可选）
+
+默认关闭，开启前需要：zeus 侧已完成客户端登记（处理回调 `/api/v1/auth/oidc/callback`、登出中转 `/api/v1/auth/oidc/logout/callback` 与 back-channel `/api/v1/auth/oidc/backchannel-logout`）；本机以 HTTPS（或反代透传 `X-Forwarded-Proto: https`）对外；`configs/manage-service.yaml` 的 `auth.cookie.enabled=true`。
+
+```bash
+# docker/.env
+AUTH_OIDC_ENABLED=true
+AUTH_OIDC_ISSUER_URL=https://sso.example.com
+AUTH_OIDC_CLIENT_ID=tuxbuddy-manage
+AUTH_OIDC_CLIENT_SECRET=<zeus 登记的 32-256 字节随机密钥>
+AUTH_OIDC_REDIRECT_URL=https://manage.example.com/api/v1/auth/oidc/callback
+AUTH_OIDC_POST_LOGOUT_REDIRECT=https://manage.example.com/api/v1/auth/oidc/logout/callback
+```
+
+`docker compose up -d` 后访问 `/api/v1/auth/oidc/status` 应返回 `{"enabled":true}`；登录页出现「统一身份登录（SSO）」。完整迁移与验收见 `TuxBuddy/docs/specs/2026-12-18-zeus-oidc-rollout-runbook.md`。
+
 ## 常见问题
 
 - **80 端口被占**：`.env` 改 `CONSOLE_PORT=8080`。

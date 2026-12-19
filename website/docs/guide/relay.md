@@ -109,7 +109,8 @@ done
 - 关闭节点（`enabled: false`）可先保存草稿；**启用状态至少需要 links / ingress / expose 之一**，否则控制面校验拒绝；
 - `links[].peer_id` 必须是当前 `node_id` 的祖先或后代前缀，且不能与自身相同；同一 `peer_id` 不允许重复（v1 单链路）；
 - 若链路方向是父节点 dial 子节点，把父节点侧配成 `dial: self`（peer_id 填子前缀、addr 填子地址），子节点侧不配反向上行即可；
-- 端点 `expose.allow_from` 匹配的是**入口节点 `node_id`**（请求从 A 发起时 Origin=/dc1），按前缀匹配；空列表表示允许任意已认证节点。生产建议显式收紧。
+- 端点 `expose.allow_from` 匹配的是**入口节点 `node_id`**（请求从 A 发起时 Origin=/dc1），按前缀匹配；空列表表示允许任意已认证节点。生产建议显式收紧；
+- **链路唯一性**：默认 `ha.enabled=false` 时同一 `peer_id` 只允许一条链路（控制面与插件均校验拒绝）；开启 HA 后才允许同一上游父 `peer_id` 多条 `dial: self` 链路，且 `priority` 必须唯一（0 最高、默认 0）。
 
 ### 控制台下发生成的插件清单（YAML）
 
@@ -147,16 +148,70 @@ relay:
 
 `relay.yaml` 中的 `version` / `description` / `exec_path` / `args` / `timeout` 等清单字段由 agent 合并时保留；控制面覆盖顶层 `enable` 与 `relay:` 段。
 
+### 双上游主备（HA，默认关，manage-agent#104）
+
+生产 HA 形态之一：给中继节点的同一父节点配置主备两条链路（不同地址/路径），例如 C 同时 dial B 的两个地址：
+
+```yaml
+relay:
+  ha:
+    enabled: true           # 拨号节点与父节点 both 需开启，以保留预热备会话
+    failback: false         # 默认 false：主恢复后不自动回切
+  links:
+    - peer_id: /dc1/b
+      addr: b-primary.example.com:9443
+      dial: self
+      priority: 0           # 主链路（数值越小越优先）
+    - peer_id: /dc1/b
+      addr: b-backup.example.com:9443
+      dial: self
+      priority: 1           # 备链路（预热待命）
+```
+
+- 关闭 HA（默认）：重复 `peer_id` 仍被控制面与插件校验拒绝，单链路行为与旧版逐字节一致；
+- 开启 HA：父节点保留主备会话但只将最优 priority 的 active 会话写入路由表（不产生双父路由/重复子会话）；
+- 主链路断开：关闭回调内立即提升存活备链路（本机 Docker 实测接管 ~15ms），新请求成功，原会话上的活跃流明确报错；
+- 主链路恢复：`failback: false` 默认不自动回切（仅预热为备）；`failback: true` 可配自动回切，拨号侧通过 Hello 把策略同步给对端；
+- 两链路都断：明确 `no_route`/`unreachable`，各链路独立指数退避（1s→5s + jitter），无重连风暴；
+- 多入口：同一入口节点支持多条 `ingress`（不同 `listen`）；下游节点主动 dial 多个入口或前置 LB，重复 listen 仍被拒绝；
+- 指标新增 `relay.failovers_total`（仅统计故障接管/回切，初始主链路收敛不计）与 `relay.active_uplink_priority`（未开启 HA 或无 active 父链路为 -1）；日志 `relay session primary selected` 记录初始主链路收敛、`relay session failover` 记录故障接管/回切（`role/peer/reason/from_priority/to_priority/from_addr/to_addr`）。
+
+### 流控（带宽配额 / 流空闲超时 / 写超时，默认关，manage-agent#105）
+
+`limits.bandwidth_mbps`（Mbps，0=不限）与 `limits.idle_timeout_ms`（毫秒，0=关闭）默认均为 0，关闭时不建令牌桶、不启用空闲看门狗：
+
+- **带宽配额**：节点级共享令牌桶同时作用于 ingress / relay / endpoint 的 copy 路径；支持 5% burst、多流公平共享、大流不长时间阻塞小流；
+- **流空闲超时**：代理 stream 双向无读写超过阈值即关闭并释放本地连接（结构化日志 `relay stream idle timeout` + 指标 `relay.idle_timeouts_total`）；
+  有读写活动会刷新计时，活跃长流不被误杀；yamux keepalive 独立于流空闲；
+- **写超时**：OPEN 应答/拒绝帧写阻塞上限收口到 `open_timeout_ms`；
+- **指标**：`relay.throttle_events_total`（限速等待触发次数）、`relay.idle_timeouts_total`（空闲超时关闭流数）；
+- **QUIC/UDP**：本单仅产出 ADR（manage-agent/docs/adr/0001-relay-quic-udp.md），不引入 quic-go、不切换默认传输，建议单独立项做丢包场景实测 spike。
+
+### 端到端内层加密（A↔D，默认关）
+
+逐跳 mTLS 只保护每一条链路，中间节点 B/C 仍能看到 OPEN 之后的明文业务流。需要跨不可信中继保密时，
+在入口 A 与端点 D 的配置中开启内层 TLS 1.3（双向认证，每 stream 握一次，典型链路 A→B→C→D）：
+
+- 入口 A：`e2e.enabled: true` + `e2e.tls` 四项（ca/cert/key/server_name），且对应 `ingress[].e2e: true`；
+- 端点 D：`e2e.enabled: true` + `e2e.tls` 四项，且对应 `expose[].e2e: true`（`server_name` 应匹配 D 证书 SAN）；
+- 中继 B/C：保持 `e2e.enabled: false`（不加载内层证书、零额外握手），只透传路由头与密文；
+- 两端条目不一致时端点明确返回 `denied`；内层握手失败返回 `e2e_failed` 并关闭流，绝不降级明文；
+- 默认关闭时清单不渲染 `e2e:` 段、配置校验拒绝条目级 `e2e: true`，行为与旧版逐字节一致；
+- 性能基线见 `manage-agent/plugins/relay/README.md`（本机 1000 并发流开启后 QPS 约 -19%、p99 约 +121%）。
+
 ## 5. 控制台操作步骤
 
 1. 以项目管理员（或超管）登录，进入**系统管理 → 中继管理**（路由 `#/manage/relay?project_id=<id>`）。
 2. 点击**新建中继节点**，填写：
    - 基础信息：名称、绑定主机（该项目在线 agent）、节点前缀 `node_id`、监听地址 `listen`、启用节点；
    - 上游链路：对端前缀 `peer_id`、对端地址 `addr`、方向 `dial`（`本节点出站 dial`=`self` / `对端 dial 本节点`=`peer`）；
+   - 高可用（默认关）：HA 双上游主备开关与 failback 自动回切开关；链路行增加 `priority`（HA 开启时生效）；
    - 暴露服务（端点）：服务名、本地地址、允许来源前缀（逗号分隔）；
    - 入口转发（入口）：本地监听、目标节点前缀、目标服务名；
-   - 限额：并发 stream 上限（1–65535）、最大跳数（1–64）、OPEN 超时毫秒；
+   - 限额：并发 stream 上限（1–65535）、最大跳数（1–64）、OPEN 超时毫秒；节点带宽上限（Mbps，0=不限）与流空闲超时（毫秒，0=关闭）；
    - 逐跳 TLS：`ca_file` / `cert_file` / `key_file` / `server_name`（三项全填或全空）；
+   - 端到端内层加密（默认关）：总开关开启后填写内层 TLS 的 `ca_file` / `cert_file` / `key_file` / `server_name`，
+     并分别勾选入口 `ingress` 与端点 `expose` 条目的 E2E（两端必须同时勾选）；
    - 运行态指标（默认关）：开启后填写 `push_interval`（Go duration，如 `60s`、`10s`）。
 3. 点击**保存**（仅写控制面配置）或**保存并下发**。按 A→B→C→D 顺序启用并下发（端点/中继就绪后再启用入口，便于排障）。
 4. 每次下发会创建一条 `plugin_action configure` 运维任务。页面行内显示任务状态（等待执行/执行中/下发成功/失败）、失败原因，并可点击**运维任务详情**跳转到运维任务抽屉查看载荷与回执。成功下发后 agent 会退出并由 systemd/容器重启，使新清单生效。
@@ -365,7 +420,14 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
 - `mode=smoke`：四节点真实进程链 HTTP 200（目标 <3min）；
 - `mode=failover`：杀 `relay-c` → 入口明确失败（遥测 `relay.open_total{result=no_route|unreachable}`）→ 重启 C 后自动恢复；
 - `mode=perf`：`streams`（默认 1000）条长连接并发流持续 `duration`（默认 10s），记录 QPS / 吞吐 / p50/p95/p99 / 容器峰值内存；
-- `mode=all`：依次执行以上三段。
+- `mode=all`：依次执行以上三段；
+- `e2e=true`（CLI `--e2e`）：开启 A↔D 内层 TLS，smoke 后追加两端不一致（`denied`）与错误 CA（`e2e_failed`）负向验证，
+  验证后自动恢复并确认入口 HTTP 200；
+- `ha=true`（CLI `--ha`）：C→B 配置双上游主备（主链路经过可杀的宿主机 TCP 代理，备链路直连），smoke 后杀代理验证
+  备链路 <1s 接管（入口 HTTP 200 + `relay.failovers_total`/`relay.active_uplink_priority` 遥测），再重启代理确认
+  failback=false 不自动回切且备链路持续可用；
+- `flow=true`（CLI `--flow`）：入口 A 设置 4Mbps 带宽上限与 500ms 流空闲超时，验证 200KB 大流限速且 1KB 小流快速穿插、
+  静默连接约 500ms 被关闭、慢速分片活跃请求跨多个空闲周期仍返回 200，并确认遥测 `relay.throttle_events_total`/`relay.idle_timeouts_total` > 0。
 
 结果写入 run summary，并上传 artifact（`summary.json`、`summary.md`、`perf-loadtest.json`、
 `perf-memory.log`、`streams-metrics.json`、各容器日志，保留 90 天）。
@@ -376,6 +438,9 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
 bash scripts/e2e/relay-fullchain.sh --mode smoke
 bash scripts/e2e/relay-fullchain.sh --mode failover
 bash scripts/e2e/relay-fullchain.sh --mode perf --streams 1000 --duration 10s
+bash scripts/e2e/relay-fullchain.sh --mode smoke --e2e      # 开启端到端内层加密 + 负向验证
+bash scripts/e2e/relay-fullchain.sh --mode smoke --ha       # 开启双上游主备故障切换验证
+bash scripts/e2e/relay-fullchain.sh --mode smoke --flow     # 开启带宽限速/流空闲超时验证
 # 调试：--keep 保留栈与工作目录；已预先构建/加载 ghcr.io/tuxbuddy/*:latest 时可设 RELAY_SKIP_BUILD=1
 ```
 
@@ -398,13 +463,17 @@ CI 为 `relay-fullchain-ci`），并在有旧数据卷时默认拒绝以防误�
 | `relay.children` | gauge | - | 当前活跃子节点会话数 |
 | `relay.streams_active` | gauge | - | 当前活跃代理 stream 数 |
 | `relay.streams_total` | counter | - | 接收的代理 stream 总数 |
-| `relay.open_total` | counter | `result` | 按结果分类的 OPEN 次数（8 类固定值） |
+| `relay.open_total` | counter | `result` | 按结果分类的 OPEN 次数（9 类固定值：`ok` / `no_route` / `denied` / `unreachable` / `deadline` / `loop` / `busy` / `bad_request` / `e2e_failed`） |
 | `relay.dial_failures_total` | counter | - | 上游链路拨号失败次数 |
 | `relay.reconnects_total` | counter | - | 上游链路重连尝试次数 |
+| `relay.failovers_total` | counter | - | 主备链路切换（故障接管/回切）累计次数（HA） |
+| `relay.active_uplink_priority` | gauge | - | 当前 active 上游父链路 priority（0 最高；无 active 父链路或未开启 HA 为 -1） |
+| `relay.throttle_events_total` | counter | - | 节点级带宽限速触发的读等待累计次数 |
+| `relay.idle_timeouts_total` | counter | - | 因流空闲超时被关闭的代理 stream 累计数 |
 | `relay.bytes_rx_total` | counter | - | 隧道 stream 读入字节数 |
 | `relay.bytes_tx_total` | counter | - | 隧道 stream 写出字节数 |
 
-- 中继管理页只轮询上表 7 个拓扑/OPEN 指标（不含字节数），且仅当项目内至少一个节点 `telemetry.enabled=true` 时才发起请求；无节点或全部关闭时零请求；
+- 中继管理页只轮询上表 7 个拓扑/OPEN 指标（不含字节数与 HA 切换指标），且仅当项目内至少一个节点 `telemetry.enabled=true` 时才发起请求；无节点或全部关闭时零请求；
 - 节点开启指标但尚未收到样本时拓扑显示「未上报」，详情抽屉提示未上报原因（agent 未升级/尚未上报/延迟）；
 - OPEN 拒绝日志按秒采样（最多 20 条/秒），`trace_id`/`origin`/`target`/`service` 截断到 128 字节，避免刷屏；完整指标字典见 `manage-agent` 的 `docs/metrics-help.csv`。
 
@@ -419,6 +488,7 @@ CI 为 `relay-fullchain-ci`），并在有旧数据卷时默认拒绝以防误�
 | `loop` | 跳数耗尽（`hop_limit`） | `node_id` 前缀嵌套过深或链路成环；链路 `peer_id` 必须是祖先/后代；把 `hop_limit` 调到大于实际跳数（上限 64） |
 | `busy` | 并发 stream 超过 `max_streams` | 检查节点流量/长连接泄漏，提高 `max_streams`（上限 65535）或分流；同时看活跃流指标 |
 | `bad_request` | 报文协议/参数非法 | 版本不匹配、缺 target/service 等；检查两端插件版本与配置；查看拒绝日志中的 message |
+| `e2e_failed` | A↔D 内层 TLS 握手/协商失败 | 1) 检查两端 `e2e.enabled` 与对应条目 `e2e: true` 是否同时开启；2) 核对 `e2e.tls` 的 CA/证书/私钥与 `server_name` 是否匹配对端证书 SAN；3) 确认文件在 agent 主机存在且可读；4) 查看两端 `relay.open_total{result=e2e_failed}` 与拒绝日志 |
 | 连接被拒/无响应（应用层看到 502/EOF） | 入口端口已监听但隧道未通 | 1) 入口节点是否启用并下发成功；2) 先看 `relay.open_total` 的 result 分布定位上述错误码；3) 按 A→B→C→D 顺序检查每跳日志 "relay tunnel established"；4) 确认 agent 已重启加载新 `relay.yaml` |
 
 排障常用命令：
@@ -466,4 +536,4 @@ sed -n '1,80p' /opt/manage-agent/plugin-conf/relay.yaml
 - Docker 部署：[deploy-docker.md](deploy-docker.md)
 - Kubernetes / Helm 部署：[deploy-k8s.md](deploy-k8s.md)
 - 架构与端口：[architecture.md](architecture.md)
-- 相关 issue：配置面/页面 [#15](https://github.com/tuxbuddy/manage-frontend/issues/15)、运行态自观测 [#102](https://github.com/tuxbuddy/manage-agent/issues/102)、全链路 e2e/压测 [#20](https://github.com/tuxbuddy/manage/issues/20)、文档 [#19](https://github.com/tuxbuddy/manage/issues/19)
+- 相关 issue：配置面/页面 [#15](https://github.com/tuxbuddy/manage-frontend/issues/15)、运行态自观测 [#102](https://github.com/tuxbuddy/manage-agent/issues/102)、端到端内层加密 [#103](https://github.com/tuxbuddy/manage-agent/issues/103)、全链路 e2e/压测 [#20](https://github.com/tuxbuddy/manage/issues/20)、文档 [#19](https://github.com/tuxbuddy/manage/issues/19)

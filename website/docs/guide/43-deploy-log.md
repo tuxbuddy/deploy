@@ -8,6 +8,12 @@
 `tuxbuddy/manage-frontend`（Vue3 + TDesign 控制台）、`tuxbuddy/ai-service`（AI 助手）、
 `tuxbuddy/manage-agent`（节点 agent）。本目录是 **43 环境的落地件**，上游 clone 保持原样未改。
 
+> **2026-12-18 17:40 发布 v0.1.0 版本到 43（manage-service ddc5546 + manage-frontend 8741a76）**
+>
+> - **manage-service**：按 `scripts/release-service.sh` 从干净 HEAD `ddc5546` 交叉编译并注入版本（`/version` 实测 `version=ddc5546`、`git_commit=ddc554691b54…`、`build_time=2026-12-18T09:33:32Z`），镜像 `docker.io/tuxbuddy/manage-service:k3s43`（config `5f085794…`），三节点导入、2/2 滚动就绪、登录校验 `/api/v1/projects -> 200`；基线 `service-release.json` 更新为 `ddc5546` / pod imageID `6957edae…`，`service-image.tgz` 已刷新。
+> - **manage-frontend**：发布 **v0.3.0**（tag `v0.3.0`，版本文件 `package.json`/`package-lock.json`/`VERSION` 对齐 0.3.0）；按 `scripts/release-frontend.sh` 构建 HEAD `722abb1`（入口 `assets/index-8a8d0fe7.js`，含 SSO 过渡/回调页），镜像 config `c33bd144…`/`f8e1cdc5…`（构建时因 Docker Hub metadata 超时，用本地留存镜像 tag 为 `alpine:latest`/`nginx:alpine` 作构建基座），三节点导入、滚动就绪；线上入口与 chunk 标记 `chat-sender-chip` 对拍通过；基线 `frontend-release.json` 更新为 `722abb1` / `assets/index-8a8d0fe7.js` / `deployed_tag=tuxbuddy/manage-frontend:k3s43`。
+> - **踩坑与修复**：① 43 的 nginx 基座若是 openresty 编译前缀，`nginx -g daemon off;` 默认读 `/usr/local/openresty/nginx/conf/nginx.conf` 而忽略 `/etc/nginx/nginx.conf`（实弹 404）；`Dockerfile.frontend` CMD 改为显式 `nginx -c /etc/nginx/nginx.conf -g daemon off;`。② `release-frontend.sh` 原 `kubectl apply -k k8s/base` 会把线上 manage-service 的 OIDC/CA/hostAliases/ConfigMap 覆盖回仓库基线；脚本改为只更新 `manage-nginx` ConfigMap 与 `k8s/base/manage-frontend.yaml`。本次发布后 OIDC `status.enabled=true`、`issuer=https://zeus.10.60.226.44.nip.io` 已复核。
+>
 > **2026-12-10 23:25 全量回归（协议重构版）+ 基线对齐到并行会话的 -r13 构建**
 >
 > 1. **全量回归**：在 `ec73557` 这版上跑完 t1–t14 共 **575 项**：62+70+51+67+78+87+26+45+36+53。
@@ -1957,3 +1963,121 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 **结论：17.40 MB/s 是 43 本机 master01 的真实网络流量，不是跨源交织产生的假尖峰。**
 
 另：各 fleet 节点上的 `/tmp/ma-tags.tgz` 已逐节点清理（10 个 master、36 个节点）。
+
+## 2026-12-18 最新版发布（manage-service v0.1.0 / manage-agent v0.3.0 / manage-frontend v0.3.0）
+
+### 发布内容
+
+| 组件 | 提交 | 线上镜像 | 说明 |
+|---|---|---|---|
+| manage-service | `ddc5546`（v0.1.0，含 OIDC 加固、1f0dbf2 配置加载重构） | `tuxbuddy/manage-service:k3s43` | 从 `git archive ddc5546` 干净树构建（保留工作区事件多副本 WIP）；三节点导入 → 2 副本 rollout restart |
+| manage-agent | `370c60a`（v0.3.0，含 e46d1fa 依赖重构） | `tuxbuddy/manage-agent:k3s43` | builder 容器编译主程序（注入 Version=0.3.0 / Commit=370c60a），插件复用同源构建；三节点导入 → DS rollout restart |
+| manage-frontend | `722abb1`（v0.3.0） | `tuxbuddy/manage-frontend:k3s43` | 用部署仓最新 `scripts/release-frontend.sh` 发布（只更新 manage-nginx ConfigMap 与 manage-frontend Deployment，不再 apply 整份 k8s/base） |
+
+部署仓已快进到 `58d34d9`：同步 nginx `X-Forwarded-Proto` 透传 map、`Dockerfile.frontend` 显式 `nginx -c`、`release-frontend.sh` 仅发布前端资源。
+
+### 验收结果
+
+- service：`/version` = `ddc5546`（git_commit 全量匹配），登录/`/api/v1/projects`/`/api/v1/auth/oidc/status` 均 200（OIDC enabled=true）；OIDC 特化配置保留（`AUTH_OIDC_CLIENT_SECRET`、`zeus-ca` 卷、`oidc` 配置段、`upstream_proto` map），副本 2/2。
+- agent：3/3 Pod imageID 统一更新为 `sha256:abe70641…`，`manage-agent -v` = `0.3.0`；三节点 `relay.yaml` 哈希与升级前一致，relay 子进程正常，链入口 `http://10.60.226.43:18090/` 返回 200 且入口为 `assets/index-8a8d0fe7.js`；控制面 agent 1/2/3 均 online、版本 `0.3.0`。
+- relay API：`/api/v1/relay/nodes/1` 返回新字段且生产默认关闭（`e2e.enabled=false`、`ha.enabled=false`、`bandwidth_mbps=0`、`idle_timeout_ms=0`）。
+- frontend：线上入口 `assets/index-8a8d0fe7.js`，守卫连续收敛 `ok live=assets/index-8a8d0fe7.js commit=722abb1`；无残留锁。
+- 基线：`.deploy-state/{service,agent,frontend}-release.json` 已更新，镜像备份 `.deploy-state/{service,frontend}-image.tgz`、`agent-image-before-370c60a.tgz`。
+
+### 备注
+
+- `scripts/watch-service.sh` 在 manage-service 多副本（2 个 Pod）时按“滚动中”跳过校验，因此 service 基线与线上 imageID 不一致不会告警；本次已手工重建并更新基线。
+- `k8s/base/manage-service.yaml` 仍不含线上 OIDC env/`zeus-ca` 卷特化配置，后续不要对全量 `k8s/base` 执行 apply。
+
+## 2026-12-19 PostgreSQL 数据库切换（manage-service fe16481）
+
+### 选型评估
+- 代码同时支持 `mysql` / `postgres`；评估后选 **PostgreSQL**：`postgres:16-alpine` 已在 k3s43 全部 3 节点（无需导镜像），MySQL 8.0.33 仅在 master01/worker01；现有 raw SQL 只需修复反引号 `index` 引用（4 处），MySQL 的审计分批 `DELETE ... IN (SELECT ... LIMIT)` 存在方言风险。
+- manage-service main 提交：`fe16481`（PG 反引号引用改 GORM map/clause.OrderByColumn；PG migration lock 建表用事务级 advisory lock 消除并发建表 ERROR）；此前 `a77a594` 事件多副本修复、`c732cd4` SQLite 并发启动修复。
+
+### 实施
+- 新增独立 PostgreSQL：StatefulSet `manage-postgres`（`postgres:16-alpine`、PVC `data-manage-postgres-0` 20Gi local-path、Service `manage-postgres:5432`），凭据存 Secret `manage-postgres-secret`（POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD）；清单见 `k8s/base/manage-postgres.yaml`。
+- 停写窗口：`kubectl scale deploy/manage-service --replicas=0` → helper Pod 挂 `manage-data` 取最终 `app.db`（integrity_check=ok）→ 备份 `.deploy-state/manage-sqlite-before-pg.tar.gz` → 临时迁移工具按模型逐表拷贝到 PG 库 `manage`（95,717 行 / 83 张模型表 / 82 序列重置；跳过 leader_leases；`users.username` 1 行 300 字符历史测试数据截断到 64；旧 `ocai_*` 空表不迁移）。
+- Deployment patch（保留 OIDC env/volumes 与 2 副本）：`DB_DRIVER=postgres DB_HOST=manage-postgres DB_PORT=5432 DB_USER=manage DB_PASSWORD<secret manage-postgres-secret/POSTGRES_PASSWORD> DB_NAME=manage DB_SSL_MODE=disable`，镜像 `fe16481`，恢复 `replicas=2`。切换前 Deployment 清单备份 `.deploy-state/manage-service-deploy-before-pg.yaml`。
+
+### 验收
+- `/version` = `fe16481`；两 Pod 2/2 同 imageID `sha256:af52f8cc…`；日志 `driver=postgres`、startup migration 正常、无 ERROR/panic。
+- admin 登录、项目 1、agents 23（18 online，核心三节点 00:27 心跳刷新）、relay nodes 4 enabled、OIDC status enabled、OIDC login 302、`manage-nginx` upstream_proto map + `manage-service-config` oidc 段、前端入口 `assets/index-8a8d0fe7.js`、relay chain 200 均通过。
+- PG 实时写入正常：`user_sessions` 71（登录新增）、`leader_leases` 3 个 gate 由单 Pod 持有；本地 PG 双副本分布式场景（并发启动/迁移、跨副本会话/登出、事件多副本 seq/去重、故障接管、leader）全通过。
+
+### 回滚
+1. `kubectl scale deploy/manage-service --replicas=0` 后 `kubectl replace -f .deploy-state/manage-service-deploy-before-pg.yaml`（恢复 SQLite env；节点上 `:k3s43` 镜像为 fe16481，兼容 SQLite），再 scale 回 2；原 `manage-data` PVC 未被修改，最终快照另存 `.deploy-state/manage-sqlite-before-pg.tar.gz`。
+2. PG 资源 `manage-postgres`/PVC/Secret 保留，确认稳定后再决定清理。
+
+## 2026-12-19 manage-service 20897b6 发布（#87 AI 上游 4xx 业务语义）
+
+- 提交：manage-service main `20897b6`（`internal/app/aisvc/client.go` 新增 `upstreamHTTPError`，400/401/403/404/409/429 等映射为对应业务码，5xx/其他保持 503/1007；普通请求与 `ChatStream` 统一使用）。
+- 发布流程：`scripts/release-service.sh`（`git archive HEAD` 干净树交叉编译 arm64 → 镜像 config `sha256:a8037075…` → 三节点导入 → 2 副本滚动重启），保留 PostgreSQL env、OIDC env 与 `zeus-ca` 卷、`AI_ATTACHMENT_DIR=/data/ai-attachments`。
+- 验收：`/version` = `20897b6`（build_time `2026-12-19T05:00:47Z`）；两 Pod 2/2 同 imageID `sha256:921f5a95…`；`GET /api/v1/ai/sessions/999999` → HTTP 404 `{code:1004, message:"ai-service HTTP 404: SESSION_NOT_FOUND"}`；`GET /api/v1/ai/sessions/search` 无参数 → HTTP 400 `{code:1001, message:"ai-service HTTP 400: MISSING_KEYWORD"}`；登录与 `/api/v1/projects` 200。
+- 守护基线 `.deploy-state/service-release.json` 已更新（commit `20897b6`、pod_image_id `sha256:921f5a95…`、保留 database/db_service 字段）；`guard.log` 输出 `[svc] ok image=921f5a95… commit=20897b6`。
+
+## 2026-12-19 nginx /api/ 关闭请求体临时文件缓冲（#25）
+
+- 现象：`manage-frontend` 日志每几秒出现 `a client request body is buffered to a temporary file`（agent metrics POST，默认 8k/16k 缓冲）。
+- 修复：`k8s/base/manage-console.nginx.conf` 的 `location /api/` 增加 `proxy_request_buffering off;`；ConfigMap `manage-nginx` 同步更新后，因 Deployment 使用 `subPath` 挂载（ConfigMap 更新不热同步），执行 `rollout restart deploy/manage-frontend`（单副本，镜像未变）生效。
+- 验证：Pod 内 `nginx -t` 通过且配置含 `proxy_request_buffering off`；重启后 45s 观察窗口内 `buffered to a temporary file` 告警 0 条，metrics 上报 200 正常，前端入口 200、`/api/v1/auth/login` 路由正常（未登录 401）。
+
+## 2026-12-19 manage-service 0053450 发布（#88 克隆 machine-id 身份隔离）
+
+- 现象：k3s43 控制面旧节点（17/18/26 等共享 `agent_uuid` 的克隆机）令牌互踢，`manage-frontend` 每分钟约 90~130 条 401，`POST /api/v1/agents/register` 每 2 分钟约 28 次（大量 429）；同一 agent ID 的 hostname/mac/token_prefix 每隔几秒轮换。
+- 修复：`internal/app/agent/service.go` 注册身份解析重构——同一 `agent_uuid` 下 MAC 相同视为同一台机器（沿用原行），MAC 不同则按 `(uuid, hostname, mac)` 派生稳定身份 `<base47>#<hash16>` 建独立节点行并签发独立 token；被 blocked 的原 uuid 行不允许克隆另起新行。
+- 发布流程：`scripts/release-service.sh` 干净树构建 `0053450`（含远端 main 的告警/终端功能与迁移）→ 三节点导入 → 2 副本滚动重启；发布前备份 `.deploy-state/service-image-before-88.tgz` 与 `service-release-before-88.json`。
+- 验收：`/version` = `0053450`；两 Pod 2/2 同 imageID `sha256:e038d756…`；admin 登录与 `/api/v1/projects` 200，agents 列表 35（含 12 个 `uuid#hash` 派生行）；旧节点行 hostname/mac/token 稳定；前端 401 从每 30 秒约 100+ 条降为 0；注册请求从每 2 分钟 28 次降为每 60 秒 2 次且均 200；service 日志 2 分钟内无 WARN/ERROR/panic；`guard.log` 输出 `[svc] ok image=e038d756… commit=0053450`。
+
+## 2026-12-19 manage-agent v0.4.0 发布（含 #109/#108/#112 修复）
+
+- 构建：用部署仓 `tuxbuddy/agent-builder:1.27`（linux/arm64）从 `manage-agent@98b495b`（v0.4.0）干净树编译主程序（`CGO_ENABLED=1` 静态 musl 链接，注入 Version=0.4.0/Commit=98b495b/BuildDate）与全部 8 个插件（os_monitor、sysinfo_collector、kernel_monitor、kmsg_monitor、exporter_bridge、relay、disk_health、ebpf_sensor）及插件配置；构建产物落在 `agent-dist/`，旧上下文备份为 `agent-dist.bak`（发布后清理）。
+- 镜像与发布：`Dockerfile.agent` 构建 `tuxbuddy/manage-agent:k3s43`（config `sha256:ae5d3412…`），`IMAGES=... bash import-images.sh` 三节点导入，`rollout restart ds/manage-agent`；当前镜像备份 `.deploy-state/agent-image-before-v040.tgz`。
+- 验收：3/3 Pod 同 imageID `sha256:36b199b2…`，`manage-agent -v` = `0.4.0`；控制面 agent 1/2/3 版本均为 `0.4.0` 且 online；#112 生效——`refresh relay CRL failed` 每 Pod 仅启动首轮 1 条（错误体只含稳定的 `HTTP 400: agent certificate authority is not configured`，不含 trace_id），后续 30s 周期不再重复告警；新 Pod 未见插件首跑 exit status 1 等错误。
+
+## 2026-12-19 manage-frontend v0.4.0 发布
+
+- 版本：manage-frontend main `d61cd80`（v0.4.0，含 #19 空库引导修复、告警中心/远程终端页面与主机列表批量操作入口）；发布前基线备份 `.deploy-state/frontend-release-before-v031.json`。
+- 发布：`scripts/release-frontend.sh`（`npm run build` → 入口 `assets/index-e71db586.js` → arm64 镜像 config `sha256:0dfe7b74…` → 三节点导入 → 更新 `manage-nginx` ConfigMap + apply `k8s/base/manage-frontend.yaml` → 滚动重启并校验线上 chunk 标记）。
+- 验收：单副本 1/1 Running；线上入口 `assets/index-e71db586.js`；Pod 内 `nginx -t` 通过且保留 `proxy_request_buffering off`；前端日志 60s 内无 warn/error（含 `buffered to a temporary file`）；guard `ok live=assets/index-e71db586.js commit=d61cd80`；admin 登录与 `/api/v1/projects` 200。
+- 同期整体回归：service `/version=0053450`（2/2）、agent 3/3 v0.4.0 online、frontend v0.4.0、postgres/ai-service 正常；旧节点 401 近 60s 为 0；agent CRL 告警近 90s 每 Pod 为 0。
+
+## 2026-12-19 manage-service 2ab8fb1 发布（#89/#90/#91 性能修复）
+
+- 背景：1000 节点 ×60s PG16 压测发现 #89（`bpf_histogram_rollups` upsert 全部 42702 失败、日志放大 4.58MB/2min）、#90（Overview 每次全量 `SELECT * agents`）、#91（perf1000 脚本未设 `METRICS_TOKEN` 观测全 0）。
+- 修复内容：
+  - #89：`dao/bpf_telemetry.go` PostgreSQL 累加表达式加目标表限定（`bpf_histogram_rollups."count" + excluded."count"` 等）；新增方言单测；GORM logger 截断超长 SQL 到 1024 字节（保持真实 DAO caller，`database.go`）。
+  - #90：`AgentRepository.OverviewCounts` 单条聚合 SQL 替代全量加载（SQLite 用 epoch 秒比较保持跨格式一致），`Overview` 改用该聚合；新增 `RepositoryRepository.CountByProject`；新增 `TestOverviewAggregatesWithoutLoadingAgents`。
+  - #91：`scripts/e2e/perf1000.sh` 默认导出 `METRICS_TOKEN`；`cmd/perf1000` 校验 /metrics HTTP 200、统计抓取失败并在报告/JSON 标注。
+- 修复后本地 PG16 1000 节点 ×60s 复测：rollup 失败 0（`bpf_histogram_rollups` 13744 行、samples 2000、buckets 6000），ERROR 0，slow SQL 1120→7（均为 200ms 级点查，无 Overview 慢 SQL），日志 5.4MB→4.5KB；全部门槛 PASS：`dispatch/pull` p99 859ms→38.6ms、`query/overview` p99 137.9ms→57.8ms（p50 16.7→3.1ms）、整体 QPS 62→72；`goroutines_max` 398→99、`rss_max` 115.1MiB、`bpf_items_delta=2000`（默认脚本下观测生效）。
+- 发布：`scripts/release-service.sh` 从 `2ab8fb1`（含远端 main 的 metric 分层 rollup 功能）构建，备份 `.deploy-state/service-image-before-89.tgz` / `service-release-before-89.json`；2 副本滚动就绪，imageID `sha256:418a2aa7…`，`/version=2ab8fb1`，登录与 `/api/v1/projects` 200，启动迁移正常；基线 `.deploy-state/service-release.json` 保留 database/db_service 字段。
+
+## 2026-12-19 manage-service 6f76d39 发布（#103/#104 阶段 0/1 接入优化）
+
+- #103 审计：`audit.Service.RecordBatch` + `AuditRepository.CreateBatch`（50 行/批）；中间件队列容量 1024→8192，2 个 worker 按「最多 64 条或 100ms」攒批落库；perf1000 报告移除 `/1024` 硬编码。新增 `TestRecordBatchCreatesRows`。
+- #104 指标：新增 `internal/app/metric/cache.go` 进程内 TTL 缓存（`agentStateTTL=5s` 状态/项目、`catalogCacheTTL=10min` 已登记指标名；绑定当前 `*gorm.DB`，上限 500k），Ingest 与 registerCatalog 去掉每请求 `agents`/`metric_catalog` 查库，新指标仍会登记；新增 `TestIngestCachesAgentStateAndCatalog`。
+- 验证：本地 PG16 1000 agents ×60s 压测——审计丢弃 setup/total 均 0、`audit_depth_max=0`（此前 setup 丢弃 471）、`audit_logs` 落库 3030 行；`metric_samples` 24000 行、`metric_catalog` 6 行；全部门槛 PASS、0 ERROR；全量 `go test ./...` 通过。
+- 发布：`scripts/release-service.sh` 构建 `6f76d39`，备份 `.deploy-state/service-image-before-103.tgz` / `service-release-before-103.json`；2 副本就绪 imageID `sha256:8096ae86…`，`/version=6f76d39`，登录/projects 200；k3s43 ClickHouse 指标继续写入（`manage_metrics` 18,772,148 行，max ts 正常增长），服务日志仅标准启动告警；guard `[svc] ok image=8096ae86… commit=6f76d39`。
+
+## 2026-12-19 manage-service 65e2eb6 发布（#105 热点路径窄查询与告警项目复用）
+
+- 修复：DAO 新增 `AuthStateByID`/`AccessStateByID`/`GetForHeartbeat`/`AgentIDsByProject`/`ProjectIDByID`/`AgentUUIDByID`/`ListBriefByProject`；`Authenticate`、心跳、`ops.Pull/Report`、`diagnosis.Pull/Report`、`plugindata.Ingest`、仓库配置/回执、`k8s.Ingest`、`metric.Latest`、metric/bpf 项目节点解析改用窄字段查询；`alert.EvaluateOnce` 每轮按项目复用一次窄字段节点列表（O(规则数×N) → O(项目数×N)），入站告警匹配同样复用。
+- 验证：相关包单测 + parity + 全量 `go test ./...` 通过；发布为 `scripts/release-service.sh` 构建 `65e2eb6`（备份 `service-image-before-105.tgz`/`service-release-before-105.json`），2 副本就绪 imageID `sha256:393a6102…`，`/version=65e2eb6`，登录/projects 200，agent 心跳/plugin-data/ops-tasks 均 200；k3s43 ClickHouse `manage_metrics` 继续增长（19,241,696 行），无 ERROR；guard 收敛至 `commit=65e2eb6`。
+
+## 2026-12-19 新增 manage-redis 并发布 manage-service 901204c（#106 Redis 鉴权缓存）
+
+- Redis 部署：新增 `k8s/base/manage-redis.yaml`（Deployment 1 副本 + ClusterIP Service `manage-redis:6379`，镜像 `docker.m.daocloud.io/library/redis:7.2.3-alpine` 经 `import-images.sh` 灌入三节点，`imagePullPolicy: Never`；纯缓存关闭 RDB/AOF，`--maxmemory 256mb --maxmemory-policy allkeys-lru`，emptyDir，无持久化）；同步加入 `k8s/base/kustomization.yaml`。
+- manage-service：Deployment JSON patch 追加 `REDIS_ADDR=manage-redis:6379`（保留 PostgreSQL/OIDC/CA/`AI_ATTACHMENT_DIR` 等 env）；`scripts/release-service.sh` 发布 `901204c`（备份 `service-image-before-106.tgz`/`service-release-before-106.json`）。
+- #106 代码：新增 `internal/app/agent/auth_cache.go`（Redis 共享键 `agent:auth:<id>` TTL 5min，鉴权成功快照；`Authenticate` 命中即校验 hash/状态/过期并免 DB 查询，异常回落 DB；`finishRegister/RevokeAgentToken/UpdateStatus(For)/Assign/Delete(For)/BatchDeleteFor` 全部主动 DEL 实现多副本即时失效）；`repo/redis.Close` 清空全局 client；新增 `TestAgentAuthCacheRedis`（真实 Redis 下已验证命中免 DB、blocked 即时 DEL、重新注册重建缓存）。
+- 验收：全量 `go test ./...` 通过；`/version=901204c`，2 副本就绪同 imageID `sha256:e3101c2f…`；启动日志 `redis connected addr=manage-redis:6379`；30s 后 Redis 中 `agent:auth:*` 已写入 30 个键（例：TTL 244s，value 为 project_id/status/auth_token_hash 快照）；agent 心跳/指标/plugin-data/ops-tasks 均 200，无 ERROR；基线已补 database/db_service 字段。
+
+## 2026-12-19 manage-service 70e28e3 发布（#107 心跳 Redis 节流）
+
+- 修复：`internal/app/agent/auth_cache.go` 新增 `claimHeartbeatPersist`（`SETNX agent:hb:persist:<id> EX offlineThreshold/2`，默认 90s），`Heartbeat` 仅在竞争到键时执行 `repo.Touch` 写 DB；响应仍按当次心跳时间/版本构造 View；Redis 未配置或异常回落每次写库。
+- 验证：真实 Redis 7.2.3 下 `TestHeartbeatPersistThrottleRedis` 通过（首跳写库、窗口内心跳 DB 不变但响应版本更新、删键后恢复写库）；无 Redis 回落路径与全量 `go test ./...` 通过。
+- 发布：`scripts/release-service.sh` 构建 `70e28e3`（备份 `service-image-before-107.tgz`/`service-release-before-107.json`），2 副本就绪 imageID `sha256:ad319bfd…`，`/version=70e28e3`，登录/projects 200；上线 35s 后 Redis `agent:hb:persist:*` 29 个键（TTL 30~62s 递减中），三台真实节点 DB `last_seen_at` 年龄 32~59s 仍在线；guard `[svc] ok image=ad319bfd… commit=70e28e3`。
+
+## 2026-12-19 manage-service 2d6ed36 发布（#108 Redis 熔断降级 + miniredis 测试）
+
+- 修复：`internal/repo/redis/redis.go` 用 `oekit/concurrency/breaker` 统一包裹全部便捷操作（1 次失败开闸、冷却 5s、半开探活；`redis.Nil` 不计失败）；`Init` Ping 失败不再 fail-fast，保留 go-redis 客户端并 Warn 降级运行（DB 回落）；`repo/redis.Close` 清空 client/重置 breaker，新增 `ResetBreakerForTest`；`app/auth/revocation.go` 改走统一 helper；测试改用 `github.com/alicebob/miniredis/v2 v2.41.0`（不再依赖 `REDIS_TEST_ADDR`/外部容器），覆盖鉴权缓存 TTL/失效/Redis 故障回落 DB（旧令牌拒绝、新令牌成功、恢复重建）、心跳节流 TTL 到期/故障期每次写库/恢复、启动不可达降级与熔断快速失败恢复；`go.mod` 提升 miniredis 与 go-redis 为直接依赖。
+- 验证：全量 `go test ./...` 通过；`scripts/release-service.sh` 构建 `2d6ed36`（备份 `service-image-before-108.tgz`/`service-release-before-108.json`），2 副本就绪 imageID `sha256:06ef7226…`，`/version=2d6ed36`；日志 `redis connected addr=manage-redis:6379`；`agent:auth:*` 30 键、`agent:hb:persist:*` 23 键正常；登录/projects 200，无 ERROR；guard `[svc] ok image=06ef7226… commit=2d6ed36`。
