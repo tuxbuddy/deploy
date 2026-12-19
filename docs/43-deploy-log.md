@@ -2041,3 +2041,13 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：`scripts/release-frontend.sh`（`npm run build` → 入口 `assets/index-e71db586.js` → arm64 镜像 config `sha256:0dfe7b74…` → 三节点导入 → 更新 `manage-nginx` ConfigMap + apply `k8s/base/manage-frontend.yaml` → 滚动重启并校验线上 chunk 标记）。
 - 验收：单副本 1/1 Running；线上入口 `assets/index-e71db586.js`；Pod 内 `nginx -t` 通过且保留 `proxy_request_buffering off`；前端日志 60s 内无 warn/error（含 `buffered to a temporary file`）；guard `ok live=assets/index-e71db586.js commit=d61cd80`；admin 登录与 `/api/v1/projects` 200。
 - 同期整体回归：service `/version=0053450`（2/2）、agent 3/3 v0.4.0 online、frontend v0.4.0、postgres/ai-service 正常；旧节点 401 近 60s 为 0；agent CRL 告警近 90s 每 Pod 为 0。
+
+## 2026-12-19 manage-service 2ab8fb1 发布（#89/#90/#91 性能修复）
+
+- 背景：1000 节点 ×60s PG16 压测发现 #89（`bpf_histogram_rollups` upsert 全部 42702 失败、日志放大 4.58MB/2min）、#90（Overview 每次全量 `SELECT * agents`）、#91（perf1000 脚本未设 `METRICS_TOKEN` 观测全 0）。
+- 修复内容：
+  - #89：`dao/bpf_telemetry.go` PostgreSQL 累加表达式加目标表限定（`bpf_histogram_rollups."count" + excluded."count"` 等）；新增方言单测；GORM logger 截断超长 SQL 到 1024 字节（保持真实 DAO caller，`database.go`）。
+  - #90：`AgentRepository.OverviewCounts` 单条聚合 SQL 替代全量加载（SQLite 用 epoch 秒比较保持跨格式一致），`Overview` 改用该聚合；新增 `RepositoryRepository.CountByProject`；新增 `TestOverviewAggregatesWithoutLoadingAgents`。
+  - #91：`scripts/e2e/perf1000.sh` 默认导出 `METRICS_TOKEN`；`cmd/perf1000` 校验 /metrics HTTP 200、统计抓取失败并在报告/JSON 标注。
+- 修复后本地 PG16 1000 节点 ×60s 复测：rollup 失败 0（`bpf_histogram_rollups` 13744 行、samples 2000、buckets 6000），ERROR 0，slow SQL 1120→7（均为 200ms 级点查，无 Overview 慢 SQL），日志 5.4MB→4.5KB；全部门槛 PASS：`dispatch/pull` p99 859ms→38.6ms、`query/overview` p99 137.9ms→57.8ms（p50 16.7→3.1ms）、整体 QPS 62→72；`goroutines_max` 398→99、`rss_max` 115.1MiB、`bpf_items_delta=2000`（默认脚本下观测生效）。
+- 发布：`scripts/release-service.sh` 从 `2ab8fb1`（含远端 main 的 metric 分层 rollup 功能）构建，备份 `.deploy-state/service-image-before-89.tgz` / `service-release-before-89.json`；2 副本滚动就绪，imageID `sha256:418a2aa7…`，`/version=2ab8fb1`，登录与 `/api/v1/projects` 200，启动迁移正常；基线 `.deploy-state/service-release.json` 保留 database/db_service 字段。
