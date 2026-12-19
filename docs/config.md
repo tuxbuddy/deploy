@@ -41,6 +41,8 @@
 | `AUTH_OIDC_LINK_BY_EMAIL` | `auth.oidc.link_by_email` | false | 是否允许首次登录按 email 绑定已有普通账号（默认关闭） |
 | `AUTH_OIDC_LOGIN_REDIRECT` | `auth.oidc.login_redirect` | `/manage/dashboard` | 无 return_to 时的默认落地（hash 路由站内路径） |
 | `AUTH_OIDC_POST_LOGOUT_REDIRECT` | `auth.oidc.post_logout_redirect` | 空 | 向 zeus 登记的登出中转地址（无 fragment）；留空由回调地址同源推导 |
+| `AUTH_SESSION_TOUCH_INTERVAL_SEC` | 60 | 会话滑动续期最小写入间隔（秒）；窗口内请求不再每请求 UPDATE；`<0` = 每请求续期（旧行为） |
+| `AUTH_SESSION_JWT_CACHE_TTL_SEC` | 300 | Cookie 会话内部透传 JWT 的复用窗口（秒）；0 = 每请求现签（旧行为）；吊销会话即失效 |
 
 > 启用 OIDC 前：① `auth.cookie.enabled=true`，manage-frontend 以 `VITE_AUTH_MODE=cookie` 构建；
 > ② zeus 侧登记回调/登出中转/back-channel 地址并注入 `AUTH_OIDC_CLIENT_SECRET`；
@@ -74,6 +76,33 @@
 | `LEGACY_TRPC_LISTEN_ADDR` | 空=关闭 | 旧 tRPC 二进制协议监听 |
 | `LEGACY_TRPC_TLS_CERT_FILE` / `_KEY_FILE` | — | 上述监听 TLS；另有客户端 CA / `LEGACY_TRPC_DEFAULT_TOKEN` |
 | yaml `ai.base_url/api_key/model` | — | 原生 AI（OpenAI 兼容 SSE） |
+| `AGENT_TOKEN_CACHE_TTL_SEC` | 0 = 关 | agent 接入令牌鉴权缓存（秒；建议 30–60）；吊销/禁用/轮换即失效 |
+| `AGENT_HTTP_MAX_BODY_BYTES` | 0 = 跟随全局 | agent 监听器请求体上限（建议 32MiB）；非上传路由另有零读早拒守卫 |
+| `STORAGE_PURGE_BATCH_ROWS` / `STORAGE_PURGE_BATCH_SLEEP_MS` | 5000 / 20 | 保留期清理分批参数（批行数 / 批间让出毫秒） |
+
+### 远程终端
+
+详见用户指南「远程终端」页；治理缺省：空闲 30 分钟自动关闭、记录保留 7 天、
+仅会话属主可读写。
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `TERMINAL_LONG_POLL_ENABLED` | false | `terminal-work` 与浏览器 output 接受 `wait_ms` 长轮询（≤25s） |
+| `TERMINAL_IDLE_TIMEOUT_MIN` | 30 | 空闲自动关闭窗口（以浏览器轮询新鲜度为准） |
+| `TERMINAL_RETENTION_DAYS` | 7 | 输入/输出/会话记录保留天数 |
+| `TERMINAL_LEGACY_AUTHZ` | false | `true` 恢复「项目成员均可读写会话」的旧口径（缺省仅属主/超管） |
+
+### 告警中心
+
+详见用户指南「告警中心」页；行为开关全部缺省关。
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `ALERT_EVAL_INTERVAL_SEC` | 60 | 评估周期（10–3600） |
+| `ALERT_AUTODIAG_ENABLED` | false | 命中后自动下发限时诊断的全局门控 |
+| `ALERT_METRIC_RULE_SUSTAINED` | false | 指标规则「持续成立」语义（above=窗口内全部样本超阈） |
+| `ALERT_AUTO_RESOLVE` | false | 规则型告警连续 2 轮未命中自动恢复 + 恢复通知 |
+| `ALERT_NOTIFY_ASYNC` / `_WORKERS` / `_RETRY` / `_RATE_PER_MIN` / `_AGGREGATE` | false / 2 / false / 0 / false | 通知异步化 / worker 数 / 失败重试 / 每渠道分钟限速 / 风暴聚合 |
 
 完整 YAML 见本仓库 `configs/manage-service.yaml`。
 

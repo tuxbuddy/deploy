@@ -54,6 +54,9 @@ sudo CONTROL_PLANE_URL=... REGISTER_TOKEN=... \
 | `execute_commands` | 是否执行控制台自定义命令（默认 false，按需打开） |
 | `command_poll_interval_sec` / `command_workers` | 命令轮询 |
 | `enable_terminal` | 远程终端（会话式 shell）；需 `execute_commands` 同时为 true，默认 false |
+| `terminal_poll_interval_ms` | 活跃会话时的输入/输出轮询间隔（缺省 300，最小 100） |
+| `terminal_idle_poll_interval_ms` | 无活跃会话时的空闲轮询间隔（v0.4.x 起缺省 2000；显式 0 = 跟随上一项，旧行为） |
+| `terminal_long_poll` | 服务端开启 `TERMINAL_LONG_POLL_ENABLED` 时一并开启：拉取挂起等待新工作（≤20s） |
 | `terminal_poll_interval_ms` | 终端输入/输出轮询周期毫秒（缺省 300，最小 100） |
 
 ## 4. 旧 TCP 模式（兼容存量 manage-agent）

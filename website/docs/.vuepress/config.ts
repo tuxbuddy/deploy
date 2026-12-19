@@ -54,6 +54,8 @@ export default defineUserConfig({
             '/user-guide/repositories',
             '/user-guide/operations',
             '/user-guide/monitoring',
+            '/user-guide/alerts',
+            '/user-guide/terminal',
             '/user-guide/relay',
           ],
         },
