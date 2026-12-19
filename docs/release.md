@@ -44,9 +44,9 @@ compatibility:                # 协议级兼容矩阵
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | 0.1.1（tag v0.1.1） | 2026-12-19 事件多副本/DB 并发修复、AI 代理 4xx 语义、oekit 矩阵同步（VERSION/CHANGELOG/tag 一致） |
-| manage-agent | agent | Makefile `VERSION ?=`（ldflags 注入） | 0.3.1（tag v0.3.1） | 2026-12-19 inventory 重注册身份修复、插件首跑时序与快照状态修复（含 v0.3.0 功能面） |
-| manage-frontend | frontend | package.json | 0.3.1（tag v0.3.1） | 2026-12-19 空库部门信息空态文案与创建引导修复（含 v0.3.0 功能面）；VERSION/package.json/package-lock 一致 |
+| manage-service | control-plane | VERSION 文件 | 0.2.0（tag v0.2.0） | 2026-12-19 多渠道告警通知+规则模板、远程终端会话式 shell 控制面、空闲兜底/保留期（VERSION/CHANGELOG/tag 一致） |
+| manage-agent | agent | Makefile `VERSION ?=`（ldflags 注入） | 0.4.0（tag v0.4.0） | 2026-12-19 远程终端会话式 shell worker（enable_terminal 双门控；含 v0.3.1 修复） |
+| manage-frontend | frontend | package.json | 0.4.0（tag v0.4.0） | 2026-12-19 告警中心页/远程终端页/多机批量准入与终端入口（含 v0.3.1 修复）；VERSION/package.json/package-lock 一致 |
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.2.0（tag v0.2.0） | 2026-12-18 诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛 |
 | ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
 | bianque | ai | git tag + Go ldflags | 0.1.0（tag v0.1.0） | 2026-12-18 首个公开版（嵌入控制台二进制；含 OIDC/P2 Cookie 会话与迁移 0008） |

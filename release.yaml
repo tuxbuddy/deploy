@@ -8,7 +8,7 @@
 #     用 version_kind: rolling 声明滚动标识，不用假 semver 占位。
 schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
-release: 0.1.0
+release: 0.2.0
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
 updated: "2026-12-19"
 
@@ -20,9 +20,9 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.1.1
-    # 2026-12-19 发布 v0.1.1（事件多副本在线状态/租约修复、SQLite 多副本并发与 PostgreSQL 兼容、
-    # AI 代理 4xx 业务状态语义、deps 版本矩阵同步；VERSION/CHANGELOG/tag 三处一致）。
+    version: 0.2.0
+    # 2026-12-19 发布 v0.2.0（多渠道告警通知+规则模板：webhook/邮件/钉钉/企微/飞书；
+    # 远程终端会话式 shell 控制面；空闲 30min 兜底关闭 + 7 天保留期；VERSION/CHANGELOG/tag 三处一致）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "TCP agent 协议 0x01 + HTTP /api/v1"
@@ -33,10 +33,10 @@ repos:
     version_kind: semver
     version_source: makefile
     version_file: Makefile
-    # Makefile: VERSION ?= 0.3.1，ldflags 注入 internal/version.Version。
-    # 2026-12-19 发布 v0.3.1（inventory 401 重注册身份修复、插件 run_on_boot 首跑时序与
-    # Snapshot 状态修复；继承 v0.3.0 中继 HA/证书/限额与插件采集扩展）。
-    version: 0.3.1
+    # Makefile: VERSION ?= 0.4.0，ldflags 注入 internal/version.Version。
+    # 2026-12-19 发布 v0.4.0（远程终端会话式 shell worker：enable_terminal + execute_commands
+    # 双门控、terminal_poll_interval_ms；继承 v0.3.1 inventory/插件修复）。
+    version: 0.4.0
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-agent
     protocol: "TCP agent 协议 0x01"
@@ -47,9 +47,9 @@ repos:
     version_kind: semver
     version_source: package_json
     version_file: package.json
-    version: 0.3.1
-    # 2026-12-19 发布 v0.3.1（空库部门信息空态文案与创建引导修复；继承 v0.3.0 功能面）；
-    # VERSION / package.json / package-lock / git tag v0.3.1 已对齐。
+    version: 0.4.0
+    # 2026-12-19 发布 v0.4.0（告警中心页：实例/规则/通知渠道；远程终端页；多机批量准入/禁用
+    # 与主机列表终端入口；VERSION / package.json / package-lock / git tag v0.4.0 已对齐）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-frontend
     protocol: "消费 manage-service HTTP /api/v1"
