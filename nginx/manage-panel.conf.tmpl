@@ -1,0 +1,84 @@
+# manage 单机面板 nginx server 块模板（systemd 模式渲染到 /etc/nginx/conf.d/manage-panel.conf；
+# docker 模式渲染为 manage-panel-server.conf 由 manage-panel-container.conf include）。
+# 占位符由 scripts/install-panel.sh 替换：
+#   __LISTEN_PORT__    对外控制台端口（systemd: --port；docker: 80）
+#   __SERVICE_ADDR__   manage-service 上游地址（如 http://127.0.0.1:18080）
+#   __CONSOLE_ROOT__   前端静态目录（systemd: /usr/share/manage-console；docker: /usr/share/nginx/html）
+server {
+    listen __LISTEN_PORT__ default_server;
+    listen [::]:__LISTEN_PORT__ default_server;
+    server_name _;
+    root __CONSOLE_ROOT__;
+    index index.html;
+
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    client_max_body_size 2200m;
+    client_body_timeout 300s;
+
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location /api/ {
+        proxy_pass __SERVICE_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
+    # AI 助手 BFF（/api/v2/ai/*，SSE 流式，不缓冲）
+    location /api/v2/ai/ {
+        proxy_pass __SERVICE_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding on;
+        proxy_read_timeout 600s;
+    }
+
+    # 公开镜像源（无 JWT；包体已压缩，关闭 gzip）
+    location /repo/ {
+        gzip off;
+        proxy_pass __SERVICE_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_read_timeout 600s;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-store, must-revalidate" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        expires -1;
+        try_files $uri =404;
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    location / {
+        add_header Cache-Control "no-store, must-revalidate" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -89,7 +89,7 @@ echo "== compose/chart YAML 可解析（有 pyyaml 才跑）=="
 if python3 -c 'import yaml' >/dev/null 2>&1; then
     python3 - <<'EOF' && ok "YAML 解析" || fail "YAML 解析"
 import yaml, sys
-for f in ["docker/compose.yaml", "docker/compose.relay.yaml"]:
+for f in ["docker/compose.yaml", "docker/compose.relay.yaml", "docker/compose.panel.yaml"]:
     yaml.safe_load(open(f))
 EOF
 else
