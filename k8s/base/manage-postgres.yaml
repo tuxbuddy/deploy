@@ -1,0 +1,110 @@
+# manage-postgres —— 43 环境独立 PostgreSQL（manage-service 共享关系库）。
+#
+# 为什么独立部署：多副本 manage-service 需要跨节点共享数据库；原 SQLite 为
+# local-path RWO 单节点文件库。postgres:16-alpine 已预置在三个节点
+# （imagePullPolicy: Never），凭据来自 Secret manage-postgres-secret
+# （POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD），不在清单中明文。
+# 注意：local-path 为单节点存储，DB 为单副本；PVC 删除保护保留。
+apiVersion: v1
+kind: Service
+metadata:
+  name: manage-postgres
+  namespace: manage
+  labels:
+    app: manage-postgres
+    app.kubernetes.io/name: manage-postgres
+    app.kubernetes.io/part-of: manage
+spec:
+  type: ClusterIP
+  selector:
+    app: manage-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: manage-postgres
+  namespace: manage
+  labels:
+    app: manage-postgres
+    app.kubernetes.io/name: manage-postgres
+    app.kubernetes.io/part-of: manage
+spec:
+  serviceName: manage-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manage-postgres
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    metadata:
+      labels:
+        app: manage-postgres
+        app.kubernetes.io/name: manage-postgres
+    spec:
+      securityContext:
+        fsGroup: 70
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:16-alpine
+          imagePullPolicy: Never
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: manage-postgres-secret
+                  key: POSTGRES_USER
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: manage-postgres-secret
+                  key: POSTGRES_DB
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: manage-postgres-secret
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_INITDB_ARGS
+              value: "--encoding=UTF8 --locale=C"
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "manage", "-d", "manage"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "manage", "-d", "manage"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 20Gi

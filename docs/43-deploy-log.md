@@ -1963,3 +1963,48 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 **结论：17.40 MB/s 是 43 本机 master01 的真实网络流量，不是跨源交织产生的假尖峰。**
 
 另：各 fleet 节点上的 `/tmp/ma-tags.tgz` 已逐节点清理（10 个 master、36 个节点）。
+
+## 2026-12-18 最新版发布（manage-service v0.1.0 / manage-agent v0.3.0 / manage-frontend v0.3.0）
+
+### 发布内容
+
+| 组件 | 提交 | 线上镜像 | 说明 |
+|---|---|---|---|
+| manage-service | `ddc5546`（v0.1.0，含 OIDC 加固、1f0dbf2 配置加载重构） | `tuxbuddy/manage-service:k3s43` | 从 `git archive ddc5546` 干净树构建（保留工作区事件多副本 WIP）；三节点导入 → 2 副本 rollout restart |
+| manage-agent | `370c60a`（v0.3.0，含 e46d1fa 依赖重构） | `tuxbuddy/manage-agent:k3s43` | builder 容器编译主程序（注入 Version=0.3.0 / Commit=370c60a），插件复用同源构建；三节点导入 → DS rollout restart |
+| manage-frontend | `722abb1`（v0.3.0） | `tuxbuddy/manage-frontend:k3s43` | 用部署仓最新 `scripts/release-frontend.sh` 发布（只更新 manage-nginx ConfigMap 与 manage-frontend Deployment，不再 apply 整份 k8s/base） |
+
+部署仓已快进到 `58d34d9`：同步 nginx `X-Forwarded-Proto` 透传 map、`Dockerfile.frontend` 显式 `nginx -c`、`release-frontend.sh` 仅发布前端资源。
+
+### 验收结果
+
+- service：`/version` = `ddc5546`（git_commit 全量匹配），登录/`/api/v1/projects`/`/api/v1/auth/oidc/status` 均 200（OIDC enabled=true）；OIDC 特化配置保留（`AUTH_OIDC_CLIENT_SECRET`、`zeus-ca` 卷、`oidc` 配置段、`upstream_proto` map），副本 2/2。
+- agent：3/3 Pod imageID 统一更新为 `sha256:abe70641…`，`manage-agent -v` = `0.3.0`；三节点 `relay.yaml` 哈希与升级前一致，relay 子进程正常，链入口 `http://10.60.226.43:18090/` 返回 200 且入口为 `assets/index-8a8d0fe7.js`；控制面 agent 1/2/3 均 online、版本 `0.3.0`。
+- relay API：`/api/v1/relay/nodes/1` 返回新字段且生产默认关闭（`e2e.enabled=false`、`ha.enabled=false`、`bandwidth_mbps=0`、`idle_timeout_ms=0`）。
+- frontend：线上入口 `assets/index-8a8d0fe7.js`，守卫连续收敛 `ok live=assets/index-8a8d0fe7.js commit=722abb1`；无残留锁。
+- 基线：`.deploy-state/{service,agent,frontend}-release.json` 已更新，镜像备份 `.deploy-state/{service,frontend}-image.tgz`、`agent-image-before-370c60a.tgz`。
+
+### 备注
+
+- `scripts/watch-service.sh` 在 manage-service 多副本（2 个 Pod）时按“滚动中”跳过校验，因此 service 基线与线上 imageID 不一致不会告警；本次已手工重建并更新基线。
+- `k8s/base/manage-service.yaml` 仍不含线上 OIDC env/`zeus-ca` 卷特化配置，后续不要对全量 `k8s/base` 执行 apply。
+
+## 2026-12-19 PostgreSQL 数据库切换（manage-service fe16481）
+
+### 选型评估
+- 代码同时支持 `mysql` / `postgres`；评估后选 **PostgreSQL**：`postgres:16-alpine` 已在 k3s43 全部 3 节点（无需导镜像），MySQL 8.0.33 仅在 master01/worker01；现有 raw SQL 只需修复反引号 `index` 引用（4 处），MySQL 的审计分批 `DELETE ... IN (SELECT ... LIMIT)` 存在方言风险。
+- manage-service main 提交：`fe16481`（PG 反引号引用改 GORM map/clause.OrderByColumn；PG migration lock 建表用事务级 advisory lock 消除并发建表 ERROR）；此前 `a77a594` 事件多副本修复、`c732cd4` SQLite 并发启动修复。
+
+### 实施
+- 新增独立 PostgreSQL：StatefulSet `manage-postgres`（`postgres:16-alpine`、PVC `data-manage-postgres-0` 20Gi local-path、Service `manage-postgres:5432`），凭据存 Secret `manage-postgres-secret`（POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD）；清单见 `k8s/base/manage-postgres.yaml`。
+- 停写窗口：`kubectl scale deploy/manage-service --replicas=0` → helper Pod 挂 `manage-data` 取最终 `app.db`（integrity_check=ok）→ 备份 `.deploy-state/manage-sqlite-before-pg.tar.gz` → 临时迁移工具按模型逐表拷贝到 PG 库 `manage`（95,717 行 / 83 张模型表 / 82 序列重置；跳过 leader_leases；`users.username` 1 行 300 字符历史测试数据截断到 64；旧 `ocai_*` 空表不迁移）。
+- Deployment patch（保留 OIDC env/volumes 与 2 副本）：`DB_DRIVER=postgres DB_HOST=manage-postgres DB_PORT=5432 DB_USER=manage DB_PASSWORD<secret manage-postgres-secret/POSTGRES_PASSWORD> DB_NAME=manage DB_SSL_MODE=disable`，镜像 `fe16481`，恢复 `replicas=2`。切换前 Deployment 清单备份 `.deploy-state/manage-service-deploy-before-pg.yaml`。
+
+### 验收
+- `/version` = `fe16481`；两 Pod 2/2 同 imageID `sha256:af52f8cc…`；日志 `driver=postgres`、startup migration 正常、无 ERROR/panic。
+- admin 登录、项目 1、agents 23（18 online，核心三节点 00:27 心跳刷新）、relay nodes 4 enabled、OIDC status enabled、OIDC login 302、`manage-nginx` upstream_proto map + `manage-service-config` oidc 段、前端入口 `assets/index-8a8d0fe7.js`、relay chain 200 均通过。
+- PG 实时写入正常：`user_sessions` 71（登录新增）、`leader_leases` 3 个 gate 由单 Pod 持有；本地 PG 双副本分布式场景（并发启动/迁移、跨副本会话/登出、事件多副本 seq/去重、故障接管、leader）全通过。
+
+### 回滚
+1. `kubectl scale deploy/manage-service --replicas=0` 后 `kubectl replace -f .deploy-state/manage-service-deploy-before-pg.yaml`（恢复 SQLite env；节点上 `:k3s43` 镜像为 fe16481，兼容 SQLite），再 scale 回 2；原 `manage-data` PVC 未被修改，最终快照另存 `.deploy-state/manage-sqlite-before-pg.tar.gz`。
+2. PG 资源 `manage-postgres`/PVC/Secret 保留，确认稳定后再决定清理。
