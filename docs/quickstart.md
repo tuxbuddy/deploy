@@ -2,6 +2,10 @@
 
 目标：从零到「控制台可登录、Agent 在线、命令下发闭环」。以 Docker Compose 路线为例（Helm 路线见 [Kubernetes 部署](deploy-k8s.md)）。
 
+> **单机面板一键部署**：准备二进制/前端产物后，在单台 Linux 主机执行
+> `sudo bash scripts/install-panel.sh --mode systemd`（或 `--mode docker`），
+> 自动完成面板安装、默认项目创建与本机 agent 接入；详见 [单机面板部署](deploy-panel.md)。
+
 ## 0-2 分钟：准备
 
 ```bash

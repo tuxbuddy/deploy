@@ -53,6 +53,7 @@ helm install manage ./k8s/manage -n manage --create-namespace -f my-values.yaml
 | [docs/deploy-docker.md](docs/deploy-docker.md) | Compose 部署：初始化、可选 MySQL/ClickHouse、repository-node、升级与备份 |
 | [docs/deploy-k8s.md](docs/deploy-k8s.md) | Kubernetes Helm 部署：安装/升级/回滚、MySQL/ClickHouse 开关、ingress、备份 |
 | [docs/deploy-systemd.md](docs/deploy-systemd.md) | systemd 单机部署：源码构建、单元文件、加固 |
+| [docs/deploy-panel.md](docs/deploy-panel.md) | 单机面板一键部署（systemd / Docker，自动接入本机 agent） |
 | [docs/agent-install.md](docs/agent-install.md) | 受管节点 Agent 安装（OpenCloudOS/CentOS/Ubuntu/Debian；HTTP 与旧 TCP 两种模式） |
 | [docs/config.md](docs/config.md) | service / frontend / agent 配置参考（YAML 与环境变量） |
 | [docs/migration.md](docs/migration.md) | 从旧版控制面存量环境迁移（`cmd/migrate-legacy`） |
