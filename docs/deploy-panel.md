@@ -125,6 +125,10 @@ docker compose --project-name manage-panel --env-file .env -f compose.panel.yaml
 > **采集口径说明**：docker 模式 agent 以 `pid: host` + 只读挂载宿主根（`/:/host:ro`）运行，
 > 并配置 `metrics_host_root: /host`——CPU/内存/磁盘/负载/网络等主机指标为**宿主机口径**
 > （与 systemd 模式一致）；`/sys` 只读供内核观测探针按需启用。
+> 注意：该语义针对**真实 Linux 宿主机**（`/host` 即宿主根，`statfs` 为宿主文件系统）。
+> macOS 上的 Docker Desktop 是开发环境特例——`/` bind 经 virtiofs 指向 mac 文件系统
+>（`/host` 下可见 `/Users` 等），磁盘数字反映 Docker Desktop 配额而非 VM/真实服务器，
+> 不作为口径判据。
 
 ## 5. 自动初始化流程（两种模式共用）
 
