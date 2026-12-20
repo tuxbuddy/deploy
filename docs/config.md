@@ -117,6 +117,8 @@
 | `VULN_MAX_PACKAGES_PER_AGENT` / `max_packages_per_agent` | 2000 | 单节点参与匹配的包数上限（超出截断并记入扫描任务） |
 | `VULN_QUERY_BATCH_SIZE` / `query_batch_size` | 500 | 每次 querybatch 查询数（OSV 上限 1000） |
 | `VULN_REMEDIATION_ENABLED` / `remediation_enabled` | false | 修复下发总开关；开启后仍需控制台每次显式确认（双门控） |
+| `VULN_OCSA_ENABLED` / `ocsa_enabled` | false | OCSA 公告源接入（OpenCloudOS 本地匹配，issue #113）；关闭时 opencloudos 节点显式 unsupported |
+| `VULN_OCSA_API_URL` / `ocsa_api_url` | 官方安全中心 | OCSA API 基址 |
 
 完整 YAML 见本仓库 `configs/manage-service.yaml`。
 

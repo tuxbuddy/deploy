@@ -20,10 +20,12 @@
 | debian | `Debian:12` | os-release 完整版本号 |
 | rocky | `Rocky Linux:9` | 取主版本号 |
 | almalinux | `AlmaLinux:9` | 取主版本号 |
-| centos / opencloudos / kylin / rhel | — | **显式不扫**（扫描记录里记 skip 理由，不是静默漏报） |
+| centos / kylin / rhel | — | **显式不扫**（扫描记录里记 skip 理由，不是静默漏报） |
+| opencloudos | OCSA 本地公告 | `vuln.ocsa_enabled=true` 时启用：扫描前增量拉取 OpenCloudOS 安全中心 CSAF v2 公告到本地 `vuln_advisories` 表，匹配阶段纯本地（rpmvercmp 比较版本，不外呼）；关闭时与其它无源发行版一样显式 unsupported |
 
-OpenCloudOS 的公告源（OCSA / CSAF v2 API）接入见
-[tuxbuddy/manage-service#113](https://github.com/tuxbuddy/manage-service/issues/113)。
+OpenCloudOS 走的是自建 OCSA 接入器（安全中心公开 API：公告列表翻页 + 单条
+CSAF 详情，`OCSA-2024:1112` 编号作漏洞主键）；centos/rhel 仍无数据源，是否借
+Rocky 同主版本公告流是 [TuxBuddy#32](https://github.com/tuxbuddy/TuxBuddy/issues/32) 的 D1 决策点。
 
 严重度取 OSV 公告的 `database_specific.severity`，归一为
 严重 / 高危 / 中危 / 低危 / 未知五档；公告缺失时落「未知」，不做本地 CVSS 算分。
@@ -36,6 +38,8 @@ OpenCloudOS 的公告源（OCSA / CSAF v2 API）接入见
 | `vuln.scan_interval_hours` | `VULN_SCAN_INTERVAL_HOURS` | 0 | 定时扫描周期（小时）；0 = 仅手动。**热启用需重启**（多副本走领导门） |
 | `vuln.osv_api_url` | `VULN_OSV_API_URL` | 官方地址 | 离线/代理部署可指向自建 OSV 镜像 |
 | `vuln.max_packages_per_agent` | `VULN_MAX_PACKAGES_PER_AGENT` | 2000 | 单节点参与匹配的包数上限（超出截断并记入扫描任务） |
+| `vuln.ocsa_enabled` | `VULN_OCSA_ENABLED` | false | OCSA 公告源接入（OpenCloudOS）；每次扫描前自动刷新本地公告缓存（1 小时去抖），失败用旧缓存继续 |
+| `vuln.ocsa_api_url` | `VULN_OCSA_API_URL` | 官方安全中心 | OCSA API 基址（离线环境可指向镜像） |
 
 列表 / 统计 / 扫描历史接口不受开关影响；`立即扫描` 按钮在未启用时禁用并提示。
 手动触发需要项目管理员权限；同项目已有进行中的扫描时拒绝重复触发。
