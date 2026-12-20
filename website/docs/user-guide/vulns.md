@@ -24,11 +24,18 @@
 | opencloudos | OCSA 本地公告 | `vuln.ocsa_enabled=true` 时启用：扫描前增量拉取 OpenCloudOS 安全中心 CSAF v2 公告到本地 `vuln_advisories` 表，匹配阶段纯本地（rpmvercmp 比较版本，不外呼）；关闭时与其它无源发行版一样显式 unsupported |
 
 OpenCloudOS 走的是自建 OCSA 接入器（安全中心公开 API：公告列表翻页 + 单条
-CSAF 详情，`OCSA-2024:1112` 编号作漏洞主键）；centos/rhel 仍无数据源，是否借
-Rocky 同主版本公告流是 [TuxBuddy#32](https://github.com/tuxbuddy/TuxBuddy/issues/32) 的 D1 决策点。
+CSAF 详情，`OCSA-2026` 编号形态作漏洞主键）。
+
+**D1 决策（已定案）**：centos/rhel **不借** Rocky 同主版本公告流——CentOS
+Stream 领先 RHEL、经典 CentOS 7/8 已 EOL，版本偏移会造成误报/漏报；宁可显式
+不支持也不给可能错的数据（扫描记录里如实标注 skip 理由）。
 
 严重度取 OSV 公告的 `database_specific.severity`，归一为
-严重 / 高危 / 中危 / 低危 / 未知五档；公告缺失时落「未知」，不做本地 CVSS 算分。
+严重 / 高危 / 中危 / 低危 / 未知五档。
+
+**D2 决策（已定案）**：`database_specific.severity` 缺失时，从公告的
+CVSS v3 向量**本地计算 base score** 分档（FIRST 规范公式，规范向量测试锁定），
+只有 CVSS 2.0 向量或完全无向量才落「未知」。
 
 ## 扫描开关（全部缺省关）
 
@@ -70,3 +77,7 @@ dnf 系节点预览 `dnf install -y -- …`、deb 系预览 `apt-get install -y 
   重新扫描，对应发现会自动转「已解决」。
 - **软件仓库**：修复依赖节点可达含修复版本的上游源（内置模板已覆盖
   OpenCloudOS / CentOS Stream / Rocky / Alma / EPEL / 麒麟 V10 / Ubuntu / Debian）。
+- **深扫插件**（manage-agent#123，可选）：`vuln_scanner` 插件对显式声明的
+  `scan_roots` 执行 trivy fs 扫描（语言依赖清单），发现以 source=plugin-trivy
+  入库到同一漏洞管理页；双层开关默认关，trivy 二进制由 `fetch-trivy.sh`
+  固定版本落位（缺席 unsupported）。
