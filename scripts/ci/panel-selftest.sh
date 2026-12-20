@@ -219,6 +219,8 @@ grep -q 'execute_commands: true' "$DOCKER_DIR/agent-config.yaml" \
     && ok "agent-config execute_commands" || fail "agent-config execute_commands"
 grep -q 'enable_terminal: true' "$DOCKER_DIR/agent-config.yaml" \
     && ok "agent-config enable_terminal" || fail "agent-config enable_terminal"
+grep -q 'metrics_host_root: "/host"' "$DOCKER_DIR/agent-config.yaml" \
+    && ok "agent-config metrics_host_root（宿主机口径）" || fail "agent-config metrics_host_root"
 grep -q 'up -d manage-service manage-frontend' "$WORK/docker.log" \
     && ok "docker compose 先起 service/frontend" || fail "docker compose 起 service/frontend"
 grep -q 'up -d manage-agent' "$WORK/docker.log" \

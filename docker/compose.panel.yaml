@@ -52,6 +52,8 @@ services:
     volumes:
       - ./agent-config.yaml:/opt/manage-agent/config.yaml:ro
       - panel-agent-state:/opt/manage-agent/data
+      # 宿主根只读挂载：metrics_host_root=/host 使磁盘/内存等主机指标为宿主机口径
+      - /:/host:ro
       - /sys:/sys:ro
     depends_on:
       manage-service:

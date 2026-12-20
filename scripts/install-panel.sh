@@ -499,6 +499,8 @@ write_docker_agent_config() { # path token
         printf '  allow_package_install: false\n'
         printf '  enable_metrics: true\n'
         printf '  metrics_interval_sec: 60\n'
+        printf '  # 宿主根只读挂载（compose.panel.yaml 的 /:/host:ro）：主机指标为宿主机口径\n'
+        printf '  metrics_host_root: "/host"\n'
         printf '  enable_inventory: false\n'
     } | write_file_mode "$path" 0600
 }

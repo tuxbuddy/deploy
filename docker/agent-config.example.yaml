@@ -41,4 +41,7 @@ control_plane:
   allow_package_install: false
   enable_metrics: true
   metrics_interval_sec: 60
+  # 容器内采集宿主机口径：宿主根只读挂载（如 /:/host:ro）后配 /host；
+  # 留空 = 容器内口径（宿主机直装不受影响）
+  metrics_host_root: ""
   enable_inventory: false

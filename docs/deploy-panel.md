@@ -122,9 +122,9 @@ docker compose --project-name manage-panel --env-file .env -f compose.panel.yaml
 docker compose --project-name manage-panel --env-file .env -f compose.panel.yaml logs -f manage-service
 ```
 
-> **采集口径说明**：docker 模式 agent 在容器内采集，与现有 `observability` profile 一致
-> （`pid: host`、`/sys` 只读）；磁盘等部分指标可能反映容器命名空间口径，不保证与宿主机 `df` 完全一致。
-> 需要完全宿主机口径时请使用 systemd 模式（本机 agent 直接运行在宿主机）。
+> **采集口径说明**：docker 模式 agent 以 `pid: host` + 只读挂载宿主根（`/:/host:ro`）运行，
+> 并配置 `metrics_host_root: /host`——CPU/内存/磁盘/负载/网络等主机指标为**宿主机口径**
+> （与 systemd 模式一致）；`/sys` 只读供内核观测探针按需启用。
 
 ## 5. 自动初始化流程（两种模式共用）
 
