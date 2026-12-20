@@ -111,6 +111,15 @@ vuln:
   ocsa_enabled: false
   # ocsa_api_url: "https://security.opencloudos.tech/api/v1/vms/public-info"
 
+# 安全基线面（TuxBuddy#35 一期）：扫描触发默认关——关闭时控制面零触发
+# 零后台任务（插件侧另有清单/配置双层默认关）；基线列表/统计 API 不受
+# 开关影响。基线扫描在节点侧执行（baseline-scanner 插件，oscap+SSG 优先
+# /Lynis 兜底，data_type=45 对账入库）。
+baseline:
+  scan_enabled: false
+  # 定时扫描周期（小时）；0 = 不定时，仅手动触发。热启用需重启。
+  scan_interval_hours: 0
+
 
 # 原生 AI（OpenAI 兼容）；密钥建议走环境变量注入
 ai:

@@ -120,6 +120,15 @@
 | `VULN_OCSA_ENABLED` / `ocsa_enabled` | false | OCSA 公告源接入（OpenCloudOS 本地匹配，issue #113）；关闭时 opencloudos 节点显式 unsupported |
 | `VULN_OCSA_API_URL` / `ocsa_api_url` | 官方安全中心 | OCSA API 基址 |
 
+### 安全基线（主机安全防护一期，TuxBuddy#35）
+
+详见用户指南「安全基线」页；扫描触发缺省关（节点侧插件另有双层默认关）。
+
+| 环境变量 / YAML（`baseline:` 节） | 默认 | 说明 |
+| --- | --- | --- |
+| `BASELINE_SCAN_ENABLED` / `scan_enabled` | false | 扫描触发总开关：关 = 零触发零后台任务；列表/统计接口不受影响 |
+| `BASELINE_SCAN_INTERVAL_HOURS` / `scan_interval_hours` | 0 | 定时扫描周期（小时），0 = 仅手动；热启用需重启（多副本走领导门） |
+
 完整 YAML 见本仓库 `configs/manage-service.yaml`。
 
 ## manage-frontend

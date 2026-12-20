@@ -56,6 +56,7 @@ export default defineUserConfig({
             '/user-guide/monitoring',
             '/user-guide/alerts',
             '/user-guide/vulns',
+            '/user-guide/baseline',
             '/user-guide/terminal',
             '/user-guide/relay',
           ],
