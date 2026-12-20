@@ -4,7 +4,7 @@ WORKDIR /src
 COPY go.mod main.go ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/relay-echo .
 
-FROM alpine:3.19
+FROM alpine:3.25
 COPY --from=build /out/relay-echo /usr/local/bin/relay-echo
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/relay-echo"]
