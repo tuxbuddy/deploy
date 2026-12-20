@@ -73,7 +73,7 @@ jobs:
         with:
           repository: tuxbuddy/manage-agent
           path: manage-agent
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: manage-service/go.mod
           cache-dependency-path: manage-service/go.sum
@@ -100,7 +100,7 @@ jobs:
 
       - name: 归档演练现场（summary.json/md、perf 指标、内存采样、容器日志）
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: relay-fullchain-${{ inputs.mode }}-${{ github.run_id }}
           path: |

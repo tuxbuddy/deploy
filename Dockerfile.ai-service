@@ -1,7 +1,7 @@
 # ai-service 运行时镜像（43 集群 arm64）。
 # 与上游 ai-service/Dockerfile 一致（三个二进制 + 非 root 用户 ai）；
 # 差别只是不在镜像里做多阶段构建（本机直接交叉编译，见 README）。
-FROM alpine:3.22
+FROM alpine:3.25
 RUN apk --no-cache add ca-certificates tzdata \
     && addgroup -S ai && adduser -S ai -G ai \
     && mkdir -p /var/lib/ai-service && chown ai:ai /var/lib/ai-service

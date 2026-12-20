@@ -104,6 +104,31 @@
 | `ALERT_AUTO_RESOLVE` | false | 规则型告警连续 2 轮未命中自动恢复 + 恢复通知 |
 | `ALERT_NOTIFY_ASYNC` / `_WORKERS` / `_RETRY` / `_RATE_PER_MIN` / `_AGGREGATE` | false / 2 / false / 0 / false | 通知异步化 / worker 数 / 失败重试 / 每渠道分钟限速 / 风暴聚合 |
 
+### 漏洞管理（CVE 发现面，TuxBuddy#32 分期 1/2）
+
+详见用户指南「漏洞管理」页；扫描与修复全部缺省关。
+
+| 环境变量 / YAML（`vuln:` 节） | 默认 | 说明 |
+| --- | --- | --- |
+| `VULN_SCAN_ENABLED` / `scan_enabled` | false | 扫描总开关：关 = 零 OSV 外呼零后台任务；列表/统计接口不受影响 |
+| `VULN_SCAN_INTERVAL_HOURS` / `scan_interval_hours` | 0 | 定时扫描周期（小时），0 = 仅手动；热启用需重启（多副本走领导门） |
+| `VULN_OSV_API_URL` / `osv_api_url` | OSV 官方 | 匹配源地址，离线/代理部署指向自建镜像 |
+| `VULN_REQUEST_TIMEOUT_SEC` / `request_timeout_sec` | 30 | 单次 OSV HTTP 超时 |
+| `VULN_MAX_PACKAGES_PER_AGENT` / `max_packages_per_agent` | 2000 | 单节点参与匹配的包数上限（超出截断并记入扫描任务） |
+| `VULN_QUERY_BATCH_SIZE` / `query_batch_size` | 500 | 每次 querybatch 查询数（OSV 上限 1000） |
+| `VULN_REMEDIATION_ENABLED` / `remediation_enabled` | false | 修复下发总开关；开启后仍需控制台每次显式确认（双门控） |
+| `VULN_OCSA_ENABLED` / `ocsa_enabled` | false | OCSA 公告源接入（OpenCloudOS 本地匹配，issue #113）；关闭时 opencloudos 节点显式 unsupported |
+| `VULN_OCSA_API_URL` / `ocsa_api_url` | 官方安全中心 | OCSA API 基址 |
+
+### 安全基线（主机安全防护一期，TuxBuddy#35）
+
+详见用户指南「安全基线」页；扫描触发缺省关（节点侧插件另有双层默认关）。
+
+| 环境变量 / YAML（`baseline:` 节） | 默认 | 说明 |
+| --- | --- | --- |
+| `BASELINE_SCAN_ENABLED` / `scan_enabled` | false | 扫描触发总开关：关 = 零触发零后台任务；列表/统计接口不受影响 |
+| `BASELINE_SCAN_INTERVAL_HOURS` / `scan_interval_hours` | 0 | 定时扫描周期（小时），0 = 仅手动；热启用需重启（多副本走领导门） |
+
 完整 YAML 见本仓库 `configs/manage-service.yaml`。
 
 ## manage-frontend

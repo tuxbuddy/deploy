@@ -68,7 +68,7 @@ gateway_addrs:
   - "manage.example.com:8989"    # 服务端 AGENT_TCP_LISTEN_ADDR=:8989
 ```
 
-服务端需配 mTLS 签发（`AGENT_TLS_*` + `AGENT_MTLS_CA_FILE/_KEY_FILE`）。旧模式下插件数据（sysinfo/os-monitor 小包/大包帧）、restart/config 推拉、file_pull、artifact 上传、package_install 均已兼容，**新能力**（插件管理、插件数据直报）仅在 HTTP 模式可用。详见 [legacy-compat.md](legacy-compat.md)。
+服务端地址为控制面 HTTP 端口（`/api/v1` 直连或经 relay）。旧 TCP 直连模式（`gateway_addrs`）已随服务端兼容面下线（2026-12-20）移除——agent 仅支持 HTTP 控制面模式；历史行为见 manage-service 仓 git 历史（PARITY.md 2026-12-20 节）。
 
 ## 5. 插件
 

@@ -22,7 +22,7 @@
 # resolveSensor 的 PATH 候选）与 /usr/local/share 的默认插件清单源里，由
 # k8s/base/manage-agent.yaml 的 prepare initContainer 落到宿主持久目录
 # /opt/manage-agent/plugins/ebpf_sensor/（manifest exec_path 对齐）。
-FROM alpine:3.22
+FROM alpine:3.25
 
 COPY manage-agent /usr/local/bin/manage-agent
 # 内置全部插件（二进制 + app.conf.yml + conf/ + 默认清单）：

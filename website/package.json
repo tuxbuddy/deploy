@@ -12,7 +12,7 @@
     "@vuepress/bundler-vite": "2.0.0-rc.33",
     "@vuepress/theme-default": "2.0.0-rc.39",
     "vite": "^5.4.11",
-    "vue": "^3.5.13",
+    "vue": "^3.5.48",
     "vuepress": "2.0.0-rc.33"
   },
   "allowScripts": {

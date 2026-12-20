@@ -113,7 +113,7 @@ jobs:
         with:
           repository: tuxbuddy/manage-agent
           path: manage-agent
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: manage-agent/go.mod
       - name: 安装 clang（BPF 后端）与 llvm-strip
