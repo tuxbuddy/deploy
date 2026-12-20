@@ -10,6 +10,10 @@ services:
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "18080"
       MIGRATION_MODE: ${MIGRATION_MODE:-auto}
+      # Optional ownership cards. Only manage-service uses these settings.
+      ARK_CONTEXT_URL: ${ARK_CONTEXT_URL:-}
+      ARK_CONTEXT_SOURCE: ${ARK_CONTEXT_SOURCE:-}
+      ARK_CONTEXT_TOKEN: ${ARK_CONTEXT_TOKEN:-}
       DB_DRIVER: sqlite
       DB_NAME: /data/app.db
       ARTIFACT_ROOT: /data/artifacts

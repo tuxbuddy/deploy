@@ -171,6 +171,19 @@ spec:
             - name: CLICKHOUSE_URL
               value: ""
             {{- end }}
+            {{- with .Values.service.ark }}
+            {{- if .url }}
+            - name: ARK_CONTEXT_URL
+              value: {{ .url | quote }}
+            - name: ARK_CONTEXT_SOURCE
+              value: {{ required "service.ark.source is required for Ark" .source | quote }}
+            - name: ARK_CONTEXT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "service.ark.existingSecret is required for Ark" .existingSecret | quote }}
+                  key: {{ .tokenKey | default "token" | quote }}
+            {{- end }}
+            {{- end }}
             {{- range $key, $value := .Values.service.extraEnv }}
             - name: {{ $key }}
               value: {{ $value | quote }}

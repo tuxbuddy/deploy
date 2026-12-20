@@ -23,7 +23,7 @@ features:
   - title: 控制台与运维
     details: 在 Manage 查看主机和指标、配置告警通知、确认或关闭告警，按需使用 AI 诊断。
   - title: 可选资产台账
-    details: TuxBuddy 的 Ark 独立部署，从 Manage 只读导入主机。应用、负责人和变更历史在 Ark 维护。
+    details: 在主机列表、详情和告警中查看业务归属。Ark 独立部署，同步部门和环境，维护应用、负责人和变更历史。
   - title: 统一登录
     details: Manage 与 Ark 分别接入 Zeus，独立管理会话和权限。Manage 按部门成员与角色授权。
 footer: TuxBuddy · 由 VuePress 驱动

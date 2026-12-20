@@ -90,9 +90,31 @@ Manage 可独立运行。TuxBuddy 在 `tuxbuddy/ark` 独立维护轻量 CMDB，�
 | 哪些应用与主机关联、业务由谁负责、关系何时改变 | 在独立的 Ark 台账中确认和追溯。主机维护人与应用负责人可以不同 |
 | 主机当前状态和故障原因 | 在 Manage 告警中心查看通知、确认或关闭告警，结合主机监控核实原因。启用 AI 时由 ai-service 编排诊断，运维任务仍经 manage-service 执行和审计 |
 
-**已支持的接入**　Ark v0.1.0 用单独的 `read` 服务账号分页读取 `GET /api/v1/agents`，默认每 5 分钟一次。只保存部门和环境编号，尚未据此自动建立归属关系。该服务账号的可见范围独立于当前控制台用户。Ark 登录用户可以维护全库，应限制 Zeus 客户端的准入范围。
+### 在主机和告警查看业务归属
 
-**提案中的接入**　组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md` 建议先复用环境信息，再由 manage-service 校验项目和主机权限，在主机详情展示业务归属与近期变更。摘要不可用时仍显示原主机数据。当前版本没有卡片配置项，无需在浏览器或 Agent 中配置 Ark 凭据。
+1. 选择部门，打开「主机」列表，点击「业务归属 · Ark」列中的状态。已保存列配置的用户可从「列配置」勾选该列。每页一次批量查询，最多 100 台。
+2. 在主机详情查看环境、主机与环境负责人、关联应用和最近三条可见变更。告警详情显示当前归属，历史告警需结合触发时间核对。已关联表示身份匹配，应用和负责人仍可能待确认。
+3. 台账维护人在 Ark 创建应用或负责人，填写 Manage 部门 ID，再建立主机到应用、应用到负责人或主机、环境到负责人的关系。在 Manage 点击「刷新」复核。清单中的维护人和自由文本不会自动变成业务负责人。
+4. 选择「带入 AI 诊断」可附加上下文，发送前可以移除。提问时重新查当前权限，只带主机引用、环境、应用名、可见变更和同步时间，告警入口还带告警编号。点击按钮不会自动发送消息。
+
+### 可选部署
+
+使用包含摘要接口的 manage-service 与 manage-frontend，配合 Ark v0.2.0。首批验证的源码提交分别为 `09b4330`、`a20a683` 和 `c815e9e`。对照镜像源码确认能力，原组合发行版没有这些新增接口。
+
+- Ark 用独立的 `read` 账号读取项目、项目下的集群和主机清单，默认每 5 分钟同步一次。按 Ark 仓库 `docs/kubernetes.md` 备份并核对首次来源绑定，指定 `ARK_MANAGE_SOURCE` 和 `ARK_CONTEXT_PROJECTS` 白名单。Ark 控制台的登录用户可维护全库，在 Zeus 侧限制准入。
+- 在 manage-service 配置 `ARK_CONTEXT_URL`（Ark 服务根地址）、`ARK_CONTEXT_SOURCE`（与 Ark 来源相同）和 `ARK_CONTEXT_TOKEN`（与 Ark 同一专用随机令牌，至少 32 字节）。只在受保护的服务网络或 HTTPS 上传输。保密配置在部署时注入，浏览器、Agent 和 AI 服务均无需持有凭据。
+- Compose 读取上述三个环境变量。Helm 从同命名空间已有 Secret 引用令牌，可用以下 values 片段。自建清单用 `secretKeyRef` 注入令牌。
+
+```yaml
+service:
+  ark:
+    url: http://ark.ark.svc.cluster.local
+    source: primary
+    existingSecret: ark-context
+    tokenKey: token
+```
+
+manage-service 先验证用户的部门和主机权限，再用库中的主机 UUID 发起一次查询。超过 1 秒降级，连续两个同步周期缺少新快照时标为过期。监控、原有资产表单和运维任务独立可用。清空 URL 后重启 manage-service 可停止反向查询。部署与验证约定见组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md`。
 
 ## 磁盘布局（service 数据卷 /data）
 

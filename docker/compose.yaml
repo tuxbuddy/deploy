@@ -32,6 +32,10 @@ services:
       # 迁移锁(schema_migration_locks)保证多副本并发安全。外部数据库生产部署按
       # docs 设 MIGRATION_MODE=skip + 显式 make migrate。
       MIGRATION_MODE: ${MIGRATION_MODE:-auto}
+      # Optional ownership cards. Only manage-service uses these settings.
+      ARK_CONTEXT_URL: ${ARK_CONTEXT_URL:-}
+      ARK_CONTEXT_SOURCE: ${ARK_CONTEXT_SOURCE:-}
+      ARK_CONTEXT_TOKEN: ${ARK_CONTEXT_TOKEN:-}
       CONFIG_PATH: /etc/manage/config.yaml
       DB_DRIVER: ${DB_DRIVER:-sqlite}
       DB_NAME: ${DB_NAME:-/data/app.db}
