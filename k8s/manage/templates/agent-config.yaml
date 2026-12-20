@@ -21,7 +21,6 @@ metadata:
     app.kubernetes.io/component: agent
 stringData:
   config.yaml: |
-    gateway_addrs: []
     heartbeat_interval_sec: 60
     data_dir: /opt/manage-agent/data
     plugins_conf_dir: /opt/manage-agent/plugin-conf

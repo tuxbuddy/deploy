@@ -7,7 +7,6 @@
 #   state_file 落在容器内 /opt/manage-agent/data（compose 未持久化该目录，
 #   重建容器会重新注册 —— 观测档本意是采集，资产身份变化可接受；
 #   需要稳定身份时自行加命名卷挂 /opt/manage-agent/data）。
-gateway_addrs: []
 heartbeat_interval_sec: 60
 
 data_dir: /opt/manage-agent/data

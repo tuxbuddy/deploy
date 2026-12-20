@@ -73,7 +73,7 @@ control_plane:     # HTTP 模式（推荐），字段见 docs/agent-install.md
   enabled: true
   base_url: https://manage.example.com:18080
   register_token: ""
-gateway_addrs:     # 旧 TCP 模式（与 control_plane 二选一）
+# gateway_addrs 已随旧 TCP 模式下线移除（2026-12-20，#124）
   - "manage.example.com:8989"
 taskrunner:
   workdir_ttl_sec: 86400
