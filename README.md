@@ -17,6 +17,8 @@ TuxBuddy manage 套件的**部署与说明文档**仓库：Docker Compose / syst
 | [manage-frontend](https://github.com/tuxbuddy/manage-frontend) | 控制台（`/manage/*` 新控制台 + 旧页面资源） | Vue 3 + Vite + TDesign |
 | [manage](https://github.com/tuxbuddy/manage) | 部署物与文档（本仓库） | Markdown / Compose / systemd / Helm |
 
+**可选资产服务**　TuxBuddy 在 `tuxbuddy/ark` 独立维护 Ark，按需部署。Ark 从 Manage 只读导入主机，记录业务归属和变更。主机管理、告警通知和处置都在 Manage 完成。详见[架构说明](docs/architecture.md)。
+
 ## 快速开始（Docker Compose）
 
 ```bash

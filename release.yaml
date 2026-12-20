@@ -12,6 +12,7 @@ release: 0.3.0
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
 updated: "2026-12-20"
 
+# 该清单覆盖组合发行。tuxbuddy/ark 作为可选 CMDB 独立发布，接入说明见 docs/architecture.md。
 repos:
   # ---- 控制面 ----
   - repo: manage-service
@@ -80,17 +81,6 @@ repos:
     version: 2.2.0
     # VERSION 文件、CHANGELOG 与 git tag v2.2.0 一致（2026-12-18 发布）。
     protocol: "MCP 客户端（JSON-RPC 2.0）"
-
-  - repo: bianque
-    role: ai
-    description: AI 运维诊断链平台（审批门 / 可恢复链 / 干跑 / 成本核算 / 溯源，Go 单二进制）
-    version_kind: semver
-    version_source: git_tag
-    git_tag_prefix: v
-    version: 0.1.0
-    # 2026-12-18 首个公开版 v0.1.0（CHANGELOG + tag v0.1.0，release 工作流构建内嵌控制台二进制）；
-    # 仓内常量：extapi/mcpserver Version = 0.1.0，API credential.bianque.io/v1。
-    protocol: "credential.bianque.io/v1 + MCP server"
 
   # ---- 可观测 ----
   - repo: system-monitor

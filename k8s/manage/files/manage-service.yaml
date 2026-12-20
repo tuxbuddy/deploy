@@ -92,10 +92,34 @@ clickhouse:
   user: "default"
   password: ""
 
-# 旧 TCP 帧兼容（AGENT_TCP_LISTEN_ADDR 环境变量）
-agent_tcp:
-  listen_addr: ""
-  require_client_cert: false
+# CVE 发现面（TuxBuddy#32 分期 1）：扫描默认关——关闭时不外呼 OSV、
+# 零后台任务；漏洞列表/统计 API 不受开关影响。
+vuln:
+  scan_enabled: false
+  # 定时扫描周期（小时）；0 = 不定时，仅手动触发。热启用需重启。
+  scan_interval_hours: 0
+  osv_api_url: "https://api.osv.dev/v1"
+  request_timeout_sec: 30
+  max_packages_per_agent: 2000
+  query_batch_size: 500
+  # 修复下发总开关（TuxBuddy#32 分期 2，issue #114）：缺省关；开启后
+  # 仍需控制台对每次下发显式确认（双门控）。
+  remediation_enabled: false
+  # OCSA 公告源接入(issue #113):开启后扫描增量拉取 OpenCloudOS 安全中心
+  # CSAF 公告到本地 vuln_advisories,opencloudos 节点本地匹配(rpmvercmp);
+  # 关闭时 opencloudos 节点显式 unsupported(不静默漏扫)。
+  ocsa_enabled: false
+  # ocsa_api_url: "https://security.opencloudos.tech/api/v1/vms/public-info"
+
+# 安全基线面（TuxBuddy#35 一期）：扫描触发默认关——关闭时控制面零触发
+# 零后台任务（插件侧另有清单/配置双层默认关）；基线列表/统计 API 不受
+# 开关影响。基线扫描在节点侧执行（baseline-scanner 插件，oscap+SSG 优先
+# /Lynis 兜底，data_type=45 对账入库）。
+baseline:
+  scan_enabled: false
+  # 定时扫描周期（小时）；0 = 不定时，仅手动触发。热启用需重启。
+  scan_interval_hours: 0
+
 
 # 原生 AI（OpenAI 兼容）；密钥建议走环境变量注入
 ai:

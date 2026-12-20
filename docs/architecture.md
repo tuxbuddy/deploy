@@ -81,6 +81,21 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 4. 远程发布：控制面入队 `repository_node_tasks` → 节点认领（10 分钟租约，超时重排）→ 拉取文件清单（sha256 校验）→ commit 回执应用结果。
 5. 中继：控制台保存节点配置并「下发」→ 控制面创建 `plugin_action configure` 运维任务（载荷为渲染后的 `relay.yaml`）→ 目标 agent 合并写回 `plugins_conf_dir/relay.yaml` 后退出重启 → relay 插件按 `listen`/`links` 建立 mTLS+yamux 隧道，按 `node_id` 前缀逐跳转发；入口监听本地端口，端点按 `expose` 白名单拨本地服务。可选 `telemetry` 上报运行态指标供控制台展示。
 
+## 与 Ark、Zeus 和诊断服务的关系
+
+Manage 可独立运行。TuxBuddy 在 `tuxbuddy/ark` 独立维护轻量 CMDB，按需部署。使用统一登录时由 Zeus 验证用户，各应用建立自己的会话。Manage 继续按项目成员和角色控制主机、告警与任务权限。Agent 仍使用节点凭据。
+
+| 用户要查的内容 | 当前入口与维护方式 |
+| --- | --- |
+| 主机在哪个部门、哪个环境 | 「主机与集群 → 主机」。部门取 `project_id`，环境取 `cluster_id`，同名文本字段仅供展示 |
+| 主机的固资、序列号、主备维护人 | 在主机详情「资产信息」中维护，保留原编辑入口 |
+| 哪些应用与主机关联、业务由谁负责、关系何时改变 | 在独立的 Ark 台账中确认和追溯。主机维护人与应用负责人可以不同 |
+| 主机当前状态和故障原因 | 在 Manage 告警中心查看通知、确认或关闭告警，结合主机监控核实原因。启用 AI 时由 ai-service 编排诊断，运维任务仍经 manage-service 执行和审计 |
+
+**已支持的接入**　Ark v0.1.0 用单独的 `read` 服务账号分页读取 `GET /api/v1/agents`，默认每 5 分钟一次。只保存部门和环境编号，尚未据此自动建立归属关系。该服务账号的可见范围独立于当前控制台用户。Ark 登录用户可以维护全库，应限制 Zeus 客户端的准入范围。
+
+**提案中的接入**　组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md` 建议先复用环境信息，再由 manage-service 校验项目和主机权限，在主机详情展示业务归属与近期变更。摘要不可用时仍显示原主机数据。当前版本没有卡片配置项，无需在浏览器或 Agent 中配置 Ark 凭据。
+
 ## 磁盘布局（service 数据卷 /data）
 
 ```

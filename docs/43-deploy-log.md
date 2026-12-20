@@ -1996,7 +1996,7 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - manage-service main 提交：`fe16481`（PG 反引号引用改 GORM map/clause.OrderByColumn；PG migration lock 建表用事务级 advisory lock 消除并发建表 ERROR）；此前 `a77a594` 事件多副本修复、`c732cd4` SQLite 并发启动修复。
 
 ### 实施
-- 新增独立 PostgreSQL：StatefulSet `manage-postgres`（`postgres:16-alpine`、PVC `data-manage-postgres-0` 20Gi local-path、Service `manage-postgres:5432`），凭据存 Secret `manage-postgres-secret`（POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD）；清单见 `k8s/base/manage-postgres.yaml`。
+- 新增独立 PostgreSQL：StatefulSet `manage-postgres`（`postgres:16-alpine`、PVC `data-manage-postgres-0` 20Gi local-path、Service `manage-postgres:5432`），凭据存 Secret `manage-postgres-secret`（POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD）；清单现位于 `k8s/overlays/k3s43/manage-postgres.yaml`。
 - 停写窗口：`kubectl scale deploy/manage-service --replicas=0` → helper Pod 挂 `manage-data` 取最终 `app.db`（integrity_check=ok）→ 备份 `.deploy-state/manage-sqlite-before-pg.tar.gz` → 临时迁移工具按模型逐表拷贝到 PG 库 `manage`（95,717 行 / 83 张模型表 / 82 序列重置；跳过 leader_leases；`users.username` 1 行 300 字符历史测试数据截断到 64；旧 `ocai_*` 空表不迁移）。
 - Deployment patch（保留 OIDC env/volumes 与 2 副本）：`DB_DRIVER=postgres DB_HOST=manage-postgres DB_PORT=5432 DB_USER=manage DB_PASSWORD<secret manage-postgres-secret/POSTGRES_PASSWORD> DB_NAME=manage DB_SSL_MODE=disable`，镜像 `fe16481`，恢复 `replicas=2`。切换前 Deployment 清单备份 `.deploy-state/manage-service-deploy-before-pg.yaml`。
 

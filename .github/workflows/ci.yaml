@@ -148,6 +148,10 @@ jobs:
           version: latest
       - name: 同步配置副本
         run: ./scripts/sync-k8s-configs.sh
+      - name: 检查 Kustomize 基线和 k3s43 部署
+        run: |
+          python3 -m pip install PyYAML
+          python3 scripts/ci/check-k3s43.py
       - name: helm lint
         run: helm lint k8s/manage
       - name: helm template 冒烟（基线 / full / existingSecret / 网关 / HA / 观测档）

@@ -206,7 +206,7 @@ class Checker:
                     self.err(f"{name}: version 不是合法 semver：{version!r}")
             elif kind == "rolling":
                 # 声明了 image 的滚动组件必须给出可追踪的镜像 tag；
-                # 纯二进制分发（无 image 字段）不作此要求（如 bianque）。
+                # 纯二进制分发（无 image 字段）不作此要求。
                 if source == "build_injected" and entry.get("image") and not entry.get("image_tag"):
                     self.err(f"{name}: 声明了 image 的 rolling + build_injected 需声明 image_tag")
             if source in {"version_file", "package_json", "cargo_workspace", "helm_chart", "makefile"}:
