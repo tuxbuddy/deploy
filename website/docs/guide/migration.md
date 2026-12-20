@@ -26,7 +26,7 @@
 
 ```bash
 cd manage-service
-go build ./cmd/migrate-legacy
+`cmd/migrate-legacy` 已随兼容面下线移除（2026-12-20；存量迁移请使用 release ≤ 该日期的版本或从 git 历史取用）
 
 # 基础迁移（旧 MySQL → 新库；新库可以是 SQLite 或 MySQL）
 ./migrate-legacy \
@@ -52,7 +52,7 @@ go build ./cmd/migrate-legacy
 ## 控制台与 API 切换
 
 - 旧前端页面路由（`/instance`、`/repository*`、`/monitor`、`/ipDetail` 等）已全部重定向到 `/manage/*` 对应页面，无需要保留旧入口。
-- 外部系统若仍以旧 tRPC 调用：无需改造即可切换——新服务内置 167 个旧方法名的 JSON 适配（`/trpc.manage.*`）与可选二进制协议监听，见 [legacy-compat.md](legacy-compat.md)。
+- 外部系统若仍以旧 tRPC 调用：需改造为 `/api/v1` REST（服务端兼容入口已于 2026-12-20 下线；改造对照见 manage-service 仓 `docs/PARITY.md` 能力矩阵）。
 - 旧系统中的 `RegisterAccount`（本就不支持）与 `QueryJWTSecret`（暴露签名密钥）没有对应实现，属有意裁剪。
 
 ## 迁移后核对清单
