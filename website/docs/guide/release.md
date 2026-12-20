@@ -1,8 +1,10 @@
 # 发行流程与跨仓库版本兼容矩阵
 
 TuxBuddy 是**多仓组合交付**：控制面（manage-service）、agent（manage-agent）、
-控制台（manage-frontend）、AI 服务（ai-service / ai-agent / bianque）、深度诊断
+控制台（manage-frontend）、AI 服务（ai-service / ai-agent）、深度诊断
 （system-monitor）各自独立发版，由部署仓（manage）编排成完整套件。
+
+告警中心由 manage-service 与 manage-frontend 提供，包含规则、通知和处置。组织内的轻量 CMDB `tuxbuddy/ark` 独立发布，接入方式见[架构说明](architecture.md)。Ark 的升级与回退按其仓库版本执行，不影响 Manage 基础套件的发行。
 
 [release.yaml](../release.yaml) 是唯一的**跨仓发行清单**：声明每个仓库的当前版本、
 版本事实来源（VERSION 文件 / package.json / Cargo.toml / Chart.yaml / Makefile /
@@ -40,7 +42,7 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-19 核对）
+## 当前版本事实来源（2026-12-19 核对版本，2026-12-20 更新组件范围）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -49,7 +51,6 @@ compatibility:                # 协议级兼容矩阵
 | manage-frontend | frontend | package.json | 0.4.0（tag v0.4.0） | 2026-12-19 告警中心页/远程终端页/多机批量准入与终端入口（含 v0.3.1 修复）；VERSION/package.json/package-lock 一致 |
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.2.0（tag v0.2.0） | 2026-12-18 诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛 |
 | ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
-| bianque | ai | git tag + Go ldflags | 0.1.0（tag v0.1.0） | 2026-12-18 首个公开版（嵌入控制台二进制；含 OIDC/P2 Cookie 会话与迁移 0008） |
 | system-monitor | observability | Cargo.toml workspace version | 0.15.0（tag v0.15.0） | MCP 2025-06-18 / bpf-event/v1 |
 | manage | docs | k8s/manage/Chart.yaml | 0.7.0（tag chart-v0.7.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
 | ai | docs | — | — | AI Suite 部署与产品站集中仓 |
@@ -134,7 +135,7 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 - 组件版本由各仓自治；清单只**如实登记**，不发明版本号。
 - 组合版本（`release`）从 0.1.0 开始；契约有破坏性变更时升 major，
   新增组件/契约升 minor，修正登记错误升 patch。
-- rolling 组件（manage-service / bianque）纳入语义版本管理前，清单里保持
+- rolling 组件纳入语义版本管理前，清单里保持
   rolling，不占 semver 位。
 
 ## 供应链（SBOM / 签名 / Helm OCI）
@@ -173,8 +174,6 @@ keyless 验签默认校验签名者身份 `^https://github.com/tuxbuddy/`（可�
 
 ## 遗留问题
 
-- manage-service / bianque 尚无语义版本 tag，清单以 rolling 登记；建议
-  manage-service 在下个发布周期引入 tag。
 - 远端防漂移校验进 CI 需要跨仓读权限（PAT 或 GitHub App），当前为手动执行。
 - `verified_pairs` 与 SBOM/签名/离线包属**组织级 Release** 步骤：43 等开发环境
   的部署验证不直接改写清单，待正式组织级发布时按「发版流程」第 3/4 步补录。
