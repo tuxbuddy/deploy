@@ -6,7 +6,7 @@ TuxBuddy 是**多仓组合交付**：控制面（manage-service）、agent（man
 
 告警中心由 manage-service 与 manage-frontend 提供，包含规则、通知和处置。组织内的轻量 CMDB `tuxbuddy/ark` 独立发布，接入方式见[架构说明](architecture.md)。Ark 的升级与回退按其仓库版本执行，不影响 Manage 基础套件的发行。
 
-[release.yaml](../release.yaml) 是唯一的**跨仓发行清单**：声明每个仓库的当前版本、
+[release.yaml](https://github.com/tuxbuddy/manage/blob/main/release.yaml) 是唯一的**跨仓发行清单**：声明每个仓库的当前版本、
 版本事实来源（VERSION 文件 / package.json / Cargo.toml / Chart.yaml / Makefile /
 git tag）、组件角色，以及关键组件之间的**协议级兼容约束**。清单变更走 PR 评审，
 CI 校验其结构与声明版本的可解析性。
@@ -15,22 +15,22 @@ CI 校验其结构与声明版本的可解析性。
 
 ```yaml
 schema: release-manifest/v1   # 清单自身格式版本
-release: 0.1.0                # 组织级组合版本，与任一组件版本解耦
-updated: "2026-12-14"         # 最近一次人工核对各仓版本事实的日期
-repos:                        # 每个 tuxbuddy 仓库一条
+release: 0.3.0                # 组织级组合版本，与任一组件版本解耦
+updated: "2026-12-20"         # 最近一次人工核对各仓版本事实的日期
+repos:                        # 每个纳入组合发行的仓库一条
   - repo: manage-agent
     role: agent               # control-plane | agent | frontend | ai | observability | docs
     version_kind: semver      # semver | rolling | none
     version_source: makefile  # 版本事实来自哪里
     version_file: Makefile    # version_source 对应的可机读文件
-    version: 0.1.0            # 当前对外发布的版本
+    version: 0.5.0            # 当前对外发布的版本
     image_tag: k3s43          # 镜像滚动 tag（如有）
-    protocol: "TCP agent 协议 0x01"
+    protocol: "HTTP /api/v1"
 compatibility:                # 协议级兼容矩阵
-  - name: agent_protocol
+  - name: agent_control_plane
     between: [manage-service, manage-agent]
-    contract: ProtocolVersion (uint8)
-    current: "0x01"           # 当前双侧锁定的契约版本（有代码出处）
+    contract: HTTP /api/v1 agent 端点族
+    current: "v1"           # 当前双侧锁定的契约版本（有代码出处）
     verified_pairs: []        # 实际验证过的组件版本组合，由发布流程补录
 ```
 
@@ -42,17 +42,17 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-19 核对版本，2026-12-20 更新组件范围）
+## 当前版本事实来源（2026-12-21 对照 release.yaml 0.3.0）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | 0.2.0（tag v0.2.0） | 2026-12-19 多渠道告警通知+规则模板、远程终端会话式 shell 控制面、空闲兜底/保留期（VERSION/CHANGELOG/tag 一致） |
-| manage-agent | agent | Makefile `VERSION ?=`（ldflags 注入） | 0.4.0（tag v0.4.0） | 2026-12-19 远程终端会话式 shell worker（enable_terminal 双门控；含 v0.3.1 修复） |
-| manage-frontend | frontend | package.json | 0.4.0（tag v0.4.0） | 2026-12-19 告警中心页/远程终端页/多机批量准入与终端入口（含 v0.3.1 修复）；VERSION/package.json/package-lock 一致 |
+| manage-service | control-plane | VERSION 文件 | 0.3.0（tag v0.3.0） | 统一 HTTP 接入，提供告警、通知、运维与漏洞管理 |
+| manage-agent | agent | Makefile `VERSION ?=` | 0.5.0（tag v0.5.0） | 经 HTTP 注册、采集与执行。已移除旧 TCP 模式 |
+| manage-frontend | frontend | package.json | 0.5.0（tag v0.5.0） | 主机、告警中心与漏洞管理等控制台入口 |
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.2.0（tag v0.2.0） | 2026-12-18 诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛 |
 | ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
 | system-monitor | observability | Cargo.toml workspace version | 0.15.0（tag v0.15.0） | MCP 2025-06-18 / bpf-event/v1 |
-| manage | docs | k8s/manage/Chart.yaml | 0.7.0（tag chart-v0.7.0） | appVersion 暂为 latest，组件版本由 values.image.*Tag 决定 |
+| manage | docs | k8s/manage/Chart.yaml | 0.8.0（tag chart-v0.8.0） | 镜像版本由 values.image.*Tag 决定 |
 | ai | docs | — | — | AI Suite 部署与产品站集中仓 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
@@ -63,13 +63,13 @@ compatibility:                # 协议级兼容矩阵
 
 | 契约 | 两侧 | 当前版本 |
 | --- | --- | --- |
-| agent_protocol | manage-service ↔ manage-agent | TCP 帧协议 `0x01` |
+| agent_control_plane | manage-service ↔ manage-agent | HTTP `/api/v1` 的注册、心跳、采集和运维端点 |
 | control_api | manage-frontend ↔ manage-service | HTTP `/api/v1` |
 | task_protocol | manage-service ↔ manage-agent | 幂等键 (task_id, attempt) + fencing 令牌，v1 |
 | bpf_event_schema | system-monitor ↔ manage-agent | `bpf-event/v1`（黄金向量双语言同跑防漂移） |
 | mcp_contract | system-monitor ↔ ai-agent / ai-service | MCP `2025-06-18` / JSON-RPC `2.0` |
 | evidence_contract | system-monitor ↔ manage-service / ai-service | `evidence-contract/v1` |
-| chart_images | manage ↔ manage-service / manage-frontend | chart 0.7.0 ↔ 镜像 tag（values.image.*Tag） |
+| chart_images | manage ↔ manage-service / manage-frontend | chart 0.8.0 ↔ 镜像 tag（values.image.*Tag） |
 
 `verified_pairs` 是「**实际验证过的版本组合**」登记表，语义：
 

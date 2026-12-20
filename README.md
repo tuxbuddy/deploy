@@ -12,9 +12,9 @@ TuxBuddy manage 套件的**部署与说明文档**仓库：Docker Compose / syst
 
 | 仓库 | 说明 | 语言/框架 |
 | --- | --- | --- |
-| [manage-service](https://github.com/tuxbuddy/manage-service) | 控制面（REST `/api/v1`、公开镜像源 `/repo/*`、旧 tRPC/TCP 兼容层） | Go · Hertz + oekit |
+| [manage-service](https://github.com/tuxbuddy/manage-service) | 控制面、告警通知与处置（REST `/api/v1`、公开镜像源 `/repo/*`） | Go · Hertz + oekit |
 | [manage-agent](https://github.com/tuxbuddy/manage-agent) | 管理节点 Agent（多发行版、插件、指标、运维任务执行） | Go |
-| [manage-frontend](https://github.com/tuxbuddy/manage-frontend) | 控制台（`/manage/*` 新控制台 + 旧页面资源） | Vue 3 + Vite + TDesign |
+| [manage-frontend](https://github.com/tuxbuddy/manage-frontend) | 控制台（`/manage/*`） | Vue 3 + Vite |
 | [manage](https://github.com/tuxbuddy/manage) | 部署物与文档（本仓库） | Markdown / Compose / systemd / Helm |
 
 **可选资产服务**　TuxBuddy 在 `tuxbuddy/ark` 独立维护 Ark，按需部署。Ark 从 Manage 只读导入主机，记录业务归属和变更。主机管理、告警通知和处置都在 Manage 完成。详见[架构说明](docs/architecture.md)。
@@ -56,10 +56,10 @@ helm install manage ./k8s/manage -n manage --create-namespace -f my-values.yaml
 | [docs/deploy-k8s.md](docs/deploy-k8s.md) | Kubernetes Helm 部署：安装/升级/回滚、MySQL/ClickHouse 开关、ingress、备份 |
 | [docs/deploy-systemd.md](docs/deploy-systemd.md) | systemd 单机部署：源码构建、单元文件、加固 |
 | [docs/deploy-panel.md](docs/deploy-panel.md) | 单机面板一键部署（systemd / Docker，自动接入本机 agent） |
-| [docs/agent-install.md](docs/agent-install.md) | 受管节点 Agent 安装（OpenCloudOS/CentOS/Ubuntu/Debian；HTTP 与旧 TCP 两种模式） |
+| [docs/agent-install.md](docs/agent-install.md) | 受管节点 Agent 安装与 HTTP 控制面注册 |
 | [docs/config.md](docs/config.md) | service / frontend / agent 配置参考（YAML 与环境变量） |
-| [docs/migration.md](docs/migration.md) | 从旧版控制面存量环境迁移（`cmd/migrate-legacy`） |
-| [docs/legacy-compat.md](docs/legacy-compat.md) | 旧 tRPC（JSON/二进制）与旧 TCP 帧兼容层说明 |
+| [docs/migration.md](docs/migration.md) | 旧版迁移记录。当前版本已移除 `cmd/migrate-legacy` |
+| [docs/release.md](docs/release.md) | 组合发行、组件版本和 HTTP 接入契约 |
 | [docs/faq.md](docs/faq.md) | 常见问题 |
 
 ## 目录结构

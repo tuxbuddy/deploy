@@ -28,7 +28,7 @@ repos:
     # 旧 TCP 帧网关、cmd/migrate-legacy、kick/连接状态路由全删（routes 438→393）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
-    protocol: "TCP agent 协议 0x01 + HTTP /api/v1"
+    protocol: "HTTP /api/v1"
 
   - repo: manage-agent
     role: agent
@@ -43,7 +43,7 @@ repos:
     version: 0.5.0
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-agent
-    protocol: "TCP agent 协议 0x01"
+    protocol: "HTTP /api/v1"
 
   - repo: manage-frontend
     role: frontend

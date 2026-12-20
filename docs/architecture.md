@@ -48,9 +48,9 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 
 | 组件 | 仓库 | 说明 |
 | --- | --- | --- |
-| manage-service | tuxbuddy/manage-service | 控制面单二进制。项目/用户/实例/软件仓库/运维任务/指标/审计；内置 RPM/DEB 私有仓库（同步、发布、GPG 签名、版本保留与 GC）；旧 tRPC 与旧 TCP 兼容层内置 |
+| manage-service | tuxbuddy/manage-service | 控制面单二进制，管理部门、用户、主机、运维任务、指标、告警通知与审计。内置 RPM/DEB 私有仓库 |
 | manage-agent | tuxbuddy/manage-agent | 受管节点 Agent（`/opt/manage-agent`、单元 `manage-agent.service`，存量节点用迁移脚本原地升级）。插件框架 + 指标采集 + 运维任务执行 + 仓库配置下发 |
-| manage-frontend | tuxbuddy/manage-frontend | Vue 3 + TDesign。新控制台在 `/manage/*`；旧系统 页面路由已全部重定向到新控制台 |
+| manage-frontend | tuxbuddy/manage-frontend | Vue 3 控制台，用户从 `/manage/*` 进入主机、监控、告警和运维页面 |
 | repository-node | manage-service 仓库内 `cmd/repository-node` | 远程发布节点工作进程：向服务注册（一次性 enrollment token 换 node-token），轮询认领同步/发布/分发任务并回执；也可 `-listen` 起被动 HTTP 服务模式 |
 
 ## 端口
@@ -60,8 +60,6 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 | 18080 | manage-service | 总是 | 控制台 REST API + 公开镜像源 `/repo/<id>/current\|revisions/...`（无 JWT） |
 | 80 | frontend (Nginx) | 总是 | 控制台静态资源，反代 `/api`、`/repo` |
 | 自定（如 18081） | service agent HTTP 监听 | `AGENT_HTTP_LISTEN_ADDR` | 专用 Agent 直连入口，建议配 mTLS（`AGENT_TLS_*`） |
-| 自定（如 8989） | 旧 TCP 帧网关 | `AGENT_TCP_LISTEN_ADDR` | 仅当存在未升级的存量 manage-agent 时开启 |
-| 自定（如 8990） | 旧 tRPC 二进制协议 | `LEGACY_TRPC_LISTEN_ADDR` | 外部系统仍以 tRPC 调用时开启 |
 | 19090 | repository-node 被动模式 | `-listen` | 远程发布节点的 HTTP 服务（node-token 鉴权） |
 | 自定（如 9443 / 18090） | manage-agent relay 插件 | 节点配置 `enabled: true` 并下发 | 逐跳中继隧道监听 / 入口本地端口转发（默认关） |
 | 3306 / 8123 | MySQL / ClickHouse | profile | 可选依赖，默认不启用 |
@@ -76,7 +74,7 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 ## 数据流
 
 1. Agent 注册 → 每 60s 心跳 → 拉取任务（命令、运维动作 `ops_tasks`：upgrade/config_push/config_fetch/restart/run_artifact/package_install/plugin_action）→ 回执（exit code、输出截断）。
-2. 指标：Agent 从 `/proc` 采集 CPU/内存/磁盘/网络（或 os-monitor 插件、旧 TCP 小包/大包协议）→ 服务端写关系库或 ClickHouse → 控制台查询/聚合。
+2. 指标：Agent 从 `/proc` 采集 CPU/内存/磁盘/网络（或使用 os-monitor 插件）→ 服务端写关系库或 ClickHouse → 控制台查询/聚合。
 3. 软件仓库：上游同步（RPM repomd/primary、DEB Release/Packages，gzip/xz/zstd）→ sha256 校验落盘 → 发布（生成 repodata/Dists 元数据 + Go 原生 OpenPGP 签名）→ 原子切换 `current`，历史进 `revisions/<key>/`，按 `revision_keep` GC → Agent 侧生成 yum/apt 源配置（`repo_gpgcheck=1` / `signed-by`）。
 4. 远程发布：控制面入队 `repository_node_tasks` → 节点认领（10 分钟租约，超时重排）→ 拉取文件清单（sha256 校验）→ commit 回执应用结果。
 5. 中继：控制台保存节点配置并「下发」→ 控制面创建 `plugin_action configure` 运维任务（载荷为渲染后的 `relay.yaml`）→ 目标 agent 合并写回 `plugins_conf_dir/relay.yaml` 后退出重启 → relay 插件按 `listen`/`links` 建立 mTLS+yamux 隧道，按 `node_id` 前缀逐跳转发；入口监听本地端口，端点按 `expose` 白名单拨本地服务。可选 `telemetry` 上报运行态指标供控制台展示。
