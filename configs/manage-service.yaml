@@ -111,10 +111,6 @@ vuln:
   ocsa_enabled: false
   # ocsa_api_url: "https://security.opencloudos.tech/api/v1/vms/public-info"
 
-# 旧 TCP 帧兼容（AGENT_TCP_LISTEN_ADDR 环境变量）
-agent_tcp:
-  listen_addr: ""
-  require_client_cert: false
 
 # 原生 AI（OpenAI 兼容）；密钥建议走环境变量注入
 ai:

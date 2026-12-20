@@ -68,7 +68,6 @@ export default defineUserConfig({
             '/reference/data-model',
             '/guide/release',
             '/guide/migration',
-            '/guide/legacy-compat',
           ],
         },
         {
