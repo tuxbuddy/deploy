@@ -21,17 +21,23 @@ TuxBuddy#35 / manage-service#116）：节点侧 `baseline-scanner` 插件执行�
 3. 扫描全过时插件推送**空批次**（附引擎标记）= 该引擎全量清白，已有
    发现自动转「已整改」。
 
-### 发行版支持面（epic D1/D2/D3 定案）
+### 发行版支持面（epic D1/D2/D3 定案 + 2026-12-20 容器实跑校准）
 
 | 档 | 系统 | 基线引擎 |
 | --- | --- | --- |
-| — | Ubuntu 24.04/26.04、Debian 12/13、RHEL9/CentOS 9/Rocky 9/Alma 9、OpenCloudOS 9（官方仓提供 openscap+SSG） | oscap+SSG 优先 |
-| 兜底 | 其余系统（SSG 缺失/过老） | Lynis |
+| oscap+SSG | RHEL 9 / CentOS 9 / Rocky 9 / Alma 9 / OpenCloudOS 9（SSG 内容包仅在 RHEL 系官方仓存在；Rocky 实测只发 `ssg-rl9-ds.xml` 短名，插件候选序列自动选中发行版专属 content） | oscap+SSG |
+| Lynis 兜底 | Ubuntu 24.04/26.04（openscap-scanner 在而 scap-security-guide 官方包不存在，已核 packages.ubuntu.com）、Debian 12/13（两者皆无） | Lynis |
+| unsupported | 双引擎都缺席（Lynis 捆绑未执行时） | 结构化降级 + reason |
+
+容器实跑记录（2026-12-20）：Rocky 9 全链路 5 条 CIS fail 正确收集（ID/标题/
+严重度/修复建议）；CentOS 7 落 Lynis 兜底 35 条；Debian 12 双缺席 unsupported
+exit 1；Ubuntu 24.04 有 oscap 无 SSG 时探测正确拒绝（不因二进制在就宣称可用）。
 
 **D1 决策（已定案）**：双引擎探测顺序 oscap+SSG 优先、Lynis 兜底——RHEL 系
-是 OpenSCAP 主场（CIS 映射精确、官方维护），Lynis 纯 shell 零依赖做通用
-兜底；`engine: oscap|lynis` 可显式钉死（探测失败结构化 unsupported，
-不静默换引擎）。
+是 OpenSCAP 主场（CIS 映射精确、官方维护，且 SSG 内容包只在 RHEL 系官方
+存在），Lynis 纯 shell 零依赖做通用兜底；`engine: oscap|lynis` 可显式钉死
+（探测失败结构化 unsupported，不静默换引擎）。探测原则 = 实测不猜：
+oscap 二进制**和** datastream 内容都在场才算可用。
 
 **D2 决策（已定案）**：RHEL 8（kernel 4.18）等中代内核**不提供** Falco
 classic driver——per-kernel 构建 + kernel-devel 在离线机房不现实，运行时
