@@ -8,9 +8,9 @@
 #     用 version_kind: rolling 声明滚动标识，不用假 semver 占位。
 schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
-release: 0.2.0
+release: 0.3.0
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-19"
+updated: "2026-12-20"
 
 repos:
   # ---- 控制面 ----
@@ -20,9 +20,11 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.2.0
-    # 2026-12-19 发布 v0.2.0（多渠道告警通知+规则模板：webhook/邮件/钉钉/企微/飞书；
-    # 远程终端会话式 shell 控制面；空闲 30min 兜底关闭 + 7 天保留期；VERSION/CHANGELOG/tag 三处一致）。
+    version: 0.3.0
+    # 2026-12-20 发布 v0.3.0（CVE 发现/修复/OCSA 三源 + 漏洞管理页数据面；
+    # 多副本种子并发兜底 + 登录防爆破/用户缓存跨副本共享；pkg v0.84 对齐）。
+    # 2026-12-20 兼容面整体下线：legacytrpc（167 方法 JSON 适配+二进制网关）、
+    # 旧 TCP 帧网关、cmd/migrate-legacy、kick/连接状态路由全删（routes 438→393）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "TCP agent 协议 0x01 + HTTP /api/v1"
@@ -33,10 +35,11 @@ repos:
     version_kind: semver
     version_source: makefile
     version_file: Makefile
-    # Makefile: VERSION ?= 0.4.0，ldflags 注入 internal/version.Version。
-    # 2026-12-19 发布 v0.4.0（远程终端会话式 shell worker：enable_terminal + execute_commands
-    # 双门控、terminal_poll_interval_ms；继承 v0.3.1 inventory/插件修复）。
-    version: 0.4.0
+    # Makefile: VERSION ?= 0.5.0，ldflags 注入 internal/version.Version。
+    # 2026-12-20 发布 v0.5.0（vuln-scanner 漏洞深扫插件：trivy fs 扫描语言依赖，
+    # data_type=44 直推，双层开关默认关；旧 TCP connector 模式移除——HTTP 控制面
+    # 为唯一模式，gateway_addrs 字段删除；pkg v0.84 对齐）。
+    version: 0.5.0
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-agent
     protocol: "TCP agent 协议 0x01"
@@ -47,9 +50,9 @@ repos:
     version_kind: semver
     version_source: package_json
     version_file: package.json
-    version: 0.4.0
-    # 2026-12-19 发布 v0.4.0（告警中心页：实例/规则/通知渠道；远程终端页；多机批量准入/禁用
-    # 与主机列表终端入口；VERSION / package.json / package-lock / git tag v0.4.0 已对齐）。
+    version: 0.5.0
+    # 2026-12-20 发布 v0.5.0（漏洞管理页：发现面展示/手动扫描/修复计划抽屉；
+    # 上游源多发行版内置模板；踢下线按钮移除随服务端兼容面下线）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-frontend
     protocol: "消费 manage-service HTTP /api/v1"
@@ -108,11 +111,11 @@ repos:
     version_kind: semver
     version_source: helm_chart
     version_file: k8s/manage/Chart.yaml
-    version: 0.7.0
-    # 2026-12-19 发布 chart 0.7.0（累计 OIDC/Cookie 配置、中继可写 plugins_conf_dir、
-    # nginx X-Forwarded-Proto / AI BFF 反代、monitoring 与 Edge 档等变更）。
+    version: 0.8.0
+    # 2026-12-20 发布 chart 0.8.0（agent-config 模板 gateway_addrs 字段移除随
+    # #124 TCP 模式下线；vuln 配置节新增扫描/修复/OCSA 开关族）。
     # Chart appVersion 目前为 "latest"；组件镜像版本由 values.image.*Tag 决定。
-    image_tag: chart-v0.7.0
+    image_tag: chart-v0.8.0
 
   - repo: ai
     role: docs
@@ -142,14 +145,17 @@ repos:
 # 降级档 + Ubuntu 24.04/6.8 全量档，doctor 决策 + attach/降级事件 + bpftool 无
 # 残留断言全绿）；矩阵未跑通前相关条目同样保持为空。
 compatibility:
-  - name: agent_protocol
+  # agent_protocol（TCP 二进制帧协议 ProtocolVersion 0x01）已于 2026-12-20 随
+  # 兼容面下线两侧全删（service a56ae19 / agent f62e30a）——agent 以 HTTP
+  # 控制面（/api/v1 + 一次性注册令牌 + 心跳/运维轮询）接入，见下条。
+  - name: agent_control_plane
     between: [manage-service, manage-agent]
-    description: TCP 二进制帧协议（register/heartbeat/data/cmd/filepull）
-    contract: ProtocolVersion (uint8)
-    current: "0x01"
+    description: HTTP 控制面（register/heartbeat/inventory/plugin-data/ops 轮询/artifact）
+    contract: HTTP /api/v1 agent 端点族 + agent 令牌（X-Agent-Token / 一次性注册令牌）
+    current: "v1"
     source:
-      - manage-service/internal/protocol/protocol.go
-      - manage-agent/internal/protocol/protocol.go
+      - manage-service/internal/transport/http/parity/agent.go
+      - manage-agent/internal/httpreport/runner.go
     verified_pairs: []
 
   - name: control_api
