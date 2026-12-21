@@ -2089,3 +2089,11 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：备份旧基线 `.deploy-state/service-image-before-be9944c.tgz` / `service-release-before-be9944c.json`；`scripts/release-service.sh` 从干净 HEAD `1d64db6` 构建 arm64 镜像（config `sha256:50fda1b9…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
 - 验收：`/version=1d64db6`（git_commit `1d64db6ade77…`）；两 Pod 2/2、同 imageID `sha256:f134bcb1…`；admin 登录 200、`/api/v1/projects` 200、`/api/v1/agents` 200、`/api/v1/auth/oidc/status` enabled=true（issuer zeus），启动迁移 mode=auto 完成、无 ERROR/panic；postgres/redis/frontend/agent 均正常。
 
+## 2026-12-21 manage-service 5d67626 发布（8 轮持续改进）
+
+- 改进内容：查询正确性（严重度语义排序/分页归一）；跨副本登录节流事务化与缓存代际原子自增；PDF 提取管道排空与 UTF-8 截断；验证 worker 单任务错误隔离；制品跨项目内容去重隔离；事件/验证/中继审计分页边界与响应回显统一；并发种子测试改用 WAL 文件库；补齐多副本协调台账。
+- 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过。
+- 发布：备份旧基线 `.deploy-state/service-image-before-5d67626.tgz` / `service-release-before-5d67626.json`；`scripts/release-service.sh` 从干净 HEAD `5d67626` 构建 arm64 镜像（config `sha256:cd203d48…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=5d67626`（git_commit `5d67626fdee8…`）；两 Pod 2/2、同 imageID `sha256:bf8e6ef8…`；启动日志 driver=postgres、redis connected、server ready，无 ERROR/panic；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` enabled=true（issuer zeus）。
+
+
