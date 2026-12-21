@@ -1,4 +1,4 @@
-# 命令与运维
+# 运维
 
 ![命令助手与执行历史](../guide/images/commands.png)
 

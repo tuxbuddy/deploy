@@ -73,7 +73,7 @@ dnf 系节点预览 `dnf install -y -- …`、deb 系预览 `apt-get install -y 
 
 - **告警中心**：发现面当前不产生告警实例；如需「新发现 Critical 即告警」，走
   告警中心外部入站（`/integrations/alertmanager`）接自建扫描器即可。
-- **运维任务**：修复任务在「命令与运维 → 运维任务」可见、可重试；下发后
+- **运维任务**：修复任务在「运维 → 运维任务」可见、可重试；下发后
   重新扫描，对应发现会自动转「已解决」。
 - **软件仓库**：修复依赖节点可达含修复版本的上游源（内置模板已覆盖
   OpenCloudOS / CentOS Stream / Rocky / Alma / EPEL / 麒麟 V10 / Ubuntu / Debian）。

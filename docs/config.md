@@ -39,7 +39,7 @@
 | `AUTH_OIDC_SCOPES` | `auth.oidc.scopes` | `openid,profile,email` | 授权 scope |
 | `AUTH_OIDC_EMAIL_CLAIM` | `auth.oidc.email_claim` | `email` | 邮箱/用户名 claim |
 | `AUTH_OIDC_LINK_BY_EMAIL` | `auth.oidc.link_by_email` | false | 是否允许首次登录按 email 绑定已有普通账号（默认关闭） |
-| `AUTH_OIDC_LOGIN_REDIRECT` | `auth.oidc.login_redirect` | `/manage/dashboard` | 无 return_to 时的默认落地（hash 路由站内路径） |
+| `AUTH_OIDC_LOGIN_REDIRECT` | `auth.oidc.login_redirect` | `/manage/workbench` | 无 return_to 时的默认落地（hash 路由站内路径） |
 | `AUTH_OIDC_POST_LOGOUT_REDIRECT` | `auth.oidc.post_logout_redirect` | 空 | 向 zeus 登记的登出中转地址（无 fragment）；留空由回调地址同源推导 |
 | `AUTH_SESSION_TOUCH_INTERVAL_SEC` | 60 | 会话滑动续期最小写入间隔（秒）；窗口内请求不再每请求 UPDATE；`<0` = 每请求续期（旧行为） |
 | `AUTH_SESSION_JWT_CACHE_TTL_SEC` | 300 | Cookie 会话内部透传 JWT 的复用窗口（秒）；0 = 每请求现签（旧行为）；吊销会话即失效 |

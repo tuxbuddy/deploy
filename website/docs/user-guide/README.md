@@ -1,31 +1,24 @@
-# 控制台总览
+# TuxBuddy 控制台
 
-控制台随 manage-frontend 一起部署，入口为 `http://<主机>/manage/`（默认重定向 `/manage/projects`）。使用 `admin` 与 `ADMIN_INITIAL_PASSWORD` 首次登录，**登录后立即改密**（右上角 → 改密）。
+打开 `http://<主机>/#/manage/workbench`。首次使用本地账号时，以 `admin` 和部署时设置的 `ADMIN_INITIAL_PASSWORD` 登录并立即改密。统一身份登录需管理员先启用 OIDC。已登录的用户可以从顶栏切换部门，点击左上角的标志回到工作台。
 
-![控制台总览](../guide/images/dashboard.png)
+## 按任务选择页面
 
-## 页面地图
-
-| 路由 | 页面 | 主要用途 |
+| 入口 | 常用操作 | 路由 |
 | --- | --- | --- |
-| `/manage/projects` | 项目 | 项目列表、成员、项目详情 |
-| `/manage/clusters` | 集群 | 集群 CRUD、内核分布、映射导入 |
-| `/manage/instances` | 实例 | 资产列表、导入导出、按 IP 查询 |
-| `/manage/instances/:id` | 实例详情 | 概览/资产/软件清单/插件/指标/运维 |
-| `/manage/monitoring` | 监控 | 多指标图表、最新值、指标元数据 |
-| `/manage/operations` | 运维 | 升级/配置推送/重启等任务下发与跟踪 |
-| `/manage/artifacts` | 物料 | 上传（分片）、下载、分发 |
-| `/manage/plugins` | 插件 | 运行/停止/启停/安装卸载 |
-| `/manage/repository-ops` | 仓库运维 | 上游、同步、发布、节点、包管理 |
-| `/manage/users` | 用户 | 用户管理、权限覆盖 |
-| `/manage/audit` | 审计 | 控制台写操作审计日志 |
-| `/manage/ai` | AI | AI 助手（对接 ai-service：会话记忆、工具调用） |
-| `/manage/relay` | 中继管理 | 多跳中继节点配置、下发任务追踪、YAML 差异与实时拓扑（见 [中继管理](relay.md)） |
+| 工作台 | 查看触发中的告警、离线主机、失败任务和内核事件 | `/manage/workbench` |
+| [主机与资产](instances.md) | 按部门查看主机、环境和业务归属 | `/manage/instances`、`/manage/clusters`、`/manage/instances?view=ownership` |
+| [观测与诊断](monitoring.md) | 检查系统健康、瓶颈、内核事件，打开告警或 AI 诊断 | `/manage/monitoring`、`/manage/alerts`、`/manage/ai` |
+| 安全 | 查看[漏洞](vulns.md)和[安全基线](baseline.md) | `/manage/security`、`/manage/security-baseline` |
+| [运维](operations.md) | 执行命令、使用远程终端、跟踪运维任务 | `/manage/commands`、`/manage/terminal`、`/manage/operations` |
+| 系统管理 | 组织与权限、节点接入、[软件分发](repositories.md)、审计 | `/manage/projects`、`/manage/agents`、`/manage/repositories`、`/manage/audit` |
+
+旧版 `/manage/dashboard` 和 `/overview/dashboard` 书签会进入主机列表。登录链接已有合法站内目标时优先返回原页。如果现有部署设置过 `AUTH_OIDC_LOGIN_REDIRECT`，请按需保留原目标或改为 `/manage/workbench`。
 
 ## 权限模型
 
 - `admin` 为超级管理员，可见全部项目；
 - 项目内角色 `admin` / `member`：命令下发、仓库写入等操作要求项目 admin；
-- 细粒度权限可经「用户 → 权限覆盖」调整。
+- 细粒度权限可经「系统管理 → 用户管理 → 权限覆盖」调整。
 
 各页面操作详见左侧用户指南章节。

@@ -76,7 +76,7 @@ classic driver——per-kernel 构建 + kernel-devel 在离线机房不现实，
 
 - **漏洞管理**：相邻页面（`/manage/security`）管软件漏洞；两页数据独立
   （漏洞走 OSV/OCSA 匹配，基线走插件上报），互不影响。
-- **运维任务**：触发的 `plugin_action` 任务在「命令与运维 → 运维任务」
+- **运维任务**：触发的 `plugin_action` 任务在「运维 → 运维任务」
   可见；插件默认关时节点会如实在任务回执里报插件缺席。
 - **运行时检测（二期）**：`security-sensor`（Falco tier A / auditd tier B /
   显式降级 tier C）与「安全事件」页为二期交付，见 TuxBuddy#35。
