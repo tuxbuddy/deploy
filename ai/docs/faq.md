@@ -15,6 +15,12 @@ SSE 需要代理关闭缓冲。compose 内置 nginx 与 Helm Ingress 注解已�
 默认 SQLite（compose 卷 / PVC / `/var/lib/ai-service`），可选 MySQL/Redis。
 `scripts/backup.sh` 默认只打包停写的独立 AI Compose 卷和参考配置。覆盖 Compose 项目名时设置 `COMPOSE_PROJECT_NAME`。备份裸机 SQLite 时设置 `AI_SQLITE_PATH` 并使用 Python 3。脚本不会停止服务。每次使用新目录，仅有 `COMPLETE` 标记的备份可用于恢复。另行保管密钥并备份 MySQL 与 Redis。
 
+**如何验证恢复流程？**
+
+在 `deploy/ai` 目录运行 `bash scripts/ci/backup-restore.sh`。演练使用独立的随机项目名，把两个临时卷的备份解包到另外两个空卷并核对内容，另建 SQLite 库检查备份完整性。演练不读取业务卷。
+
+恢复实际备份时先确认 `COMPLETE` 和停写窗口，核对配置与镜像版本。将 `service-data.tar.gz` 和 `diaglite-data.tar.gz` 分别恢复到新的空卷，使用隔离项目验证，再切换挂载。不要直接覆盖现用卷。裸机部署还需检查 SQLite 文件属主与读写权限。
+
 **Q: 支持 macOS / Windows 吗？**
 不支持。发布物、安装脚本与 CI 均只覆盖 Linux amd64/arm64。
 
