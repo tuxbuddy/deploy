@@ -2135,4 +2135,10 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - manage-frontend（`c387bb4` / `cca6779` / `576123a`）：基线扫描页轮询在首次 summary 返回后补启动（修复进行中扫描永不刷新），并在卸载时清理定时器、对卸载后才返回的轮询请求不再续期或刷新；AI 历史侧栏关键词搜索防抖在卸载时清理，避免销毁后补发列表请求；本地恢复的上传队列元数据改为完整校验（状态枚举、非负且不超过总量的字节数、必填字段），过滤损坏条目并归一可选字段。全量 `npm run test`（89 文件 / 690 用例）与 `npm run typecheck` 通过；`release-frontend.sh` 发布 `576123a`（镜像 config `sha256:6e2201a5…`，Pod imageID `sha256:b7addc0c…`），线上入口 `assets/index-28017222.js`、标记 chunk `ChatToastHost-4d218bc2.js` 校验通过；基线已更新。
 - 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health commit=e38d5db、capabilities 正常；admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 6 分钟四组件日志 ERROR/FATAL/panic 均为 0；三组件代码已推送远端 main。
 
+## 2026-12-21 ai-service main 合并与重发（06562d8）
+
+- 合并：将 ai-service 本地 `main` 上未入远端的 `9edbd12`（SchemaObject 空 `required` 序列化为 `[]` 而非 null，避免 qwen3.8-flash-2 严格校验 400）与 `deploy/ai-main` 合并为 `06562d8`，解决本地 main 与远端 main 分叉；全量 `go test -count=1 ./...`（GOTOOLCHAIN=auto）通过，已推送远端 main（`e38d5db..06562d8`）。
+- 发布：`release-ai-service.sh` 发布 `0.2.0+06562d8`（镜像 config `sha256:f585bec7…`），1/1 Running，`/api/v2/ai/health` status=ok、build.commit=06562d8、capabilities 正常；`ai-release.json` 基线已更新。
+- 其余组件无需重发：manage-agent `3ce0179`、manage-frontend `576123a`、manage-service `8f00423` 均已与远端 main 同步并在线，线上入口/agent 镜像/版本校验与上一批次一致。
+
 
