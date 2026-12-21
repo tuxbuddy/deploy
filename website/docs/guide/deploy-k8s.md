@@ -16,6 +16,15 @@
 
 组件开关打开后自动接线：`DB_*` 指向集群内 MySQL、`CLICKHOUSE_URL` 指向集群内 ClickHouse，无需手工对环境变量。推荐把参数写进 values 文件而不是散落在命令行（可重复、可审计）。
 
+## k3s43 离线环境的 Kustomize 配置
+
+使用 `k8s/overlays/k3s43` 渲染 43 环境，先运行 `python3 scripts/ci/check-k3s43.py`（需要 kubectl 和 PyYAML）。该检查仅在本地渲染。单独渲染 `k8s/base` 仍是 SQLite 单副本，不能用于更新已切换至 PostgreSQL 的环境。
+
+- 43 环境的两个 manage-service 副本共用 PostgreSQL 和 `manage-secrets/AUTH_JWT_SECRET`。在 `manage` 命名空间准备 `manage-postgres-secret`，其中 `POSTGRES_USER`、`POSTGRES_DB` 均为 `manage`，`POSTGRES_PASSWORD` 为数据库口令。清单不迁移 SQLite 数据，已有环境应先核对数据库及备份。
+- 在现有 `manage-secrets` 中提供 `AUTH_OIDC_CLIENT_SECRET`。ConfigMap `zeus-ca` 的 `ca.crt` 为 Zeus 的 CA 证书链，只放公有证书。切换前核对现场的对象名、键名、TLS 入口及 DNS。该配置复用现有 HTTPS 入口，不管理 Ingress 或集群路由。
+- 前端使用 Cookie 构建。Zeus 客户端 `tuxbuddy-manage` 需登记 `https://manage.10.60.226.44.nip.io` 下的三个路径 `/api/v1/auth/oidc/callback`、`/api/v1/auth/oidc/logout/callback` 和 `/api/v1/auth/oidc/backchannel-logout`。只有登记的 HTTPS 入口展示 SSO，NodePort 本地口令登录仍可用。
+- `manage-data` 仍为 ReadWriteOnce，两个副本需要在能挂载该卷的同一节点运行。PostgreSQL 也是单副本。跨节点高可用需另行安排共享存储和数据库容灾。
+
 ## 前置要求
 
 - Kubernetes 1.25+，Helm 3.8+（v4 亦可）
@@ -24,7 +33,7 @@
 
 ```bash
 # 构建镜像（与 compose 共用 scripts/build-images.sh）
-cd manage && ./scripts/build-images.sh --push     # REGISTRY/TAG 可覆盖
+cd deploy && ./scripts/build-images.sh --push     # REGISTRY/TAG 可覆盖
 ```
 
 ## 1. 准备 values
@@ -211,7 +220,7 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `monitoring.prometheus.retention` | `15d` | Prometheus TSDB 保留期 |
 | `monitoring.grafana.adminPassword` | 空 | 留空回退 Secret 的 `ADMIN_INITIAL_PASSWORD`（控制台 admin 初始口令） |
 
-完整字段见 [k8s/manage/values.yaml](https://github.com/tuxbuddy/manage/blob/main/k8s/manage/values.yaml)（含注释）。
+完整字段见 [k8s/manage/values.yaml](https://github.com/tuxbuddy/deploy/blob/main/k8s/manage/values.yaml)（含注释）。
 
 ## 9. HA（cluster 模式，多副本）
 
@@ -281,7 +290,7 @@ chart 提供可选的 manage-agent DaemonSet（`agent.enabled`，默认 **false*
 | 事件通道 ringbuf | ≥5.8 | — | <5.8 自动回退 `perf_buffer` |
 
 - 内核是否有 BTF 看 `/sys/kernel/btf/vmlinux` 是否存在；各探针的实际决策以 `ebpf_sensor -doctor` 的结构化 JSON 为准（能力探测 + 每探针 `enabled/quality/transport/reason`），**降级永远显式可见**，不影响 agent 心跳/任务。
-- 内核矩阵的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh`（nightly/manual workflow，QEMU 云镜像：Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档 + Ubuntu 24.04/6.8 arm64 跨架构档 #11，档位定义见 [kernel-matrix-tiers.yaml](https://github.com/tuxbuddy/manage/blob/main/scripts/ci/kernel-matrix-tiers.yaml)）持续产出；首次真实运行结果见 workflow artifact。
+- 内核矩阵的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh`（nightly/manual workflow，QEMU 云镜像：Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档 + Ubuntu 24.04/6.8 arm64 跨架构档 #11，档位定义见 [kernel-matrix-tiers.yaml](https://github.com/tuxbuddy/deploy/blob/main/scripts/ci/kernel-matrix-tiers.yaml)）持续产出；首次真实运行结果见 workflow artifact。
 - seccomp：较老 container runtime 的默认 seccomp 策略可能拦截 `bpf(2)`——表现为 doctor 报 `bpf_syscall=false`，升级 runtime 或按需调整 seccomp；doctor 会如实报告，不会崩溃。
 
 ### 已知边界（诚实声明）

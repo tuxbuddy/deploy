@@ -52,7 +52,7 @@ else
     echo "skip: 无 shellcheck"
 fi
 
-echo "== nginx 五份配置 /api/ 漂移闸（check-nginx-consistency.sh，manage#26）=="
+echo "== nginx 五份配置 /api/ 漂移闸（check-nginx-consistency.sh，deploy#26）=="
 # 必须在 sync 之前跑：sync 会 cp 覆盖 chart 副本，先跑才能拦下已提交的「源改了、
 # 副本忘了同步」漂移；正路径断言五份配置（含渲染出的面板容器 conf）关键指令一致。
 expect_ok "漂移闸：五份 /api/ 关键指令一致" bash scripts/ci/check-nginx-consistency.sh

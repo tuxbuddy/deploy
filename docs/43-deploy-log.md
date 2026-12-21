@@ -4,7 +4,7 @@
 
 # manage 套件在 43 集群（k3s43）的部署套件
 
-上游仓库：`tuxbuddy/manage`（部署与文档）、`tuxbuddy/manage-service`（控制面 Go 服务）、
+上游仓库：`tuxbuddy/deploy`（部署与文档）、`tuxbuddy/manage-service`（控制面 Go 服务）、
 `tuxbuddy/manage-frontend`（Vue3 + TDesign 控制台）、`tuxbuddy/ai-service`（AI 助手）、
 `tuxbuddy/manage-agent`（节点 agent）。本目录是 **43 环境的落地件**，上游 clone 保持原样未改。
 
@@ -959,7 +959,7 @@
 >    但仍只代理 `/ai/` 与 `/api/v1/ai/`，**没有** `/api/v2/ai/` —— 新前端同源直连 `/api/v2/ai/*`
 >    会落到 `location /api/` 打给 manage-service（无此路由）而 404。43 版 nginx 先本地补上
 >    `/api/v2/ai/` 段，并把过时的 `/api/v1/ocai/` 改为上游口径的 `/api/v1/ai/`；该补丁已于
->    15:45 提交并推送到 `tuxbuddy/manage` 的 `origin/main`（`fe8257f`），之后升级按新基线拉取
+>    15:45 提交并推送到 `tuxbuddy/deploy` 的 `origin/main`（`fe8257f`），之后升级按新基线拉取
 >    即自带这段，不必再在 43 覆写。
 > 2. 前端 `fix: drop stale prepare script` 修掉了 `npm ci` 报 `is-ci: command not found`
 >    （husky prepare 钩子），本机构建不再需要绕过。
@@ -2111,6 +2111,3 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过；提交 `a86c17b` 已推送远端 main。
 - 发布：备份旧基线 `.deploy-state/service-image-before-a86c17b.tgz` / `service-release-before-a86c17b.json`；`scripts/release-service.sh` 从干净 HEAD `a86c17b` 构建 arm64 镜像（config `sha256:4f991f72…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
 - 验收：`/version=a86c17b`（git_commit `a86c17bc6207…`）；两 Pod 就绪、同 imageID `sha256:288db96c…`；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 3 分钟日志无 ERROR/FATAL/panic。
-
-
-

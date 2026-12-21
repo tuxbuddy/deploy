@@ -1,4 +1,4 @@
-# Argo CD Application 参考清单（issue manage#5 阶段二：GitOps 最小闭环）。
+# Argo CD Application 参考清单（issue deploy#5 阶段二：GitOps 最小闭环）。
 #
 # 原则：Argo 消费的就是本仓既有的部署产物（kustomize 树 / chart），不引入
 # 第二套部署入口；chart 与 compose 不感知 Argo、不携带 Argo CRD。
@@ -29,7 +29,7 @@ spec:
   project: default
   # ---- 接入源：Git + kustomize（推荐，见文件头）----
   source:
-    repoURL: https://github.com/tuxbuddy/manage.git
+    repoURL: https://github.com/tuxbuddy/deploy.git
     targetRevision: main
     # path 可选：
     #   k8s/base                 基线（SQLite + agent DaemonSet，43 集群现状）

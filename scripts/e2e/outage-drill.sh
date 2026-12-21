@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 断链演练 e2e（tuxbuddy/manage#16，TuxBuddy#18 验收②回归项）：
+# 断链演练 e2e（tuxbuddy/deploy#16，TuxBuddy#18 验收②回归项）：
 #   起栈 → 注册稳定 → 基线计数 → 注入断链（链路断、节点活着）→ 窗口内验证
 #   agent 不崩且本地采集照常 → 解除断链 → 等 spool/outbox 排空 → 服务端逐条对账
 #   （不丢 / 不重 / observed_at 保真）→ drill-summary.json + 日志归档。
@@ -282,7 +282,7 @@ print(hit[0] if hit else "")')"
 if [ -z "$PROJECT_ID" ]; then
     PROJECT_ID="$(curl -fsS -X POST "$CP_URL/api/v1/projects" -H "$AH" \
         -H 'Content-Type: application/json' \
-        -d '{"name":"outage-drill","en_name":"outage-drill","organization":"e2e","description":"断链演练（manage#16）"}' \
+        -d '{"name":"outage-drill","en_name":"outage-drill","organization":"e2e","description":"断链演练（deploy#16）"}' \
         | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["project"]["id"])')"
 fi
 [ -n "$PROJECT_ID" ] || die "演练项目创建失败"
@@ -813,7 +813,7 @@ sed -e 's/^AUTH_JWT_SECRET=.*/AUTH_JWT_SECRET=<redacted>/' \
 python3 - "$OUT_DIR/drill-summary.json" "$FAILURES" <<PYEOF
 import json, sys
 summary = {
-  "issue": "tuxbuddy/manage#16",
+  "issue": "tuxbuddy/deploy#16",
   "window_mode": "$WINDOW",
   "requested_outage_sec": $OUTAGE_SEC,
   "actual_outage_sec": $ACTUAL_OUTAGE,

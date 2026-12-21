@@ -11,11 +11,11 @@
 ## 1. 准备
 
 ```bash
-git clone https://github.com/tuxbuddy/manage.git
+git clone https://github.com/tuxbuddy/deploy.git
 git clone https://github.com/tuxbuddy/manage-service.git
 git clone https://github.com/tuxbuddy/manage-frontend.git
 
-cd manage
+cd deploy
 cp docker/.env.example docker/.env
 ```
 
@@ -38,7 +38,7 @@ curl -s http://127.0.0.1:18080/health
 
 arm64 服务器集群需要双架构镜像时：`./scripts/build-images.sh --push --multi-arch`（amd64+arm64，构建参数会注入 git 版本号）。
 
-浏览器打开 `http://<主机>/` → 自动跳转 `/manage/projects`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后请立即改密**（右上角 → 改密）。
+浏览器打开 `http://<主机>/` → 自动跳转 `/#/manage/workbench`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后请立即改密**（右上角 → 改密）。
 
 ## 3. 可选组件
 

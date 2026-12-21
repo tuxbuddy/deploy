@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 中继四节点全链路演练 e2e（tuxbuddy/manage#20）：
+# 中继四节点全链路演练 e2e（tuxbuddy/deploy#20）：
 #   起栈（manage-service + 4 个独立 manage-agent 容器 A/B/C/D + HTTP echo 端点）
 #   → 控制台 API 创建 4 个 relay 节点并 apply（真实 plugin_action configure）
 #   → 等插件生效/入口 HTTP 200（smoke）

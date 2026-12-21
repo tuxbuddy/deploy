@@ -11,11 +11,11 @@
 ## 1. 准备
 
 ```bash
-git clone https://github.com/tuxbuddy/manage.git
+git clone https://github.com/tuxbuddy/deploy.git
 git clone https://github.com/tuxbuddy/manage-service.git
 git clone https://github.com/tuxbuddy/manage-frontend.git
 
-cd manage
+cd deploy
 cp docker/.env.example docker/.env
 ```
 
@@ -38,7 +38,7 @@ curl -s http://127.0.0.1:18080/health
 
 arm64 服务器集群需要双架构镜像时：`./scripts/build-images.sh --push --multi-arch`（amd64+arm64，构建参数会注入 git 版本号）。
 
-浏览器打开 `http://<主机>/` → 自动跳转 `/manage/projects`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后请立即改密**（右上角 → 改密）。
+浏览器打开 `http://<主机>/` → 自动跳转 `/#/manage/workbench`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后请立即改密**（右上角 → 改密）。
 
 ## 3. 可选组件
 
@@ -106,7 +106,7 @@ tar -tzf manage-data-$(date +%F).tgz >/dev/null \
 ./scripts/restore.sh backups/ <时间戳> --yes
 ```
 
-恢复步骤以 [scripts/restore.sh](https://github.com/tuxbuddy/manage/blob/main/scripts/restore.sh) 为单一真相源，本文档不再复制手工步骤（避免文档与脚本漂移）；备份 → 破坏 → 恢复 → 存活校验的完整链路由 `scripts/ci/fullchain-e2e.sh` 在 CI 持续验证。
+恢复步骤以 [scripts/restore.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/restore.sh) 为单一真相源，本文档不再复制手工步骤（避免文档与脚本漂移）；备份 → 破坏 → 恢复 → 存活校验的完整链路由 `scripts/ci/fullchain-e2e.sh` 在 CI 持续验证。
 
 已知取舍：
 
@@ -154,7 +154,7 @@ docker compose --profile observability up -d
 | oom（OOM/异常退出） | mark_victim ≥4.19；退出事件 ≥5.5 | 退出事件需要 | 无 BTF 时退出事件降级为仅计数（结构化标注） |
 | 事件通道 ringbuf | ≥5.8 | — | <5.8 自动回退 `perf_buffer` |
 
-- 降级永远显式可见且不影响 agent 心跳/资产上报；内核矩阵（Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档 + Ubuntu 24.04/6.8 arm64 跨架构档 #11，档位定义见 [kernel-matrix-tiers.yaml](https://github.com/tuxbuddy/manage/blob/main/scripts/ci/kernel-matrix-tiers.yaml)）的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh` 在 CI nightly/manual 持续产出。
+- 降级永远显式可见且不影响 agent 心跳/资产上报；内核矩阵（Debian 11/5.10 降级档 + Ubuntu 24.04/6.8 全量档 + Ubuntu 24.04/6.8 arm64 跨架构档 #11，档位定义见 [kernel-matrix-tiers.yaml](https://github.com/tuxbuddy/deploy/blob/main/scripts/ci/kernel-matrix-tiers.yaml)）的加载/降级/卸载证据由 `scripts/ci/ebpf-kernel-matrix.sh` 在 CI nightly/manual 持续产出。
 - 离线包可携带预编译探针（目标节点零编译依赖）：`./scripts/build-offline-bundle.sh --ebpf-sensor <build.sh 产物目录>`，见 [release.md](release.md)。
 
 ## 9. 监控栈（--profile monitoring）

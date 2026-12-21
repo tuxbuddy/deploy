@@ -2,11 +2,11 @@
 
 TuxBuddy 是**多仓组合交付**：控制面（manage-service）、agent（manage-agent）、
 控制台（manage-frontend）、AI 服务（ai-service / ai-agent）、深度诊断
-（system-monitor）各自独立发版，由部署仓（manage）编排成完整套件。
+（system-monitor）各自独立发版，由部署仓（deploy）编排成完整套件。
 
 告警中心由 manage-service 与 manage-frontend 提供，包含规则、通知和处置。组织内的轻量 CMDB `tuxbuddy/ark` 独立发布，接入方式见[架构说明](architecture.md)。Ark 的升级与回退按其仓库版本执行，不影响 Manage 基础套件的发行。
 
-[release.yaml](https://github.com/tuxbuddy/manage/blob/main/release.yaml) 是唯一的**跨仓发行清单**：声明每个仓库的当前版本、
+[release.yaml](https://github.com/tuxbuddy/deploy/blob/main/release.yaml) 是唯一的**跨仓发行清单**：声明每个仓库的当前版本、
 版本事实来源（VERSION 文件 / package.json / Cargo.toml / Chart.yaml / Makefile /
 git tag）、组件角色，以及关键组件之间的**协议级兼容约束**。清单变更走 PR 评审，
 CI 校验其结构与声明版本的可解析性。
@@ -52,8 +52,8 @@ compatibility:                # 协议级兼容矩阵
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.2.0（tag v0.2.0） | 2026-12-18 诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛 |
 | ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
 | system-monitor | observability | Cargo.toml workspace version | 0.15.0（tag v0.15.0） | MCP 2025-06-18 / bpf-event/v1 |
-| manage | docs | k8s/manage/Chart.yaml | 0.8.0（tag chart-v0.8.0） | 镜像版本由 values.image.*Tag 决定 |
-| ai | docs | — | — | AI Suite 部署与产品站集中仓 |
+| deploy | docs | k8s/manage/Chart.yaml | 0.8.0（tag chart-v0.8.0） | 镜像版本由 values.image.*Tag 决定 |
+| deploy/ai | 独立安装 | ai/k8s/ai/Chart.yaml | 0.2.0 | 与 Manage 分开升级，使用独立凭据和持久卷 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
 
@@ -147,10 +147,10 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 
 | 能力 | 脚本 / 流程 | 前置 |
 | --- | --- | --- |
-| SBOM（SPDX / CycloneDX JSON） | [scripts/gen-sbom.sh](https://github.com/tuxbuddy/manage/blob/main/scripts/gen-sbom.sh)，支持镜像 / 目录 / 单二进制 | syft（推荐）或 trivy |
-| 制品签名 / 验签（keyless） | [scripts/sign-artifacts.sh](https://github.com/tuxbuddy/manage/blob/main/scripts/sign-artifacts.sh)，文件 + 镜像，附 sha256 校验和清单 | cosign v2+ |
-| Helm chart OCI 推送 | [scripts/push-helm-oci.sh](https://github.com/tuxbuddy/manage/blob/main/scripts/push-helm-oci.sh)，lint → package → push，版本可参数化 | helm v3.8+ |
-| 离线安装包组装 | [scripts/build-offline-bundle.sh](https://github.com/tuxbuddy/manage/blob/main/scripts/build-offline-bundle.sh)：镜像 tar + chart tgz + agent 二进制 + 一键部署 install-offline.sh + sha256sums/verify.sh | docker（镜像在本地）+ helm（缺失自动跳过 chart） |
+| SBOM（SPDX / CycloneDX JSON） | [scripts/gen-sbom.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/gen-sbom.sh)，支持镜像 / 目录 / 单二进制 | syft（推荐）或 trivy |
+| 制品签名 / 验签（keyless） | [scripts/sign-artifacts.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/sign-artifacts.sh)，文件 + 镜像，附 sha256 校验和清单 | cosign v2+ |
+| Helm chart OCI 推送 | [scripts/push-helm-oci.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/push-helm-oci.sh)，lint → package → push，版本可参数化 | helm v3.8+ |
+| 离线安装包组装 | [scripts/build-offline-bundle.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/build-offline-bundle.sh)：镜像 tar + chart tgz + agent 二进制 + 一键部署 install-offline.sh + sha256sums/verify.sh | docker（镜像在本地）+ helm（缺失自动跳过 chart） |
 | 一键串联 | `.github/workflows/dist.yaml`（**仅 workflow_dispatch 手动触发**，每步 continue-on-error；`offline_bundle=true` 组装离线包并随 artifact 上传） | syft / cosign / helm 由 workflow 安装 |
 
 dist.yaml 的签名步骤需要 workflow 带 `id-token: write`（文件里已配好）；

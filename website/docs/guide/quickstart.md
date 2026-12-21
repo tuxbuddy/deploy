@@ -9,12 +9,12 @@
 ## 0-2 分钟：准备
 
 ```bash
-git clone https://github.com/tuxbuddy/manage.git
+git clone https://github.com/tuxbuddy/deploy.git
 git clone https://github.com/tuxbuddy/manage-service.git
 git clone https://github.com/tuxbuddy/manage-frontend.git
 # 三个仓库放同一父目录（compose 从兄弟目录构建镜像）
 
-cd manage
+cd deploy
 ./scripts/build-images.sh          # 约 1-2 分钟
 cd docker
 cp .env.example .env
@@ -34,7 +34,7 @@ docker compose up -d
 curl -s http://127.0.0.1:18080/health     # {"code":0,...} 即正常
 ```
 
-浏览器打开 `http://<主机>/` → 自动跳转 `/manage/projects`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后立即改密**（右上角 → 改密）。
+浏览器打开 `http://<主机>/` → 自动跳转 `/#/manage/workbench`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后立即改密**（右上角 → 改密）。
 
 ![控制台登录](./images/login.png)
 

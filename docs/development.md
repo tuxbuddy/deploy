@@ -46,8 +46,8 @@ bash scripts/e2e/relay-fullchain.sh --mode smoke        # 也支持 failover / p
 - 手写页面在 `website/docs/{user-guide,reference}`；
 - 数据模型 / API 总览是生成页：manage-service 变更后 `./scripts/gen-reference.sh`（需要兄弟仓库）并提交产物；
 - 配置/代理变更：`configs/`、`nginx/` 是唯一来源，`./scripts/sync-k8s-configs.sh` 同步进 chart；
-- 预览：`cd website && npm run dev`（http://localhost:8080/manage/）；
-- 发布：push 到 main，`pages` workflow 自动构建部署到 <https://tuxbuddy.github.io/manage/>。
+- 预览：`cd website && npm run dev`（http://localhost:8080/deploy/）；
+- 发布：push 到 main，`pages` workflow 自动构建部署到 <https://tuxbuddy.github.io/deploy/>。
 
 ## Helm chart 发版
 

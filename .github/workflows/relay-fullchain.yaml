@@ -1,4 +1,4 @@
-# 中继四节点全链路演练（tuxbuddy/manage#20）——**仅 workflow_dispatch 手动触发**：
+# 中继四节点全链路演练（tuxbuddy/deploy#20）——**仅 workflow_dispatch 手动触发**：
 # 不进 push/PR 门禁、不进 nightly；结果写入 run summary 并上传 artifact（90 天）。
 #
 # 档位（inputs.mode）：
@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          path: manage
+          path: deploy
       - name: 检出兄弟仓（镜像与压测工具源码）
         uses: actions/checkout@v7
         with:
@@ -79,7 +79,7 @@ jobs:
           cache-dependency-path: manage-service/go.sum
 
       - name: 中继全链路演练（compose 多容器真实进程）
-        working-directory: manage
+        working-directory: deploy
         env:
           E2E_PROJECT: relay-fullchain-ci
           E2E_WIPE_VOLUME: '1'
@@ -104,6 +104,6 @@ jobs:
         with:
           name: relay-fullchain-${{ inputs.mode }}-${{ github.run_id }}
           path: |
-            manage/scripts/e2e/relay-out/
+            deploy/scripts/e2e/relay-out/
           if-no-files-found: error
           retention-days: 90

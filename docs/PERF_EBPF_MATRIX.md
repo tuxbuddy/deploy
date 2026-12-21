@@ -15,14 +15,14 @@
 
 > 档位定义（镜像 URL、QEMU 形态、期望探针、场景集、`perf.gate`/`perf.soak_s`）
 > 外置在 [`scripts/ci/kernel-matrix-tiers.yaml`](../scripts/ci/kernel-matrix-tiers.yaml)
-> （issue manage#12 的机器可读源，`scripts/ci/ebpf-kernel-matrix.sh --dump-tiers`
+> （issue deploy#12 的机器可读源，`scripts/ci/ebpf-kernel-matrix.sh --dump-tiers`
 > 可导出 JSON 对账）；下表的**硬判 / info 对照**语义即源文件的 `perf.gate: hard / info`。
 
 | issue 场景 | 矩阵档位 | 内核/发行版 | soak 内容 |
 | --- | --- | --- | --- |
 | 全量档（eBPF 常驻探针全开 + 遥测上报） | **new**（硬门槛） | Ubuntu 24.04 / 内核 6.8 | `-probe all` 常驻 + 周期遥测输出 + 轻负载窗 |
 | 降级档（能力缺失内核降级运行对照） | **old**（info 对照） | Debian 11 / 内核 5.10 | 同一口径采样，doctor 结构化降级后的开销对照 |
-| arm64 跨架构对照（manage#11，tcg 仿真） | **arm64**（info 对照） | Ubuntu 24.04 / 内核 6.8 / aarch64 | 同一口径采样；`perf.gate=info`——首跑在 tcg 下未实证，先对照不败档，达标后再收紧为 hard |
+| arm64 跨架构对照（deploy#11，tcg 仿真） | **arm64**（info 对照） | Ubuntu 24.04 / 内核 6.8 / aarch64 | 同一口径采样；`perf.gate=info`——首跑在 tcg 下未实证，先对照不败档，达标后再收紧为 hard |
 | 基线档（仅 os-monitor/sysinfo 插件，无 sensor） | **不在本矩阵范围** | — | 矩阵只运行传感器二进制（不拉起完整 manage-agent 与遥测出口）。传感器缺席的环境参照由 soak 的 `pre` 行（系统 CPU 基线）给出；agent 级基线档开销需在部署侧另行测量，本报告如实标注该缺口 |
 
 **门槛语义（硬判 vs 对照）**：判据是产品发布门槛，针对全量档产品形态——

@@ -8,13 +8,17 @@
 | TuxBuddy AI 独立部署 | [快速开始](ai/README.md) · [Compose](ai/docker/compose.yaml) · [Helm](ai/k8s/ai/Chart.yaml) |
 | Ark CMDB | [独立交付](https://github.com/tuxbuddy/ark) · [Manage 配置](docs/architecture.md) |
 
+## 原仓升级
+
+原 `manage` 仓已改名，使用现有检出时执行 `git remote set-url origin https://github.com/tuxbuddy/deploy.git`。保留现有目录、Compose 项目名、Helm release、数据卷和 Secret。GitOps 请将 `repoURL` 指向新地址，部署子目录保持原路径。独立 AI 用户参阅 [AI 升级与回退](ai/README.md)。
+
 ## Manage
 
-[![ci](https://github.com/tuxbuddy/manage/actions/workflows/ci.yaml/badge.svg)](https://github.com/tuxbuddy/manage/actions/workflows/ci.yaml)
+[![ci](https://github.com/tuxbuddy/deploy/actions/workflows/ci.yaml/badge.svg)](https://github.com/tuxbuddy/deploy/actions/workflows/ci.yaml)
 
-TuxBuddy manage 套件的**部署与说明文档**仓库：Docker Compose / systemd / Kubernetes 三种部署方式、Nginx 配置、Agent 安装脚本，以及架构、配置、迁移、旧系统兼容等全套文档。
+TuxBuddy Manage 套件的**部署与说明文档**仓库：Docker Compose / systemd / Kubernetes 三种部署方式、Nginx 配置、Agent 安装脚本，以及架构、配置、迁移、旧系统兼容等全套文档。
 
-在线文档站（VuePress）：**<https://tuxbuddy.github.io/manage/>**（源码在本仓库 `website/`，推送 main 自动发布）。
+在线文档站（VuePress）：**<https://tuxbuddy.github.io/deploy/>**（源码在本仓库 `website/`，推送 main 自动发布）。
 
 > **产品定位**：Manage 是 TuxBuddy 三条产品线之一——**Linux 系统全生命周期健康管理与可观测平台**（企业级系统观测产品及统一发行）。组织定位：AI-Native Linux 系统可观测与故障诊断生态，Kubernetes 只做系统观测（[TuxBuddy#8](https://github.com/TuxBuddy/TuxBuddy/issues/8)）。
 
@@ -25,19 +29,19 @@ TuxBuddy manage 套件的**部署与说明文档**仓库：Docker Compose / syst
 | [manage-service](https://github.com/tuxbuddy/manage-service) | 控制面、告警通知与处置（REST `/api/v1`、公开镜像源 `/repo/*`） | Go · Hertz + oekit |
 | [manage-agent](https://github.com/tuxbuddy/manage-agent) | 管理节点 Agent（多发行版、插件、指标、运维任务执行） | Go |
 | [manage-frontend](https://github.com/tuxbuddy/manage-frontend) | 控制台（`/manage/*`） | Vue 3 + Vite |
-| [manage](https://github.com/tuxbuddy/manage) | 部署物与文档（本仓库） | Markdown / Compose / systemd / Helm |
+| [deploy](https://github.com/tuxbuddy/deploy) | 部署物与文档（本仓库） | Markdown / Compose / systemd / Helm |
 
 **可选资产服务**　TuxBuddy 在 `tuxbuddy/ark` 独立维护 Ark，按需部署。Ark 只读同步主机和环境。启用后在主机列表点击「业务归属 · Ark」，或在主机详情和告警中查看当前归属、负责人和近期变更。主机管理、告警通知和处置都在 Manage 完成。详见[架构说明](docs/architecture.md)。
 
 ## 快速开始（Docker Compose）
 
 ```bash
-git clone https://github.com/tuxbuddy/manage.git
+git clone https://github.com/tuxbuddy/deploy.git
 git clone https://github.com/tuxbuddy/manage-service.git
 git clone https://github.com/tuxbuddy/manage-frontend.git
 # 四个仓库放在同一个父目录下（compose 从兄弟目录构建镜像）
 
-cd manage
+cd deploy
 ./scripts/build-images.sh     # 构建 manage-service / manage-frontend 镜像
 cd docker
 cp .env.example .env          # 至少设置 AUTH_JWT_SECRET / ADMIN_INITIAL_PASSWORD / AGENT_REGISTER_TOKEN
@@ -75,7 +79,8 @@ helm install manage ./k8s/manage -n manage --create-namespace -f my-values.yaml
 ## 目录结构
 
 ```
-manage/
+deploy/
+├── ai/                   # 独立 AI 部署、备份与安装测试
 ├── docker/                  # Docker Compose 部署
 │   ├── compose.yaml         #   service + frontend（可选 MySQL/ClickHouse profile）
 │   └── .env.example         #   环境变量模板

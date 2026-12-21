@@ -10,7 +10,7 @@ schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
 release: 0.3.0
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-20"
+updated: "2026-12-21"
 
 # 该清单覆盖组合发行。tuxbuddy/ark 作为可选 CMDB 独立发布，接入说明见 docs/architecture.md。
 repos:
@@ -67,7 +67,7 @@ repos:
     git_tag_prefix: v
     version: 0.2.0
     # 2026-12-18 发布 v0.2.0（诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛）；
-    # manage/scripts/release-ai-service.sh 默认从最近 git tag 推导 <tag>+<commit>。
+    # deploy/scripts/release-ai-service.sh 默认从最近 git tag 推导 <tag>+<commit>。
     image_tag: k3s43
     image: docker.io/tuxbuddy/ai-service
     protocol: "MCP（JSON-RPC 2.0）"
@@ -95,9 +95,9 @@ repos:
     protocol: "bpf-event/v1 + MCP 2025-06-18 + evidence-contract/v1"
 
   # ---- 部署 / 文档 ----
-  - repo: manage
+  - repo: deploy
     role: docs
-    description: manage 套件部署与文档仓（Docker Compose / systemd / Helm OCI chart / 文档站）
+    description: Manage 与独立 AI 部署和文档仓（Docker Compose / systemd / Helm OCI chart / 文档站）
     version_kind: semver
     version_source: helm_chart
     version_file: k8s/manage/Chart.yaml
@@ -106,12 +106,6 @@ repos:
     # #124 TCP 模式下线；vuln 配置节新增扫描/修复/OCSA 开关族）。
     # Chart appVersion 目前为 "latest"；组件镜像版本由 values.image.*Tag 决定。
     image_tag: chart-v0.8.0
-
-  - repo: ai
-    role: docs
-    description: 旧版 AI 部署入口，独立套件现由 manage 仓的 ai/ 目录交付
-    version_kind: none
-    version_source: none
 
   - repo: TuxBuddy
     role: docs
@@ -197,11 +191,22 @@ compatibility:
     verified_pairs: []
 
   - name: chart_images
-    between: [manage, manage-service, manage-frontend]
+    between: [deploy, manage-service, manage-frontend]
     description: Helm chart 与组件镜像的兼容声明；chart 通过 values.image.*Tag 拉起组件
     contract: chart version ↔ image tag
     current: "chart 0.8.0 / image k3s43（滚动）"
     source:
       - k8s/manage/Chart.yaml
       - k8s/manage/values.yaml
+    verified_pairs: []
+
+  - name: standalone_ai
+    between: [deploy, ai-service, ai-agent]
+    description: 独立 AI 安装，镜像仓库和标签由部署方指定
+    contract: AI chart version ↔ ai-service version + ai-agent installer
+    current: "AI chart 0.2.0 / ai-service 0.2.0 / ai-agent 2.2.0"
+    source:
+      - ai/k8s/ai/Chart.yaml
+      - ai/docker/compose.yaml
+      - ai/scripts/install-agent.sh
     verified_pairs: []

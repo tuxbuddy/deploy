@@ -23,7 +23,7 @@ make build STATIC=1        # 产物 bin/manage-agent；STATIC=1 免依赖部署
 
 ## 2. 一键安装（HTTP 控制面模式，推荐）
 
-把二进制与 [scripts/install-agent.sh](https://github.com/tuxbuddy/manage/blob/main/scripts/install-agent.sh) 拷到受管节点：
+把二进制与 [scripts/install-agent.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/install-agent.sh) 拷到受管节点：
 
 ```bash
 sudo CONTROL_PLANE_URL=https://manage.example.com:18080 \

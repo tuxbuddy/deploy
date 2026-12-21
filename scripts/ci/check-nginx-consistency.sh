@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 五份 nginx 配置 location /api/ 关键指令漂移闸（manage#26 验收）。
+# 五份 nginx 配置 location /api/ 关键指令漂移闸（deploy#26 验收）。
 # 覆盖落点：
 #   1. nginx/manage-console.conf            （compose / 镜像内主配置，同步源）
 #   2. k8s/base/manage-console.nginx.conf   （kustomize base，关键指令须与源一致）

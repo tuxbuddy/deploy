@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ebpf-kernel-matrix.sh — 多内核 eBPF 集成测试矩阵（issue manage#4，VM 级）。
+# ebpf-kernel-matrix.sh — 多内核 eBPF 集成测试矩阵（issue deploy#4，VM 级）。
 #
 # 为什么是 VM：容器共享宿主机内核，覆盖不了 4.19 / 5.10 / 6.x 的 eBPF 加载与
 # 降级行为；本脚本用 QEMU 起云镜像档位（x86 档有 /dev/kvm 自动用 KVM 加速，
@@ -12,7 +12,7 @@
 #        降级，降级必须可见（doctor 决策 + probe.status 事件留证据）。
 #   new  Ubuntu 24.04（内核 6.8）——「全量档」：doctor 判定可用的探针全部
 #        attach（attach 失败即 FAIL——矩阵的职责就是抓这类内核相关回归）。
-#   arm64 Ubuntu 24.04（内核 6.8，aarch64，issue manage#11）——跨架构档：
+#   arm64 Ubuntu 24.04（内核 6.8，aarch64，issue deploy#11）——跨架构档：
 #        qemu-system-aarch64 + virt 机型 + EFI 固件（arm64 云镜像仅 EFI 启动），
 #        cloud-init seed 作 virtio 盘；期望按架构实况（manage-agent #47/#48：
 #        vfs 运行期 vmstat-only、irq GICv3 ≥256 走 out_of_range 计数器，均
@@ -96,7 +96,7 @@
 # （bash -n / shellcheck / --dry-run / --self-test），VM 级真实运行以 CI 结果
 # 为准；首跑（run 49067116670）已验证基建链路，判定语义按其证据重构。
 #
-# 档位定义外置（issue manage#12）：镜像 URL / QEMU 形态 / 基线与期望探针 /
+# 档位定义外置（issue deploy#12）：镜像 URL / QEMU 形态 / 基线与期望探针 /
 # 场景集 / perf 门槛与 soak 全部在 scripts/ci/kernel-matrix-tiers.yaml，
 # 经 scripts/ci/kernel-matrix-tiers.py（list/get/dump/check）读取——增删档位
 # 只改源文件，不改本脚本；--dump-tiers 输出机器可读视图供对账，--self-test
@@ -1018,7 +1018,7 @@ self_test() {
 		printf '6.8.0-test\naarch64\n' > "$root/arm64-expect-violation/ebpf-matrix/kernel.txt"
 	fi
 
-	# old419 load_fail 夹具（manage#17 复盘）：doctor 判 enabled 但编译产物
+	# old419 load_fail 夹具（deploy#17 复盘）：doctor 判 enabled 但编译产物
 	# 在 4.19 结构性不可载（verifier 拒载 / 无 BTF）——档位源 expect.load_fail
 	# 显式声明的探针按 PASS-DEGRADED 留档，未声明的仍 FAIL。
 	mk_fixture "old419-loadfail-ok" \

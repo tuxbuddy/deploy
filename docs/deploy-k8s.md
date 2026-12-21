@@ -33,7 +33,7 @@
 
 ```bash
 # 构建镜像（与 compose 共用 scripts/build-images.sh）
-cd manage && ./scripts/build-images.sh --push     # REGISTRY/TAG 可覆盖
+cd deploy && ./scripts/build-images.sh --push     # REGISTRY/TAG 可覆盖
 ```
 
 ## 1. 准备 values

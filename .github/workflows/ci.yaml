@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          path: manage
+          path: deploy
       - name: 检出兄弟仓（镜像源码）
         uses: actions/checkout@v7
         with:
@@ -89,13 +89,13 @@ jobs:
           repository: tuxbuddy/manage-frontend
           path: manage-frontend
       - name: 从源码构建套件镜像（本地加载，命名与 compose 一致）
-        working-directory: manage
+        working-directory: deploy
         run: |
           set -euo pipefail
           bash scripts/build-images.sh
           docker build -q -t ghcr.io/tuxbuddy/ai-service:latest ../ai-service
       - name: 全链路 E2E（安装 → 升级 → 备份 → 恢复 → 校验）
-        working-directory: manage
+        working-directory: deploy
         env:
           E2E_PROJECT: fullchain-ci
           E2E_WIPE_VOLUME: '1'
@@ -228,7 +228,7 @@ jobs:
             echo "agent 无令牌应渲染失败"; exit 1
           fi
           grep -q "agent.registerToken" /tmp/agent-notoken.err
-          # ===== 中继：可写 plugins_conf_dir + 控制面开关 + 种子清单（manage#19）=====
+          # ===== 中继：可写 plugins_conf_dir + 控制面开关 + 种子清单（deploy#19）=====
           helm template manage k8s/manage $V --set agent.enabled=true \
             --set agent.controlPlane.enableOps=true \
             --set agent.controlPlane.allowPluginManagement=true \
@@ -284,7 +284,7 @@ jobs:
           ! grep -q 'manage-frontend' /tmp/compose-edge.yaml
           ! grep -q 'ai-service' /tmp/compose-edge.yaml
           ! docker compose --env-file .env.ci -f compose.yaml -f compose.edge.yaml config | grep -q 'manage-agent'
-          # ===== 中继全链路演练 overlay（manage#20）：profile relay 双闸门；默认不出现 =====
+          # ===== 中继全链路演练 overlay（deploy#20）：profile relay 双闸门；默认不出现 =====
           docker compose --env-file .env.ci -f compose.yaml -f compose.relay.yaml config > /tmp/compose-relay-off.yaml
           ! grep -q 'relay-a' /tmp/compose-relay-off.yaml
           docker compose --env-file .env.ci -f compose.yaml -f compose.relay.yaml --profile relay config > /tmp/compose-relay.yaml

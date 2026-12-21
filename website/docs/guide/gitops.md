@@ -1,6 +1,6 @@
 # GitOps 与 Operator 部署模式（评估结论 + 最小闭环）
 
-对应 issue：tuxbuddy/manage#5（P2）。本文分三部分：阶段一评估（现状边界、GitOps
+对应 issue：tuxbuddy/deploy#5（P2）。本文分三部分：阶段一评估（现状边界、GitOps
 收益与代价）、决策记录（做/不做）、阶段二最小闭环（Argo CD 参考实现，已落地）。
 
 ## 阶段一：现状能力边界

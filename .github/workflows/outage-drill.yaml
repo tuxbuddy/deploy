@@ -1,9 +1,9 @@
-# 断链演练工作流（tuxbuddy/manage#16）——**仅 workflow_dispatch 手动触发**：
+# 断链演练工作流（tuxbuddy/deploy#16）——**仅 workflow_dispatch 手动触发**：
 # 不进 push/PR 门禁、不进 nightly（issue #16 开关设计：真实 30 分钟档太慢，
 # 短窗档也不该让常规 CI 背时长）。full 档建议发版前手动跑。
 #
 # 与 fullchain-e2e 的差异：
-#   - 只 checkout manage / manage-service / manage-agent 三个仓——演练栈只起
+#   - 只 checkout deploy / manage-service / manage-agent 三个仓——演练栈只起
 #     service + agent 两个服务（console/ai/mysql 均不起），不需要 frontend 与
 #     ai-service 的构建上下文。
 #   - 只 build 两个镜像（drill 脚本内 compose build 指定服务名，走层缓存）。
@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          path: manage
+          path: deploy
       - name: 检出兄弟仓（镜像源码）
         uses: actions/checkout@v7
         with:
@@ -45,7 +45,7 @@ jobs:
           path: manage-agent
 
       - name: 断链演练（iptables DROP 注入 + spool 补发 + 服务端逐条对账）
-        working-directory: manage
+        working-directory: deploy
         env:
           E2E_PROJECT: outage-drill-ci
           E2E_WIPE_VOLUME: '1'
@@ -61,6 +61,6 @@ jobs:
         with:
           name: outage-drill-${{ inputs.window }}-${{ github.run_id }}
           path: |
-            manage/scripts/e2e/out/
+            deploy/scripts/e2e/out/
           if-no-files-found: error
           retention-days: 90

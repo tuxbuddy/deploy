@@ -4,7 +4,7 @@
 
 # manage 套件在 43 集群（k3s43）的部署套件
 
-上游仓库：`tuxbuddy/manage`（部署与文档）、`tuxbuddy/manage-service`（控制面 Go 服务）、
+上游仓库：`tuxbuddy/deploy`（部署与文档）、`tuxbuddy/manage-service`（控制面 Go 服务）、
 `tuxbuddy/manage-frontend`（Vue3 + TDesign 控制台）、`tuxbuddy/ai-service`（AI 助手）、
 `tuxbuddy/manage-agent`（节点 agent）。本目录是 **43 环境的落地件**，上游 clone 保持原样未改。
 
@@ -959,7 +959,7 @@
 >    但仍只代理 `/ai/` 与 `/api/v1/ai/`，**没有** `/api/v2/ai/` —— 新前端同源直连 `/api/v2/ai/*`
 >    会落到 `location /api/` 打给 manage-service（无此路由）而 404。43 版 nginx 先本地补上
 >    `/api/v2/ai/` 段，并把过时的 `/api/v1/ocai/` 改为上游口径的 `/api/v1/ai/`；该补丁已于
->    15:45 提交并推送到 `tuxbuddy/manage` 的 `origin/main`（`fe8257f`），之后升级按新基线拉取
+>    15:45 提交并推送到 `tuxbuddy/deploy` 的 `origin/main`（`fe8257f`），之后升级按新基线拉取
 >    即自带这段，不必再在 43 覆写。
 > 2. 前端 `fix: drop stale prepare script` 修掉了 `npm ci` 报 `is-ci: command not found`
 >    （husky prepare 钩子），本机构建不再需要绕过。
@@ -1996,7 +1996,7 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - manage-service main 提交：`fe16481`（PG 反引号引用改 GORM map/clause.OrderByColumn；PG migration lock 建表用事务级 advisory lock 消除并发建表 ERROR）；此前 `a77a594` 事件多副本修复、`c732cd4` SQLite 并发启动修复。
 
 ### 实施
-- 新增独立 PostgreSQL：StatefulSet `manage-postgres`（`postgres:16-alpine`、PVC `data-manage-postgres-0` 20Gi local-path、Service `manage-postgres:5432`），凭据存 Secret `manage-postgres-secret`（POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD）；清单见 `k8s/base/manage-postgres.yaml`。
+- 新增独立 PostgreSQL：StatefulSet `manage-postgres`（`postgres:16-alpine`、PVC `data-manage-postgres-0` 20Gi local-path、Service `manage-postgres:5432`），凭据存 Secret `manage-postgres-secret`（POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD）；清单现位于 `k8s/overlays/k3s43/manage-postgres.yaml`。
 - 停写窗口：`kubectl scale deploy/manage-service --replicas=0` → helper Pod 挂 `manage-data` 取最终 `app.db`（integrity_check=ok）→ 备份 `.deploy-state/manage-sqlite-before-pg.tar.gz` → 临时迁移工具按模型逐表拷贝到 PG 库 `manage`（95,717 行 / 83 张模型表 / 82 序列重置；跳过 leader_leases；`users.username` 1 行 300 字符历史测试数据截断到 64；旧 `ocai_*` 空表不迁移）。
 - Deployment patch（保留 OIDC env/volumes 与 2 副本）：`DB_DRIVER=postgres DB_HOST=manage-postgres DB_PORT=5432 DB_USER=manage DB_PASSWORD<secret manage-postgres-secret/POSTGRES_PASSWORD> DB_NAME=manage DB_SSL_MODE=disable`，镜像 `fe16481`，恢复 `replicas=2`。切换前 Deployment 清单备份 `.deploy-state/manage-service-deploy-before-pg.yaml`。
 
@@ -2081,3 +2081,33 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 
 - 修复：`internal/repo/redis/redis.go` 用 `oekit/concurrency/breaker` 统一包裹全部便捷操作（1 次失败开闸、冷却 5s、半开探活；`redis.Nil` 不计失败）；`Init` Ping 失败不再 fail-fast，保留 go-redis 客户端并 Warn 降级运行（DB 回落）；`repo/redis.Close` 清空 client/重置 breaker，新增 `ResetBreakerForTest`；`app/auth/revocation.go` 改走统一 helper；测试改用 `github.com/alicebob/miniredis/v2 v2.41.0`（不再依赖 `REDIS_TEST_ADDR`/外部容器），覆盖鉴权缓存 TTL/失效/Redis 故障回落 DB（旧令牌拒绝、新令牌成功、恢复重建）、心跳节流 TTL 到期/故障期每次写库/恢复、启动不可达降级与熔断快速失败恢复；`go.mod` 提升 miniredis 与 go-redis 为直接依赖。
 - 验证：全量 `go test ./...` 通过；`scripts/release-service.sh` 构建 `2d6ed36`（备份 `service-image-before-108.tgz`/`service-release-before-108.json`），2 副本就绪 imageID `sha256:06ef7226…`，`/version=2d6ed36`；日志 `redis connected addr=manage-redis:6379`；`agent:auth:*` 30 键、`agent:hb:persist:*` 23 键正常；登录/projects 200，无 ERROR；guard `[svc] ok image=06ef7226… commit=2d6ed36`。
+
+## 2026-12-21 manage-service 1d64db6 发布（同步远端 main + PostgreSQL 迁移修复）
+
+- 同步远端：本地 fast-forward 到 `be9944c`（v0.3.0 之后 16 个提交，含依赖升级、安全基线与漏洞域、OIDC back-channel logout 适配等）；首次发布 `be9944c` 时新 Pod CrashLoopBackOff：启动迁移 data-repair `backfillTerminalInputAcks` 执行 `UPDATE terminal_inputs SET acked_at = created_at WHERE delivered = 1 AND acked_at IS NULL` 在 PostgreSQL 上报 `operator does not exist: boolean = integer`（PG `delivered` 列实际为 boolean）。
+- 修复：`internal/repo/db/migrate.go` 改为方言通用的 `WHERE delivered = TRUE AND acked_at IS NULL`，补 sqlite 回归测试 `TestBackfillTerminalInputAcksBoolDialect`；提交 `1d64db6` 已推送远端 main。
+- 发布：备份旧基线 `.deploy-state/service-image-before-be9944c.tgz` / `service-release-before-be9944c.json`；`scripts/release-service.sh` 从干净 HEAD `1d64db6` 构建 arm64 镜像（config `sha256:50fda1b9…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=1d64db6`（git_commit `1d64db6ade77…`）；两 Pod 2/2、同 imageID `sha256:f134bcb1…`；admin 登录 200、`/api/v1/projects` 200、`/api/v1/agents` 200、`/api/v1/auth/oidc/status` enabled=true（issuer zeus），启动迁移 mode=auto 完成、无 ERROR/panic；postgres/redis/frontend/agent 均正常。
+
+## 2026-12-21 manage-service 5d67626 发布（8 轮持续改进）
+
+- 改进内容：查询正确性（严重度语义排序/分页归一）；跨副本登录节流事务化与缓存代际原子自增；PDF 提取管道排空与 UTF-8 截断；验证 worker 单任务错误隔离；制品跨项目内容去重隔离；事件/验证/中继审计分页边界与响应回显统一；并发种子测试改用 WAL 文件库；补齐多副本协调台账。
+- 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过。
+- 发布：备份旧基线 `.deploy-state/service-image-before-5d67626.tgz` / `service-release-before-5d67626.json`；`scripts/release-service.sh` 从干净 HEAD `5d67626` 构建 arm64 镜像（config `sha256:cd203d48…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=5d67626`（git_commit `5d67626fdee8…`）；两 Pod 2/2、同 imageID `sha256:bf8e6ef8…`；启动日志 driver=postgres、redis connected、server ready，无 ERROR/panic；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` enabled=true（issuer zeus）。
+
+## 2026-12-21 全量最新版发布（service 5d67626 / agent v0.5.0 / frontend v0.5.0 / ai-service v0.2.0）
+
+- 拉取远端：manage-service 远端 main 无新增（仍为已部署的 `5d67626`）；manage-agent 快进到 `8ae3b60`（v0.5.0）；manage-frontend 快进到 `a20a683`（v0.5.0）；ai-service 快进到 `52ecc62`（v0.2.0 标签基线）；部署仓同步到 `442ec92`。
+- manage-service：复核 `/version=5d67626`，线上两 Pod 2/2 同 imageID `sha256:bf8e6ef8…`，本次未重复重建。
+- manage-agent：按两步路径在 arm64 builder 容器编译主程序（Version=0.5.0 / Commit=8ae3b60）与全部 10 个插件（含新增 baseline_scanner / vuln_scanner），捆绑 Lynis 3.1.7；trivy v0.77.0 arm64 下载超时未捆绑（可选组件）。备份 `.deploy-state/agent-image-before-v050.tgz` / `agent-release-before-v050.json`；镜像 config `sha256:04ab3d26…`，三节点导入并 `rollout restart ds/manage-agent`，3/3 Pod 同 imageID `sha256:e9a6a3ec…`，`manage-agent -v` = `0.5.0`；宿主持久目录已落位 baseline_scanner / vuln_scanner 等插件与 Lynis。
+- manage-frontend：`npm ci` 后执行 `release-frontend.sh`；备份 `.deploy-state/frontend-image-before-v050.tgz` / `frontend-release-before-v050.json`；镜像 config `sha256:856e52ff…`，线上入口与标记 chunk 校验通过，线上入口 `assets/index-7ff8ca60.js`。
+- ai-service：`release-ai-service.sh` 构建 `0.2.0+52ecc62`（镜像 config `sha256:4407e09b…`）；发布脚本已收窄为只 apply `k8s/base/ai-service.yaml`（此前 `apply -k k8s/base` 会覆盖线上 manage-service 的 OIDC/PG/CA 特化配置）；备份 `.deploy-state/ai-service-image-before-v020.tgz` / `ai-release-before-v020.json`；1/1 Running，`/api/v2/ai/health` status=ok、build.commit=52ecc62。
+- 验收：admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）、`/api/v2/ai/health` 200（commit=52ecc62）；前端入口 `assets/index-7ff8ca60.js`；四组件近 10 分钟日志无 ERROR/panic/FATAL；service-release.json 保留 database/db_service 字段，四组件发布基线均已更新。
+
+## 2026-12-21 manage-service a86c17b 发布（8 轮持续改进·第 5 批）
+
+- 改进内容：仓库包分片上传合并校验实际大小并拒绝 `..` 文件名；终端唤醒池保留等待者/关闭会话即时唤醒/输出按 UTF-8 边界截断；漏洞发现对账按来源（osv/ocsa/plugin-trivy）隔离；仓库源/安装源/事件订阅统一校验 http(s) 绝对地址；事件投递订阅读取瞬时错误保留重试（仅缺失/停用置 dead）；制品与仓库包分片合并改为会话 CAS 原子抢占（open → completing → completed，失败退回 open 可重试）；自升级事件列表分页统一归一并回显实际分页；多副本协调台账同步更新。
+- 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过；提交 `a86c17b` 已推送远端 main。
+- 发布：备份旧基线 `.deploy-state/service-image-before-a86c17b.tgz` / `service-release-before-a86c17b.json`；`scripts/release-service.sh` 从干净 HEAD `a86c17b` 构建 arm64 镜像（config `sha256:4f991f72…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=a86c17b`（git_commit `a86c17bc6207…`）；两 Pod 就绪、同 imageID `sha256:288db96c…`；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 3 分钟日志无 ERROR/FATAL/panic。

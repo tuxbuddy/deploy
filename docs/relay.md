@@ -409,7 +409,7 @@ kill $PIDS $HTTP_PID 2>/dev/null || true
 
 ### 7.1 自动化全链路演练（compose 多容器，dispatch-only）
 
-[manage#20](https://github.com/tuxbuddy/manage/issues/20) 提供真实全链路自动化演练：
+[deploy#20](https://github.com/tuxbuddy/deploy/issues/20) 提供真实全链路自动化演练：
 `manage-service` 控制面 + 4 个独立 `manage-agent` 容器（A 入口 / B、C 中继 / D 端点）
 + `relay-echo` HTTP 端点；脚本经控制台 API 创建 4 条 relay 节点配置并 apply
 （真实 `plugin_action configure` 热重载），再验证入口 HTTP、杀中间节点 failover 与
@@ -536,4 +536,4 @@ sed -n '1,80p' /opt/manage-agent/plugin-conf/relay.yaml
 - Docker 部署：[deploy-docker.md](deploy-docker.md)
 - Kubernetes / Helm 部署：[deploy-k8s.md](deploy-k8s.md)
 - 架构与端口：[architecture.md](architecture.md)
-- 相关 issue：配置面/页面 [#15](https://github.com/tuxbuddy/manage-frontend/issues/15)、运行态自观测 [#102](https://github.com/tuxbuddy/manage-agent/issues/102)、端到端内层加密 [#103](https://github.com/tuxbuddy/manage-agent/issues/103)、全链路 e2e/压测 [#20](https://github.com/tuxbuddy/manage/issues/20)、文档 [#19](https://github.com/tuxbuddy/manage/issues/19)
+- 相关 issue：配置面/页面 [#15](https://github.com/tuxbuddy/manage-frontend/issues/15)、运行态自观测 [#102](https://github.com/tuxbuddy/manage-agent/issues/102)、端到端内层加密 [#103](https://github.com/tuxbuddy/manage-agent/issues/103)、全链路 e2e/压测 [#20](https://github.com/tuxbuddy/deploy/issues/20)、文档 [#19](https://github.com/tuxbuddy/deploy/issues/19)

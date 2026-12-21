@@ -9,7 +9,7 @@ agent 依赖 cgo（sqlite），本机没有 arm64 交叉工具链 —— 用仓�
 （gcc/musl 已固化在镜像层，用法见其头部注释）：
 
 ```bash
-cd manage
+cd deploy
 docker build --platform linux/arm64 -f Dockerfile.agent-builder -t tuxbuddy/agent-builder:1.25 .
 docker run --rm --platform linux/arm64 \
   -v "$PWD/../manage-agent":/build -w /build \
@@ -26,7 +26,7 @@ docker run --rm --platform linux/arm64 \
 ## 2. 部署控制面新版本（清单/直链/上报端点）
 
 ```bash
-cd manage
+cd deploy
 scripts/release-service.sh                       # 交叉编译 → arm64 镜像 → 三节点导入 → 重启 → 登录校验
 kubectl -n manage rollout status deploy/manage-service
 
@@ -37,7 +37,7 @@ curl -s http://<控制面地址>:18080/api/v1/agent-releases/manifest?channel=st
 ## 3. 发布一个版本
 
 ```bash
-cd manage
+cd deploy
 SELFUPDATE_ADMIN_PASSWORD=<admin口令> scripts/release-selfupdate.sh \
   --binary ../bin/manage-agent-linux-arm64 --version 0.3.0 --arch arm64 \
   --base-url http://<控制面地址>:18080 \
@@ -55,7 +55,7 @@ SELFUPDATE_ADMIN_PASSWORD=<admin口令> scripts/release-selfupdate.sh \
 先把含 self-update 的 agent 镜像构建并导入集群（构建自 manage-agent 合并后的 main）：
 
 ```bash
-cd manage
+cd deploy
 scripts/build-images.sh                          # 含 manage-agent 镜像，导入三节点
 
 # pin 到单节点验证（DaemonSet 无法只跑一台，用 nodeSelector 临时钉住）
@@ -91,7 +91,7 @@ kubectl -n manage rollout status ds manage-agent
 把 0.3.0 装上去（保持 agent_id 不变）：
 
 ```bash
-cd manage
+cd deploy
 bash scripts/upgrade-agent-fleet.sh inventory --hosts hosts/agent-fleet.txt   # 只读，确认 systemd 形态
 bash scripts/upgrade-agent-fleet.sh upgrade --host <节点IP> --binary ../bin/manage-agent-linux-arm64 --yes
 bash scripts/upgrade-agent-fleet.sh verify   --host <节点IP>

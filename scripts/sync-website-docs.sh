@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/docs"
 DEST="$ROOT/website/docs/guide"
-REPO="https://github.com/tuxbuddy/manage/blob/main"
+REPO="https://github.com/tuxbuddy/deploy/blob/main"
 
 mkdir -p "$DEST"
 count=0

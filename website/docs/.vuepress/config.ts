@@ -11,22 +11,22 @@ export default defineUserConfig({
   }),
 
   lang: 'zh-CN',
-  title: 'TuxManage',
+  title: 'TuxBuddy Deploy',
   description:
-    'TuxBuddy manage 套件：控制面 manage-service、多发行版 manage-agent、控制台与私有软件仓库的部署与文档',
-  base: '/manage/',
-  head: [['link', { rel: 'icon', href: '/manage/logo.svg' }]],
+    'Manage 集中运维、Ark CMDB 接入与独立 AI 套件安装文档',
+  base: '/deploy/',
+  head: [['link', { rel: 'icon', href: '/deploy/logo.svg' }]],
 
   theme: defaultTheme({
     logo: '/logo.svg',
-    repo: 'tuxbuddy/manage',
+    repo: 'tuxbuddy/deploy',
     navbar: [
       { text: '文档索引', link: '/guide/' },
       { text: '快速开始', link: '/guide/deploy-docker' },
       { text: '用户指南', link: '/user-guide/' },
       { text: '参考', link: '/reference/api-overview' },
       { text: 'FAQ', link: '/guide/faq' },
-      { text: 'GitHub', link: 'https://github.com/tuxbuddy/manage' },
+      { text: 'GitHub', link: 'https://github.com/tuxbuddy/deploy' },
     ],
     sidebar: {
       '/': [

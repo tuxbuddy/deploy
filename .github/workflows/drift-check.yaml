@@ -1,4 +1,4 @@
-# GitOps 漂移对拍（issue manage#5 阶段二）—— 仅手动触发，不在 PR 路径。
+# GitOps 漂移对拍（issue deploy#5 阶段二）—— 仅手动触发，不在 PR 路径。
 #
 # runner 无集群凭据时脚本自动 no-op（退出 0），本 job 因此默认是「脚本可执行 +
 # 渲染链路健康」的冒烟；要做真实对拍，给 job 配置 KUBE_CONFIG_SECRET（base64 的

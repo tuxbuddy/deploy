@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""中继全链路演练（tuxbuddy/manage#20）的 API/指标辅助脚本。
+"""中继全链路演练（tuxbuddy/deploy#20）的 API/指标辅助脚本。
 
 由 scripts/e2e/relay-fullchain.sh 调用；标准库实现（urllib/json），负责：
   setup               登录、建演练项目、导入 4 台固定 MAC 资产、铸 4 枚一次性令牌
@@ -82,7 +82,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             "name": args.project_name,
             "en_name": args.project_name,
             "organization": "e2e",
-            "description": "中继全链路演练（manage#20）",
+            "description": "中继全链路演练（deploy#20）",
         })
         project_id = int(created["project"]["id"])
 
@@ -890,7 +890,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
     agents = read_json(args.agents) if args.agents else None
     nodes = read_json(args.nodes) if args.nodes else None
     summary = {
-        "issue": "tuxbuddy/manage#20",
+        "issue": "tuxbuddy/deploy#20",
         "mode": args.mode,
         "verdict": "PASS" if args.failures == 0 else "FAIL",
         "failures": args.failures,

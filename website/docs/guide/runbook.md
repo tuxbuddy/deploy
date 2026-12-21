@@ -1,6 +1,6 @@
 # 生产排障手册（Runbook）
 
-按「现象 → 检查 → 处理」组织。命令默认 `kubectl -n manage`（Helm 部署）或 `cd manage/docker && docker compose`（Compose 部署）。
+按「现象 → 检查 → 处理」组织。命令默认 `kubectl -n manage`（Helm 部署）或 `cd deploy/docker && docker compose`（Compose 部署）。
 
 ## 控制台打不开 / 502
 

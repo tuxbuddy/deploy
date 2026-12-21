@@ -7,7 +7,7 @@
 使用方（均 PyYAML 优先、ImportError 时回退本模块）：
   - scripts/check-release-consistency.py  release.yaml 发行清单
   - scripts/ci/kernel-matrix-tiers.py     scripts/ci/kernel-matrix-tiers.yaml
-    内核矩阵档位源（issue manage#12）
+    内核矩阵档位源（issue deploy#12）
 """
 from __future__ import annotations
 

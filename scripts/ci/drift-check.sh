@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# drift-check.sh — GitOps 漂移对拍兜底（issue manage#5 阶段二）。
+# drift-check.sh — GitOps 漂移对拍兜底（issue deploy#5 阶段二）。
 #
 # 把本仓的声明渲染出来，与可达集群的实际状态做 server-side dry-run 对拍
 # （kubectl diff，不改动集群）。无可达集群上下文时 no-op 退出 0 —— CI 无凭据

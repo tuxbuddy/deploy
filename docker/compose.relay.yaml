@@ -1,4 +1,4 @@
-# 中继四节点全链路演练 overlay（tuxbuddy/manage#20）——仅配合 scripts/e2e/relay-fullchain.sh 使用：
+# 中继四节点全链路演练 overlay（tuxbuddy/deploy#20）——仅配合 scripts/e2e/relay-fullchain.sh 使用：
 #   docker compose -p <project> --env-file .env -f compose.yaml -f compose.relay.yaml --profile relay ...
 #
 # 四个独立 manage-agent 容器（A 入口 / B、C 中继 / D 端点），各自运行真实

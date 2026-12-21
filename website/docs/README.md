@@ -1,8 +1,8 @@
 ---
 home: true
 heroImage: /logo.svg
-heroText: manage
-tagline: TuxBuddy 运维管理套件 —— 控制面、多发行版 Agent、控制台与私有软件仓库
+heroText: TuxBuddy Deploy
+tagline: 安装 Manage 控制台，接入 Ark CMDB，或单独部署 TuxBuddy AI
 actions:
   - text: Docker Compose 快速开始
     link: /guide/deploy-docker
@@ -10,8 +10,11 @@ actions:
   - text: Helm 部署
     link: /guide/deploy-k8s
     type: secondary
+  - text: 独立 AI 部署
+    link: https://github.com/tuxbuddy/deploy/tree/main/ai
+    type: secondary
   - text: GitHub
-    link: https://github.com/tuxbuddy/manage
+    link: https://github.com/tuxbuddy/deploy
     type: secondary
 features:
   - title: 三种部署形态

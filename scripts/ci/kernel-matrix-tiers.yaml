@@ -1,4 +1,4 @@
-# 内核矩阵档位定义 —— 机器可读唯一源（issue manage#12）。
+# 内核矩阵档位定义 —— 机器可读唯一源（issue deploy#12）。
 #
 # scripts/ci/ebpf-kernel-matrix.sh 与 .github/workflows/ebpf-kernel-matrix.yaml
 # 都以本文件为准：增删档位 / 换镜像 / 调期望只改本文件，不改脚本（判据1）。
@@ -49,7 +49,7 @@
 #                 soak_s 缺省 soak 秒数（可被 PERF_SOAK_S / --perf-soak 覆盖）
 schema: ebpf-kernel-matrix-tiers/v1
 tiers:
-  # ---- old：Debian 11 / 内核 5.10（issue manage#4 降级档）----
+  # ---- old：Debian 11 / 内核 5.10（issue deploy#4 降级档）----
   # 无 BTF 依赖的基线探针必须 attach；BTF 依赖探针按 sensor 结构化决策降级，
   # 降级必须可见（doctor 决策 + probe.status 事件留证据）。
   - id: old
@@ -83,7 +83,7 @@ tiers:
       gate: info
       soak_s: 240
 
-  # ---- new：Ubuntu 24.04 / 内核 6.8（issue manage#4 全量档）----
+  # ---- new：Ubuntu 24.04 / 内核 6.8（issue deploy#4 全量档）----
   # doctor 判定可用的探针全部 attach（attach 失败即 FAIL——矩阵的职责就是
   # 抓这类内核相关回归）；perf 门槛硬判（manage-agent #52 判据1/2/3）。
   - id: new
@@ -117,7 +117,7 @@ tiers:
       gate: hard
       soak_s: 420
 
-  # ---- old419：Debian 10 / 内核 4.19（issue manage#17 台账最大剩余缺口③）----
+  # ---- old419：Debian 10 / 内核 4.19（issue deploy#17 台账最大剩余缺口③）----
   # 台账（TuxBuddy correctness-ledger.md 结论③）要求补 4.19 档——探针实现
   # 大多声称 4.19 兼容（无 BTF 路径与 5.10 降级档同源），本档即该声明的
   # 回归闸。与 old 档同语义（degrade）：4.19 无 BTF（BTF 自 5.2 起）、
@@ -189,7 +189,7 @@ tiers:
       gate: info
       soak_s: 240
 
-  # ---- arm64：Ubuntu 24.04 / 内核 6.8 / aarch64（issue manage#11）----
+  # ---- arm64：Ubuntu 24.04 / 内核 6.8 / aarch64（issue deploy#11）----
   # x86 runner 无 aarch64 KVM → accel.kvm 空（恒 tcg 软件仿真）；QEMU virt
   # 机型 + EFI 固件（arm64 云镜像仅 EFI 启动，grubaa64.efi）+ cloud-init
   # seed 作 virtio 盘（virt 机型无 IDE，不走 -cdrom）。

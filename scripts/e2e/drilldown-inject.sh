@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 下钻链路三类瓶颈注入 e2e（tuxbuddy/manage#18，dispatch-only 档位）：
+# 下钻链路三类瓶颈注入 e2e（tuxbuddy/deploy#18，dispatch-only 档位）：
 #   内存 / IO / 网络三类注入 → 逐类验证判据链
 #   「Pod（容器）异常 → 容器归属信号（/bpf/kernel-events 或 /metrics/series）
 #     → 控制面可查」→ UTC 时间线 drilldown-summary.json。
@@ -224,7 +224,7 @@ print(hit[0] if hit else "")')"
 if [ -z "$PROJECT_ID" ]; then
     PROJECT_ID="$(curl -fsS -X POST "$CP_URL/api/v1/projects" -H "$AH" \
         -H 'Content-Type: application/json' \
-        -d '{"name":"drilldown-inject","en_name":"drilldown-inject","organization":"e2e","description":"下钻注入演练（manage#18）"}' \
+        -d '{"name":"drilldown-inject","en_name":"drilldown-inject","organization":"e2e","description":"下钻注入演练（deploy#18）"}' \
         | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["project"]["id"])')"
 fi
 [ -n "$PROJECT_ID" ] || die "演练项目创建失败"
@@ -820,7 +820,7 @@ if os.path.isfile(tp):
         timeline.append({"ts": parts[0], "event": parts[1],
                          "detail": parts[2] if len(parts) > 2 else ""})
 summary = {
-  "issue": "tuxbuddy/manage#18",
+  "issue": "tuxbuddy/deploy#18",
   "class_arg": sys.argv[2],
   "generated_at_utc": __import__("datetime").datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
   "inject_env": "docker compose 栈（service+agent 观测档，源码自建镜像）+ 一次性 privileged 注入器（cgroupns host）；Pod 异常 = compose 形态下的 target 容器异常（docker 段身份链）",

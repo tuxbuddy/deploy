@@ -4,7 +4,7 @@ description: TuxBuddy manage 套件（控制面 + 控制台，可选 MySQL / Cli
 type: application
 version: 0.8.0
 appVersion: "latest"
-home: https://github.com/tuxbuddy/manage
+home: https://github.com/tuxbuddy/deploy
 sources:
   - https://github.com/tuxbuddy/manage-service
   - https://github.com/tuxbuddy/manage-frontend

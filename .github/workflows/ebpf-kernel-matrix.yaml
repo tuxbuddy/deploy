@@ -1,14 +1,14 @@
-# eBPF 多内核集成测试矩阵（issue manage#4）—— nightly / 手动触发，不在 PR 路径。
+# eBPF 多内核集成测试矩阵（issue deploy#4）—— nightly / 手动触发，不在 PR 路径。
 #
 # QEMU 软件仿真可跑（无 /dev/kvm 自动 -accel tcg，慢但成立）；脚本内部对
 # 「降级档（Debian 11 / 5.10）」与「全量档（Ubuntu 24.04 / 6.8）」分别断言：
 # doctor 能力决策 → 探针 attach/降级结构化事件 → SIGKILL 后 bpftool 无残留
 # → 正确性场景对账（correctness-scenarios.sh：blockio/vfs/irq 与 /proc 差值）。
 # 档位定义（镜像 URL / QEMU 形态 / 期望探针 / 场景集 / perf 门槛与 soak）外置
-# 在 scripts/ci/kernel-matrix-tiers.yaml（issue manage#12 的机器可读源），
+# 在 scripts/ci/kernel-matrix-tiers.yaml（issue deploy#12 的机器可读源），
 # 脚本经 scripts/ci/kernel-matrix-tiers.py 读取；改矩阵只改源文件，
 # scripts/ci/selftest.sh 的 --self-test 跑漂移闸（schema/dump 对账/逐档接受性）。
-# arm64 档（issue manage#11）由独立 job kernel-matrix-arm64 跑：nightly
+# arm64 档（issue deploy#11）由独立 job kernel-matrix-arm64 跑：nightly
 # schedule 两 job 并行（各自 60m 上限），dispatch tier=arm64 时只跑 arm64
 # job（x86 job 跳过），保证既有 x86 两档+perf 的 60m 预算不被挤占。
 # PR 默认 CI（ci.yaml 的 bpf-bindings-check + lint-chart 断言）覆盖构建侧与
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          path: manage
+          path: deploy
       - name: 检出 manage-agent（传感器源码）
         uses: actions/checkout@v7
         with:
@@ -87,7 +87,7 @@ jobs:
         working-directory: manage-agent/plugins/ebpf-sensor
         run: bash build.sh
       - name: 组装离线包（--no-images --no-chart，纳入预编译探针与默认关闭配置）
-        working-directory: manage
+        working-directory: deploy
         run: |
           set -euo pipefail
           # 插件目录直接指向 build.sh 产物（配置发现按 bin/{plugins/ebpf_sensor,plugin-conf} 布局）
@@ -97,7 +97,7 @@ jobs:
             --out dist/offline-bundle-matrix \
             --ebpf-sensor ../manage-agent/bin/plugins/ebpf_sensor
       - name: "运行内核矩阵（tier: ${{ inputs.tier || 'both' }} / perf: ${{ inputs.perf || false }}）"
-        working-directory: manage
+        working-directory: deploy
         env:
           TIER: ${{ inputs.tier || 'both' }}
           # PERF=1 启用常驻开销压测阶段（#52）；schedule/未勾选时为空 → 脚本按 0 处理
@@ -120,11 +120,11 @@ jobs:
         with:
           name: ebpf-kernel-matrix-evidence
           path: |
-            manage/dist/ebpf-kernel-matrix/evidence/
+            deploy/dist/ebpf-kernel-matrix/evidence/
           if-no-files-found: warn
           retention-days: 30
 
-  # arm64 真实运行档（issue manage#11）：与 x86 同判据（doctor → attach →
+  # arm64 真实运行档（issue deploy#11）：与 x86 同判据（doctor → attach →
   # SIGKILL 残留对拍 → blockio/vfs/irq 正确性场景），独立 job 跑——
   # tcg 下 aarch64 云镜像启动更慢，独立 job 让 nightly 两 job 并行、各自
   # 60m 上限（--tier both 仍只含 x86 两档，arm64 不挤占其预算）。
@@ -140,7 +140,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          path: manage
+          path: deploy
       # 启动诊断模式（boot-diag）不需要传感器/场景——跳过检出/构建/打包，
       # 让配方迭代只花「apt 装 QEMU + 起盘等 ssh」的时间
       - name: 检出 manage-agent（传感器源码）
@@ -167,7 +167,7 @@ jobs:
         run: bash build.sh
       - name: 组装离线包（--no-images --no-chart，纳入预编译探针与默认关闭配置）
         if: inputs.boot-diag != true
-        working-directory: manage
+        working-directory: deploy
         run: |
           set -euo pipefail
           # 交叉编译产物对拍：确认打进离线包的是 aarch64 二进制（防 GOARCH 未生效）
@@ -177,7 +177,7 @@ jobs:
             --out dist/offline-bundle-matrix-arm64 \
             --ebpf-sensor ../manage-agent/bin/plugins/ebpf_sensor
       - name: "运行内核矩阵（tier: arm64 / perf: ${{ inputs.perf || false }} / boot-diag: ${{ inputs.boot-diag || false }}）"
-        working-directory: manage
+        working-directory: deploy
         env:
           PERF: ${{ inputs.perf && '1' || '' }}
           KEEP_VM: ${{ inputs.keep-vm && '--keep-vm' || '' }}
@@ -199,6 +199,6 @@ jobs:
         with:
           name: ebpf-kernel-matrix-evidence-arm64
           path: |
-            manage/dist/ebpf-kernel-matrix/evidence/
+            deploy/dist/ebpf-kernel-matrix/evidence/
           if-no-files-found: warn
           retention-days: 30
