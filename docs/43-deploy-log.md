@@ -2096,4 +2096,13 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：备份旧基线 `.deploy-state/service-image-before-5d67626.tgz` / `service-release-before-5d67626.json`；`scripts/release-service.sh` 从干净 HEAD `5d67626` 构建 arm64 镜像（config `sha256:cd203d48…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
 - 验收：`/version=5d67626`（git_commit `5d67626fdee8…`）；两 Pod 2/2、同 imageID `sha256:bf8e6ef8…`；启动日志 driver=postgres、redis connected、server ready，无 ERROR/panic；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` enabled=true（issuer zeus）。
 
+## 2026-12-21 全量最新版发布（service 5d67626 / agent v0.5.0 / frontend v0.5.0 / ai-service v0.2.0）
+
+- 拉取远端：manage-service 远端 main 无新增（仍为已部署的 `5d67626`）；manage-agent 快进到 `8ae3b60`（v0.5.0）；manage-frontend 快进到 `a20a683`（v0.5.0）；ai-service 快进到 `52ecc62`（v0.2.0 标签基线）；部署仓同步到 `442ec92`。
+- manage-service：复核 `/version=5d67626`，线上两 Pod 2/2 同 imageID `sha256:bf8e6ef8…`，本次未重复重建。
+- manage-agent：按两步路径在 arm64 builder 容器编译主程序（Version=0.5.0 / Commit=8ae3b60）与全部 10 个插件（含新增 baseline_scanner / vuln_scanner），捆绑 Lynis 3.1.7；trivy v0.77.0 arm64 下载超时未捆绑（可选组件）。备份 `.deploy-state/agent-image-before-v050.tgz` / `agent-release-before-v050.json`；镜像 config `sha256:04ab3d26…`，三节点导入并 `rollout restart ds/manage-agent`，3/3 Pod 同 imageID `sha256:e9a6a3ec…`，`manage-agent -v` = `0.5.0`；宿主持久目录已落位 baseline_scanner / vuln_scanner 等插件与 Lynis。
+- manage-frontend：`npm ci` 后执行 `release-frontend.sh`；备份 `.deploy-state/frontend-image-before-v050.tgz` / `frontend-release-before-v050.json`；镜像 config `sha256:856e52ff…`，线上入口与标记 chunk 校验通过，线上入口 `assets/index-7ff8ca60.js`。
+- ai-service：`release-ai-service.sh` 构建 `0.2.0+52ecc62`（镜像 config `sha256:4407e09b…`）；发布脚本已收窄为只 apply `k8s/base/ai-service.yaml`（此前 `apply -k k8s/base` 会覆盖线上 manage-service 的 OIDC/PG/CA 特化配置）；备份 `.deploy-state/ai-service-image-before-v020.tgz` / `ai-release-before-v020.json`；1/1 Running，`/api/v2/ai/health` status=ok、build.commit=52ecc62。
+- 验收：admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）、`/api/v2/ai/health` 200（commit=52ecc62）；前端入口 `assets/index-7ff8ca60.js`；四组件近 10 分钟日志无 ERROR/panic/FATAL；service-release.json 保留 database/db_service 字段，四组件发布基线均已更新。
+
 

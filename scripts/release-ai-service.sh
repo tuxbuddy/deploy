@@ -63,7 +63,9 @@ IMAGES="$IMAGE" bash import-images.sh >/tmp/release-ai-import.log 2>&1 || {
 }
 
 echo "== 4/6 重启并等待就绪（${NAMESPACE}）"
-kubectl --context "$CONTEXT" -n "$NAMESPACE" apply -k k8s/base
+# 只应用 ai-service 清单：整份 k8s/base 会把线上 manage-service 的 OIDC、PostgreSQL
+# 与 zeus-ca 卷等特化配置覆盖回仓库基线（与 release-frontend.sh 同一教训）。
+kubectl --context "$CONTEXT" -n "$NAMESPACE" apply -f "$ROOT/k8s/base/ai-service.yaml"
 kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout restart deploy/ai-service
 kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status deploy/ai-service --timeout=300s
 
