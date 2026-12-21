@@ -2141,4 +2141,12 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：`release-ai-service.sh` 发布 `0.2.0+06562d8`（镜像 config `sha256:f585bec7…`），1/1 Running，`/api/v2/ai/health` status=ok、build.commit=06562d8、capabilities 正常；`ai-release.json` 基线已更新。
 - 其余组件无需重发：manage-agent `3ce0179`、manage-frontend `576123a`、manage-service `8f00423` 均已与远端 main 同步并在线，线上入口/agent 镜像/版本校验与上一批次一致。
 
+## 2026-12-21 全组件深度评测改进·第 3 批（manage-agent 4f9b27d / ai-service a8bf181 / manage-frontend 9bd13a1）
+
+- 范围：按「5-10 轮不同方向」继续补充三个组件各 2 轮修复（累计各 5 轮）；manage-service 保持 `8f00423`。三组件全量验证通过后推送远端 main 并统一发布。
+- manage-agent（`af2ea4d` / `4f9b27d`）：selfupdate 上报器 journal 读取改为有界逐行（1MiB 上限，超长脏行只计数不保留内存），跳过坏行/超长行后同样持久化偏移推进；journal.Read 遇到超长行不再以 ErrTooLong 中断，跳过该行并保留后续有效事件。全量 `go test ./...` 通过；用 `tuxbuddy/agent-builder:1.27` 重编译主程序（0.5.0 / 4f9b27d）与全部 10 个插件并复用 Lynis 3.1.7；备份 `.deploy-state/agent-image-before-4f9b27d.tgz` / `agent-release-before-4f9b27d.json`；镜像 config `sha256:cf7497fc…`，三节点 Pod 同 imageID `sha256:73482d72…`，`manage-agent -v`=0.5.0，持久目录 10 插件 + lynis 可执行；基线已更新。
+- ai-service（`94afc2d` / `a8bf181`）：MCP stdio `Close` 不再与 `monitorProcess` 并发调用 `cmd.Wait`，改为释放锁后等待 `processDone`（5s 兜底）并保持幂等；MCP `Client` 在 `Close` 或连接连续错误放弃后取消上下文，等待中的 `Call` 立即返回不再永久挂起。全量 `go test ./...`（GOTOOLCHAIN=auto）与 `go test -race -count=1 ./internal/app/mcp/...` 通过；`release-ai-service.sh` 发布 `0.2.0+a8bf181`（镜像 config `sha256:57c28b62…`），1/1 Running，`/api/v2/ai/health` status=ok、build.commit=a8bf181、capabilities 正常；基线已更新。
+- manage-frontend（`b581d54` / `9bd13a1`，已 rebase 至远端 `d133792`）：AI 对话流结束时冲刷 TextDecoder 并处理末尾无换行的 SSE 事件，避免 done/session 事件丢失；`usePolling` 增加代际号，stop/restart 后在途请求返回不再回写失败态或误触发 onExhausted。全量 `npm run test`（89 文件 / 694 用例）与 `npm run typecheck` 通过；`release-frontend.sh` 发布 `9bd13a1`（镜像 config `sha256:0099f300…`），线上入口 `assets/index-3ebb6e22.js`、标记 chunk `ChatToastHost-91cc84b8.js` 校验通过；基线已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health commit=a8bf181；前端入口 `assets/index-3ebb6e22.js`；admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 4 分钟四组件日志 ERROR/FATAL/panic 均为 0；三组件代码已推送远端 main。
+
 
