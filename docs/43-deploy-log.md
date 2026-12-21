@@ -2081,3 +2081,11 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 
 - 修复：`internal/repo/redis/redis.go` 用 `oekit/concurrency/breaker` 统一包裹全部便捷操作（1 次失败开闸、冷却 5s、半开探活；`redis.Nil` 不计失败）；`Init` Ping 失败不再 fail-fast，保留 go-redis 客户端并 Warn 降级运行（DB 回落）；`repo/redis.Close` 清空 client/重置 breaker，新增 `ResetBreakerForTest`；`app/auth/revocation.go` 改走统一 helper；测试改用 `github.com/alicebob/miniredis/v2 v2.41.0`（不再依赖 `REDIS_TEST_ADDR`/外部容器），覆盖鉴权缓存 TTL/失效/Redis 故障回落 DB（旧令牌拒绝、新令牌成功、恢复重建）、心跳节流 TTL 到期/故障期每次写库/恢复、启动不可达降级与熔断快速失败恢复；`go.mod` 提升 miniredis 与 go-redis 为直接依赖。
 - 验证：全量 `go test ./...` 通过；`scripts/release-service.sh` 构建 `2d6ed36`（备份 `service-image-before-108.tgz`/`service-release-before-108.json`），2 副本就绪 imageID `sha256:06ef7226…`，`/version=2d6ed36`；日志 `redis connected addr=manage-redis:6379`；`agent:auth:*` 30 键、`agent:hb:persist:*` 23 键正常；登录/projects 200，无 ERROR；guard `[svc] ok image=06ef7226… commit=2d6ed36`。
+
+## 2026-12-21 manage-service 1d64db6 发布（同步远端 main + PostgreSQL 迁移修复）
+
+- 同步远端：本地 fast-forward 到 `be9944c`（v0.3.0 之后 16 个提交，含依赖升级、安全基线与漏洞域、OIDC back-channel logout 适配等）；首次发布 `be9944c` 时新 Pod CrashLoopBackOff：启动迁移 data-repair `backfillTerminalInputAcks` 执行 `UPDATE terminal_inputs SET acked_at = created_at WHERE delivered = 1 AND acked_at IS NULL` 在 PostgreSQL 上报 `operator does not exist: boolean = integer`（PG `delivered` 列实际为 boolean）。
+- 修复：`internal/repo/db/migrate.go` 改为方言通用的 `WHERE delivered = TRUE AND acked_at IS NULL`，补 sqlite 回归测试 `TestBackfillTerminalInputAcksBoolDialect`；提交 `1d64db6` 已推送远端 main。
+- 发布：备份旧基线 `.deploy-state/service-image-before-be9944c.tgz` / `service-release-before-be9944c.json`；`scripts/release-service.sh` 从干净 HEAD `1d64db6` 构建 arm64 镜像（config `sha256:50fda1b9…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=1d64db6`（git_commit `1d64db6ade77…`）；两 Pod 2/2、同 imageID `sha256:f134bcb1…`；admin 登录 200、`/api/v1/projects` 200、`/api/v1/agents` 200、`/api/v1/auth/oidc/status` enabled=true（issuer zeus），启动迁移 mode=auto 完成、无 ERROR/panic；postgres/redis/frontend/agent 均正常。
+
