@@ -2105,4 +2105,12 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - ai-service：`release-ai-service.sh` 构建 `0.2.0+52ecc62`（镜像 config `sha256:4407e09b…`）；发布脚本已收窄为只 apply `k8s/base/ai-service.yaml`（此前 `apply -k k8s/base` 会覆盖线上 manage-service 的 OIDC/PG/CA 特化配置）；备份 `.deploy-state/ai-service-image-before-v020.tgz` / `ai-release-before-v020.json`；1/1 Running，`/api/v2/ai/health` status=ok、build.commit=52ecc62。
 - 验收：admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）、`/api/v2/ai/health` 200（commit=52ecc62）；前端入口 `assets/index-7ff8ca60.js`；四组件近 10 分钟日志无 ERROR/panic/FATAL；service-release.json 保留 database/db_service 字段，四组件发布基线均已更新。
 
+## 2026-12-21 manage-service a86c17b 发布（8 轮持续改进·第 5 批）
+
+- 改进内容：仓库包分片上传合并校验实际大小并拒绝 `..` 文件名；终端唤醒池保留等待者/关闭会话即时唤醒/输出按 UTF-8 边界截断；漏洞发现对账按来源（osv/ocsa/plugin-trivy）隔离；仓库源/安装源/事件订阅统一校验 http(s) 绝对地址；事件投递订阅读取瞬时错误保留重试（仅缺失/停用置 dead）；制品与仓库包分片合并改为会话 CAS 原子抢占（open → completing → completed，失败退回 open 可重试）；自升级事件列表分页统一归一并回显实际分页；多副本协调台账同步更新。
+- 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过；提交 `a86c17b` 已推送远端 main。
+- 发布：备份旧基线 `.deploy-state/service-image-before-a86c17b.tgz` / `service-release-before-a86c17b.json`；`scripts/release-service.sh` 从干净 HEAD `a86c17b` 构建 arm64 镜像（config `sha256:4f991f72…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=a86c17b`（git_commit `a86c17bc6207…`）；两 Pod 就绪、同 imageID `sha256:288db96c…`；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 3 分钟日志无 ERROR/FATAL/panic。
+
+
 
