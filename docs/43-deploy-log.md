@@ -2111,3 +2111,11 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过；提交 `a86c17b` 已推送远端 main。
 - 发布：备份旧基线 `.deploy-state/service-image-before-a86c17b.tgz` / `service-release-before-a86c17b.json`；`scripts/release-service.sh` 从干净 HEAD `a86c17b` 构建 arm64 镜像（config `sha256:4f991f72…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
 - 验收：`/version=a86c17b`（git_commit `a86c17bc6207…`）；两 Pod 就绪、同 imageID `sha256:288db96c…`；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 3 分钟日志无 ERROR/FATAL/panic。
+
+## 2026-12-21 manage-service 8f00423 发布（8 轮持续改进·第 6 批 / 5 轮）
+
+- 改进内容：存储节点 `base_url` 创建/更新校验为 http(s) 绝对地址，探测对历史非法地址兜底为 failed（旧实现忽略 `NewRequest` 错误后 `Do(nil)` panic）；指标/BPF/运维/服务账号/事件流查询统一校验 from/to、agent_id、project_id，非法值返回 400（旧实现静默退化或溢出）；仓库包上传暂停/恢复加状态守卫，不再覆盖合并中（completing）会话；仓库节点任务完成/取消改 CAS 状态转换（迟到上报不覆盖已取消/已回收重派任务，已完成任务不可再取消）；事件投递重试改条件更新，避免并发送达后被覆盖回 pending。
+- 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过；提交 `8f00423` 已推送远端 main。
+- 发布：备份旧基线 `.deploy-state/service-image-before-8f00423.tgz` / `service-release-before-8f00423.json`；`scripts/release-service.sh` 从干净 HEAD `8f00423` 构建 arm64 镜像（config `sha256:4396208c…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=8f00423`（git_commit `8f0042306250…`）；两 Pod 就绪、同 imageID `sha256:eb555d9b…`；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；线上回归非法 `agent_id`（ops-tasks）、`project_id`（service-accounts）、`from`（metrics/series）均返回 400 及统一错误文案；近 3 分钟日志无 ERROR/FATAL/panic。
+
