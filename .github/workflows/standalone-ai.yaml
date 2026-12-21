@@ -1,0 +1,109 @@
+name: standalone-ai
+
+defaults:
+  run:
+    working-directory: ai
+
+on:
+  push:
+    paths: ["ai/**", ".github/workflows/standalone-ai.yaml"]
+    branches: [main]
+  pull_request:
+    paths: ["ai/**", ".github/workflows/standalone-ai.yaml"]
+
+permissions:
+  contents: read
+
+jobs:
+  # 脚本兼容性：Linux 双版本（套件不支持 macOS）
+  scripts-compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: 脚本自测
+        run: bash scripts/ci/selftest.sh
+
+  # 安装器多发行版容器 E2E：deb 系 + rpm 系（systemd 用 shim 断言）
+  installer-compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        container: [rockylinux:9, ubuntu:22.04, debian:12]
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.container }}
+    steps:
+      - name: 预装 git/curl（Actions runner 需 git）
+        working-directory: .
+        run: |
+          if command -v dnf >/dev/null 2>&1; then
+            dnf install -y git && dnf clean all
+          else
+            apt-get update -qq && apt-get install -y -qq git curl
+          fi
+      - uses: actions/checkout@v7
+      - name: 安装器 E2E
+        run: bash scripts/ci/install-agent-e2e.sh
+
+  compose-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: compose config 校验（默认 / mysql / redis / diag profile）
+        run: |
+          set -euo pipefail
+          env AUTH_JWT_SECRET=j LLM_API_KEY=k DIAGLITE_API_TOKEN=t \
+            MYSQL_ROOT_PASSWORD=r DB_PASSWORD=p REDIS_PASSWORD=w \
+            docker compose -f docker/compose.yaml config >/dev/null
+          env AUTH_JWT_SECRET=j LLM_API_KEY=k DIAGLITE_API_TOKEN=t \
+            MYSQL_ROOT_PASSWORD=r DB_PASSWORD=p REDIS_PASSWORD=w \
+            docker compose -f docker/compose.yaml --profile mysql --profile redis --profile diag config >/dev/null
+
+  lint-chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: latest
+      - name: 同步配置副本
+        run: |
+          bash scripts/sync-k8s-configs.sh
+          git diff --exit-code -- k8s/ai/files
+      - name: helm lint
+        run: helm lint k8s/ai --set secrets.authJwtSecret=j --set secrets.llmApiKey=k --set secrets.diagliteApiToken=t
+      - name: helm template 冒烟（基线 / full / existingSecret）
+        run: |
+          set -euo pipefail
+          V=(--set secrets.authJwtSecret=j --set secrets.llmApiKey=k --set secrets.diagliteApiToken=t)
+          helm template ai k8s/ai "${V[@]}" > /tmp/base.yaml
+          helm template ai k8s/ai "${V[@]}" \
+            --set mysql.enabled=true --set secrets.mysqlRootPassword=r --set secrets.mysqlPassword=p \
+            --set redis.enabled=true --set secrets.redisPassword=w > /tmp/full.yaml
+          helm template ai k8s/ai --set existingSecret=ext > /tmp/ext.yaml
+          helm template ai k8s/ai > /dev/null 2>&1 && {
+            echo "缺密钥应当 fail-fast"; exit 1
+          } || echo "  ok   缺密钥 fail-fast"
+          grep -q "kind: Deployment" /tmp/base.yaml
+          grep -q "kind: Ingress" /tmp/base.yaml
+          grep -q "TuxBuddy AI" /tmp/base.yaml
+
+  site-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 站点静态校验（结构锚点与资源引用）
+        run: |
+          set -euo pipefail
+          for anchor in "products" "features" "architecture" "quickstart" "deploy" "faq"; do
+            grep -q "id=\"$anchor\"" site/index.html
+          done
+          grep -q "assets/style.css" site/index.html
+          grep -q "assets/app.js" site/index.html
+          # style.css 引用的资源文件必须存在
+          ls site/assets/style.css site/assets/app.js

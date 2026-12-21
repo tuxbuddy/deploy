@@ -1,0 +1,57 @@
+# ai-service 生产参考配置（compose 挂载到 /etc/ai/ai-service.yaml）。
+# 密钥由运行环境直接注入，不在 YAML 文本中做字符串替换。
+
+app:
+  name: ai-service
+
+server:
+  host: 0.0.0.0
+  port: 18000
+  mode: release          # release 模式强制要求 AUTH_JWT_SECRET
+  read_timeout: 120
+  write_timeout: 0       # 0 = 不限制（SSE 对话流）
+
+database:
+  driver: sqlite         # sqlite | mysql | postgres（compose profile mysql 时改 mysql）
+  db_name: /data/ai-service.db
+  # mysql / postgres 示例：
+  # host: mysql
+  # port: 3306
+  # user: ai
+  # password: ${DB_PASSWORD}
+  # db_name: ai
+
+# redis 可选：ENABLE_REDIS=true 且 REDIS_ADDR 非空才启用
+# redis:
+#   addr: redis:6379
+#   password: ${REDIS_PASSWORD}
+#   db: 0
+
+auth:
+  jwt_secret: ""
+  issuer: ai-service
+  token_ttl_hours: 24
+
+# OpenAI 兼容推理服务；base_url 为空时对话接口返回未配置错误
+llm:
+  base_url: "https://api.openai.com/v1"
+  api_key: ""
+  model: "gpt-4o-mini"
+  system_prompt: ""
+  timeout_sec: 120
+  max_tool_hops: 8
+
+# 外部集成；base_url 为空 = 该集成关闭
+integration:
+  # 管控面（manage-service 原生 REST：实例/包/清单/指标查询）
+  manager_base_url: ""
+  manager_token: ""
+  # 监控诊断（diaglite + diagagent；随本套件一同部署）
+  diaglite_base_url: "http://diaglite:8787"
+  diagagent_base_url: ""
+  diag_auth_token: ""
+  # 存量平台旁路集成（不需要则留空）
+  im_gateway_base_url: ""
+  msg_etl_base_url: ""
+  permission_provider_url: ""
+  permission_token: ""

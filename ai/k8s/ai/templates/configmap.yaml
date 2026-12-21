@@ -1,0 +1,13 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ai.fullname" . }}-config
+  labels:
+    app: {{ include "ai.name" . }}
+data:
+  # 配置中的 ${VAR} 占位符由进程按自身环境变量展开（值来自 Secret 注入的 env）
+  ai-service.yaml: |
+{{ .Files.Get "files/ai-service.yaml" | indent 4 }}
+  diaglite.yaml: |
+{{ .Files.Get "files/diaglite.yaml" | indent 4 }}

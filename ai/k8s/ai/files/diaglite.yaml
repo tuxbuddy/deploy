@@ -1,0 +1,28 @@
+# diaglite 生产参考配置（compose 挂载到 /etc/ai/diaglite.yaml）。
+# 任务网关 + 内置 RAG；监听 :8787，鉴权令牌经环境变量 DIAGLITE_API_TOKEN 注入。
+
+listen: ":8787"
+sqlite_path: "/data/diaglite.sqlite"
+
+# 诊断脚本执行后端：
+#   manage   — 经 manage-service 原生 REST 下发 run_artifact，末端由其 agent
+#              通道投递（HTTP 拉取），
+#              免 SSH；目标机需已在 manage 管控面注册 agent。
+#   ansible  — SSH + Ansible ad-hoc（需配置 inventory / 私钥）。
+#   tms      — 兼容 oc-manager TMS。
+executor:
+  backend: ansible  # 独立安装不依赖 Manage。远程执行需要额外配置，见 docs/faq.md。
+  manage:
+    base_url: "${MANAGE_BASE_URL}"       # manage-service 根地址
+    token: "${MANAGE_TOKEN}"             # 超管或目标项目管理员 Bearer JWT
+    timeout_seconds: 300                 # 任务级超时（下发+轮询总预算），上限 1800
+    # project_id: 1                      # 留空则从首个目标 agent 解析（要求超管 token）
+    # wrapper_format: tar_gz             # tar_gz（默认）两类通道通用；raw 仅 HTTP 通道
+
+ansible:
+  work_dir: /data/ansible_work
+  host_key_checking: true
+
+rag:
+  index_paths: []  # 挂载知识库后填入对应路径
+  max_file_bytes: 2097152

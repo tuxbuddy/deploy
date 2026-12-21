@@ -109,7 +109,7 @@ repos:
 
   - repo: ai
     role: docs
-    description: AI Suite 部署与产品站集中仓（ai-service / ai-agent 的安装部署与产品介绍）
+    description: 旧版 AI 部署入口，独立套件现由 manage 仓的 ai/ 目录交付
     version_kind: none
     version_source: none
 
@@ -200,7 +200,7 @@ compatibility:
     between: [manage, manage-service, manage-frontend]
     description: Helm chart 与组件镜像的兼容声明；chart 通过 values.image.*Tag 拉起组件
     contract: chart version ↔ image tag
-    current: "chart 0.7.0 / image k3s43（滚动）"
+    current: "chart 0.8.0 / image k3s43（滚动）"
     source:
       - k8s/manage/Chart.yaml
       - k8s/manage/values.yaml

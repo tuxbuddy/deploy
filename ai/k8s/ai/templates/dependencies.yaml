@@ -1,0 +1,106 @@
+{{- if .Values.mysql.enabled }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "ai.fullname" . }}-mysql
+  labels:
+    app: {{ include "ai.name" . }}
+    component: mysql
+spec:
+  serviceName: {{ include "ai.fullname" . }}-mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "ai.name" . }}
+      component: mysql
+  template:
+    metadata:
+      labels:
+        app: {{ include "ai.name" . }}
+        component: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: {{ .Values.mysql.image }}
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ default (printf "%s-secret" (include "ai.fullname" .)) .Values.existingSecret }}, key: mysqlRootPassword }
+            - name: MYSQL_DATABASE
+              value: {{ .Values.mysql.database }}
+            - name: MYSQL_USER
+              value: {{ .Values.mysql.user }}
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ default (printf "%s-secret" (include "ai.fullname" .)) .Values.existingSecret }}, key: mysqlPassword }
+          ports:
+            - containerPort: 3306
+              name: mysql
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.mysql.storageSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai.fullname" . }}-mysql
+spec:
+  clusterIP: None
+  ports:
+    - port: 3306
+  selector:
+    app: {{ include "ai.name" . }}
+    component: mysql
+{{- end }}
+{{- if .Values.redis.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ai.fullname" . }}-redis
+  labels:
+    app: {{ include "ai.name" . }}
+    component: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "ai.name" . }}
+      component: redis
+  template:
+    metadata:
+      labels:
+        app: {{ include "ai.name" . }}
+        component: redis
+    spec:
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ default (printf "%s-secret" (include "ai.fullname" .)) .Values.existingSecret }}, key: redisPassword }
+          ports:
+            - containerPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai.fullname" . }}-redis
+spec:
+  ports:
+    - port: 6379
+  selector:
+    app: {{ include "ai.name" . }}
+    component: redis
+{{- end }}

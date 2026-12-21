@@ -1,0 +1,79 @@
+# AI Suite Helm values。secrets 二选一：secrets.* 直填或 existingSecret 引用外部 Secret。
+
+image:
+  registry: ghcr.io/tuxbuddy
+  repository: ai-service
+  # tag 为空 = appVersion
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# ai-service
+service:
+  type: ClusterIP
+  port: 18000
+
+replicaCount: 1
+# SQLite 单写者：固定 1 副本 + Recreate（换 MySQL 后可放开）
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 1Gi
+
+persistence:
+  enabled: true
+  storageClass: ""
+  size: 10Gi
+  diagliteSize: 2Gi
+
+ingress:
+  enabled: true
+  className: nginx
+  host: ai.example.com
+  # SSE 长流注解默认已含（缓冲关/超时拉长/请求体放宽）
+  annotations: {}
+  tls:
+    enabled: false
+    secretName: ai-tls
+
+# 产品介绍站（nginx 托管 chart 内置的静态文件）
+site:
+  enabled: true
+  port: 80
+
+# ---- 外部依赖（默认关闭，SQLite 内置）----
+mysql:
+  enabled: false
+  image: mysql:8.4
+  database: ai
+  user: ai
+  storageSize: 20Gi
+  # rootPassword / password 经 secrets 或 existingSecret 注入
+
+redis:
+  enabled: false
+  image: redis:7-alpine
+
+# ---- 集成 ----
+integration:
+  # manage-service 管控面（实例/包/清单/指标查询）；留空 = 关闭
+  manageBaseUrl: ""
+  # diaglite 随本 chart 部署，默认走集群内地址
+  diagliteBaseUrl: 'http://{{ include "ai.fullname" . }}-diaglite:8787'
+  diagagentBaseUrl: ""
+
+# ---- 密钥（required-validated，缺省给中文报错）----
+secrets:
+  authJwtSecret: ""
+  llmApiKey: ""
+  llmBaseUrl: "https://api.openai.com/v1"
+  llmModel: "gpt-4o-mini"
+  diagliteApiToken: ""
+  mysqlRootPassword: ""
+  mysqlPassword: ""
+  redisPassword: ""
+# 或引用外部 Secret（其中应包含 authJwtSecret / llmApiKey / diagliteApiToken / llmModel / llmBaseUrl，启用依赖时需 mysqlRootPassword、mysqlPassword 或 redisPassword 键）
+existingSecret: ""
+
+nameOverride: ""

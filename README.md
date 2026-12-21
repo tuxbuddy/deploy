@@ -1,4 +1,14 @@
-# manage
+# TuxBuddy Deploy
+
+> Manage 保持原有目录，AI 可独立安装，两个套件分别维护版本、凭据、数据卷和回滚流程。
+
+| 安装目标 | 入口 |
+| --- | --- |
+| Manage 集中运维 | [Compose](docker/compose.yaml) · [Helm](k8s/manage/Chart.yaml) · [Kustomize](k8s/base/kustomization.yaml) |
+| TuxBuddy AI 独立部署 | [快速开始](ai/README.md) · [Compose](ai/docker/compose.yaml) · [Helm](ai/k8s/ai/Chart.yaml) |
+| Ark CMDB | [独立交付](https://github.com/tuxbuddy/ark) · [Manage 配置](docs/architecture.md) |
+
+## Manage
 
 [![ci](https://github.com/tuxbuddy/manage/actions/workflows/ci.yaml/badge.svg)](https://github.com/tuxbuddy/manage/actions/workflows/ci.yaml)
 

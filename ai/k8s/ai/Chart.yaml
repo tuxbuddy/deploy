@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ai
+description: AI Suite — ai-service（对话/工具编排）+ diaglite 诊断网关 + 产品站
+type: application
+version: 0.2.0
+appVersion: "0.2.0"

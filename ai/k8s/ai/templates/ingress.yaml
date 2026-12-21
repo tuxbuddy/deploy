@@ -1,0 +1,127 @@
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ai.fullname" . }}
+  labels:
+    app: {{ include "ai.name" . }}
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 2200m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    # OCAI SSE 长流：关闭缓冲
+    nginx.ingress.kubernetes.io/enable-backend-protocol: http
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      proxy_buffering off;
+    {{- range $k, $v := .Values.ingress.annotations }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host }}
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          # API 路由优先
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ai.fullname" . }}-service
+                port:
+                  number: {{ .Values.service.port }}
+          - path: /v1/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ai.fullname" . }}-diaglite
+                port:
+                  number: 8787
+          {{- if .Values.site.enabled }}
+          # 其余全部落到产品站
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ai.fullname" . }}-site
+                port:
+                  number: {{ .Values.site.port }}
+          {{- end }}
+{{- end }}
+{{- if .Values.site.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ai.fullname" . }}-site
+  labels:
+    app: {{ include "ai.name" . }}
+data:
+  index.html: |
+{{ .Files.Get "files/site-index.html" | indent 4 }}
+  app.js: |
+{{ .Files.Get "files/site-app.js" | indent 4 }}
+  style.css: |
+{{ .Files.Get "files/site-style.css" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ai.fullname" . }}-site
+  labels:
+    app: {{ include "ai.name" . }}
+    component: site
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "ai.name" . }}
+      component: site
+  template:
+    metadata:
+      labels:
+        app: {{ include "ai.name" . }}
+        component: site
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          volumeMounts:
+            - name: site
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+      volumes:
+        - name: site
+          configMap:
+            name: {{ include "ai.fullname" . }}-site
+            items:
+              - {key: index.html, path: index.html}
+              - {key: style.css, path: assets/style.css}
+              - {key: app.js, path: assets/app.js}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai.fullname" . }}-site
+  labels:
+    app: {{ include "ai.name" . }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: {{ .Values.site.port }}
+      targetPort: http
+  selector:
+    app: {{ include "ai.name" . }}
+    component: site
+{{- end }}

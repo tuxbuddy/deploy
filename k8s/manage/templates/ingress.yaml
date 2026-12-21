@@ -4,7 +4,7 @@
 # Edge 模式默认 frontend.enabled=false + ingress.enabled=false）。
 {{- if not .Values.frontend.enabled -}}
 {{- fail "ingress.enabled=true 需要 frontend.enabled=true（入口后端是控制台 Service）；Edge 模式关控制台时请同时设 ingress.enabled=false，或用 --set frontend.enabled=true 重新打开控制台" }}
-{{- end -}}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

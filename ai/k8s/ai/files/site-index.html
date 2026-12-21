@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TuxBuddy AI — 终端 AI Agent 与 AI 编排服务</title>
+  <meta name="description" content="ai-service：AI 对话与工具编排服务；ai-agent：终端原生 TUI Agent。多发行版 Linux 一键部署。">
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%236c7bff'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='monospace'%3EA%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top"><span class="brand-mark">AI</span> TuxBuddy AI</a>
+      <nav class="nav-links">
+        <a href="#products">产品</a>
+        <a href="#features">能力</a>
+        <a href="#architecture">架构</a>
+        <a href="#quickstart">快速开始</a>
+        <a href="#deploy">部署</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <p class="hero-badge">开源 · Linux 多发行版 · 私有化部署</p>
+        <h1>把 AI 装进终端<br>把编排装进服务</h1>
+        <p class="hero-sub">
+          <strong>ai-service</strong> 提供对话、ReAct 工具编排、诊断网关与 MCP 集成；
+          <strong>ai-agent</strong> 是一款终端原生 TUI Agent，在沙箱里替你执行命令。
+          一套套件，Ubuntu / Debian / Rocky / OpenCloudOS 一键部署。
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#quickstart">快速开始</a>
+          <a class="btn btn-ghost" href="https://github.com/tuxbuddy/ai-service">GitHub</a>
+        </div>
+        <div class="hero-stats">
+          <div><b>2</b><span>组件</span></div>
+          <div><b>3</b><span>内置二进制</span></div>
+          <div><b>5+</b><span>支持发行版</span></div>
+          <div><b>0</b><span>前端构建依赖</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 产品矩阵 -->
+    <section id="products" class="section">
+      <div class="container">
+        <h2>产品矩阵</h2>
+        <p class="section-sub">一个服务端，一个终端端，开箱即用。</p>
+        <div class="cards two">
+          <article class="card">
+            <div class="card-icon">⌘</div>
+            <h3>ai-service</h3>
+            <p class="muted">AI 对话与工具编排服务</p>
+            <ul>
+              <li>ReAct 循环编排，工具调用可确认、可审计</li>
+              <li>内置 diaglite 诊断网关（任务/RAG/ansible·manage·tms 后端）与 diagagent 多轮诊断</li>
+              <li>MCP stdio 客户端、技能（skills）发现注入</li>
+              <li>OpenAI 兼容上游；SQLite 默认，可选 MySQL/Redis</li>
+            </ul>
+          </article>
+          <article class="card">
+            <div class="card-icon">▸</div>
+            <h3>ai-agent</h3>
+            <p class="muted">终端原生 TUI Agent</p>
+            <ul>
+              <li>Bubble Tea TUI + PTY，会话滚动回看、面板式交互</li>
+              <li>命令在沙箱内执行（bubblewrap / landlock / seccomp）</li>
+              <li>权限模型、子代理委派、结构化记忆</li>
+              <li>按 /etc/os-release 自动适配 apt / dnf / yum 指引</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 核心能力 -->
+    <section id="features" class="section alt">
+      <div class="container">
+        <h2>核心能力</h2>
+        <p class="section-sub">为运维与研发场景打磨的工程化细节。</p>
+        <div class="cards three">
+          <div class="card"><h4>安全的命令执行</h4><p>沙箱 + 权限模型 + 工具确认流，高危操作先过人。</p></div>
+          <div class="card"><h4>免 SSH 诊断</h4><p>manage 执行后端经管控面 agent 通道下发，无需分发私钥。</p></div>
+          <div class="card"><h4>MCP 集成</h4><p>兼容 Claude Desktop mcp.json，工具以 <code>{server}_{tool}</code> 注册。</p></div>
+          <div class="card"><h4>技能系统</h4><p>Markdown + 可执行脚本的技能目录，自动发现并注入系统提示。</p></div>
+          <div class="card"><h4>多发行版</h4><p>amd64/arm64 静态构建，deb/rpm 打包与安装脚本双通道。</p></div>
+          <div class="card"><h4>可私有化</h4><p>全部组件跑在你自己的机器上，数据不出域。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 架构 -->
+    <section id="architecture" class="section">
+      <div class="container">
+        <h2>架构</h2>
+        <div class="diagram">
+          <div class="diagram-row">
+            <div class="node user">终端用户</div>
+            <div class="arrow">→</div>
+            <div class="node agent">ai-agent<br><small>TUI · 沙箱 · MCP · 技能</small></div>
+            <div class="arrow">⇄</div>
+            <div class="node service">ai-service<br><small>:18000 · ReAct 编排 · 会话</small></div>
+          </div>
+          <div class="diagram-row">
+            <div class="spacer"></div>
+            <div class="arrow">↓</div>
+            <div class="node sub">LLM 上游（OpenAI 兼容）</div>
+            <div class="arrow">↓</div>
+            <div class="node sub">diaglite :8787<br><small>任务网关 · RAG</small></div>
+          </div>
+          <div class="diagram-row">
+            <div class="spacer"></div>
+            <div class="arrow">↓</div>
+            <div class="node sub">manage 管控面 / ansible / tms</div>
+            <div class="arrow">↓</div>
+            <div class="node sub">目标机 agent 通道</div>
+          </div>
+        </div>
+        <p class="muted center">LLM 上游、管控面、诊断后端均可插拔；不配置即关闭，运行时不拨号。</p>
+      </div>
+    </section>
+
+    <!-- 快速开始 -->
+    <section id="quickstart" class="section alt">
+      <div class="container">
+        <h2>快速开始</h2>
+        <p class="section-sub">三条命令跑起来。</p>
+
+        <h3>1 · Compose 部署服务端</h3>
+        <div class="code"><div class="code-bar">服务端（ai-service + diaglite + 产品站）<button class="copy" data-copy="cd ai/docker
+cp .env.example .env
+vim .env   # 设置 LLM_API_KEY / AUTH_JWT_SECRET
+docker compose up -d">复制</button></div>
+<pre>cd ai/docker
+cp .env.example .env
+vim .env   # 设置 LLM_API_KEY / AUTH_JWT_SECRET
+docker compose up -d</pre></div>
+
+        <h3>2 · 安装终端 Agent</h3>
+        <div class="code"><div class="code-bar">目标机（Linux amd64/arm64）<button class="copy" data-copy="sudo bash scripts/install-agent.sh
+ai-agent">复制</button></div>
+<pre>sudo bash scripts/install-agent.sh
+ai-agent</pre></div>
+
+        <h3>3 · Kubernetes</h3>
+        <div class="code"><div class="code-bar">Helm<button class="copy" data-copy="helm install ai k8s/ai \
+  --set secrets.authJwtSecret=$(openssl rand -hex 32) \
+  --set secrets.llmApiKey=sk-xxx \
+  --set secrets.diagliteApiToken=$(openssl rand -hex 16)">复制</button></div>
+<pre>helm install ai k8s/ai \
+  --set secrets.authJwtSecret=$(openssl rand -hex 32) \
+  --set secrets.llmApiKey=sk-xxx \
+  --set secrets.diagliteApiToken=$(openssl rand -hex 16)</pre></div>
+      </div>
+    </section>
+
+    <!-- 部署选项 -->
+    <section id="deploy" class="section">
+      <div class="container">
+        <h2>部署选项</h2>
+        <div class="cards three">
+          <div class="card"><h4>Docker Compose</h4><p>单机起全套；MySQL/Redis/diag 以 profile 按需启用。</p><a class="link" href="docs/deploy-docker.md">文档 →</a></div>
+          <div class="card"><h4>systemd</h4><p>裸机/虚机安装脚本 + 加固过的单元文件（NoNewPrivileges/ProtectSystem）。</p><a class="link" href="docs/deploy-systemd.md">文档 →</a></div>
+          <div class="card"><h4>Kubernetes</h4><p>Helm chart：Ingress/持久化/密钥校验，MySQL 与 Redis 可选内附。</p><a class="link" href="docs/deploy-k8s.md">文档 →</a></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section alt">
+      <div class="container">
+        <h2>FAQ</h2>
+        <details><summary>LLM 上游必须用 OpenAI 吗？</summary><p>不需要。任何 OpenAI 兼容的 <code>/v1/chat/completions</code> 服务都可以，改 <code>llm.base_url</code> 与 <code>model</code> 即可。</p></details>
+        <details><summary>诊断脚本怎么发到目标机？免 SSH 吗？</summary><p>执行后端选 <code>manage</code> 时经 manage-service 的 agent 通道投递（TCP 帧 + mTLS 推送或 HTTP 拉取），免 SSH、免私钥分发；传统 SSH 场景仍可用 <code>ansible</code> 后端。</p></details>
+        <details><summary>数据存在哪里？</summary><p>默认 SQLite（compose 卷 / PVC），可选 MySQL/Redis。全部组件可完全私有化部署，数据不出域。</p></details>
+        <details><summary>支持 macOS / Windows 吗？</summary><p>不支持。产品定位 Linux 服务器多发行版（amd64/arm64），发布物与 CI 均只覆盖 Linux。</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>TuxBuddy AI · <a href="https://github.com/tuxbuddy/ai-service">ai-service</a> · <a href="https://github.com/tuxbuddy/ai-agent">ai-agent</a> · <a href="https://github.com/tuxbuddy/manage/tree/main/ai">deploy</a></p>
+    </div>
+  </footer>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

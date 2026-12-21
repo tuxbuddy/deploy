@@ -1,0 +1,24 @@
+[Unit]
+Description=AI Service (chat & tool orchestration)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ai
+Group=ai
+WorkingDirectory=/var/lib/ai-service
+EnvironmentFile=-/etc/ai-service/ai-service.env
+ExecStart=__BIN_DIR__/ai-service
+Restart=on-failure
+RestartSec=5
+# SSE 长流：优雅关停给足预算
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ai-service
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
