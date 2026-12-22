@@ -101,9 +101,9 @@ Manage 可独立运行。TuxBuddy 在 `tuxbuddy/ark` 独立维护轻量 CMDB，�
 
 ### 可选部署
 
-使用包含摘要接口的 manage-service 与 manage-frontend，配合 Ark v0.3.0（`35adc5f`）；第二轮验证的 manage-service 为 `be9944c`、manage-frontend `a20a683`、ai-service `52ecc62`。首批验证为 Ark v0.2.0（`c815e9e`）与 manage-service `09b4330`、manage-frontend `a20a683`。对照镜像源码确认能力，原组合发行版没有这些新增接口。
+2026-12-22 在 20 环境以 manage-service `4ab1721`、manage-frontend `3eedc0f` 和 Ark `c15748c` 验证了[双向单点登录和部门权限](20-zeus-sso.md)。此前使用包含摘要接口的 manage-service 与 manage-frontend，配合 Ark v0.3.0（`35adc5f`）；第二轮验证的 manage-service 为 `be9944c`、manage-frontend `a20a683`、ai-service `52ecc62`。首批验证为 Ark v0.2.0（`c815e9e`）与 manage-service `09b4330`、manage-frontend `a20a683`。对照镜像源码确认能力，原组合发行版没有这些新增接口。
 
-- Ark 用独立的 `read` 账号读取项目、项目下的集群和主机清单，默认每 5 分钟同步一次。按 Ark 仓库 `docs/kubernetes.md` 备份并核对首次来源绑定，指定 `ARK_MANAGE_SOURCE` 和 `ARK_CONTEXT_PROJECTS` 白名单。Ark 控制台的登录用户可维护全库，在 Zeus 侧限制准入。
+- Ark 用独立的 `read` 账号读取项目、项目下的集群和主机清单，默认每 5 分钟同步一次。按 Ark 仓库 `docs/kubernetes.md` 备份并核对首次来源绑定，指定 `ARK_MANAGE_SOURCE` 和 `ARK_CONTEXT_PROJECTS` 白名单。Ark 控制台的登录用户可维护全库。请在 Zeus 限制客户端准入，或用 `ARK_OIDC_ALLOWED_SUBJECTS` 按 Zeus 用户编号限制维护人员。Manage 顶栏入口的可见性不决定 Ark 权限。
 - 在 manage-service 配置 `ARK_CONTEXT_URL`（Ark 服务根地址）、`ARK_CONTEXT_SOURCE`（与 Ark 来源相同）和 `ARK_CONTEXT_TOKEN`（与 Ark 同一专用随机令牌，至少 32 字节）。只在受保护的服务网络或 HTTPS 上传输。保密配置在部署时注入，浏览器、Agent 和 AI 服务均无需持有凭据。
 - Compose 读取上述三个环境变量。Helm 从同命名空间已有 Secret 引用令牌，可用以下 values 片段。自建清单用 `secretKeyRef` 注入令牌。
 

@@ -71,6 +71,27 @@ sed -e '/proxy_request_buffering off;/d' "$NGX_TMP/nginx/manage-console.conf" \
 expect_fail "漂移闸拦截丢失 proxy_request_buffering" "proxy_request_buffering off" \
     bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
 build_nginx_sandbox
+# 用 Nginx 变量字面量模拟代理转发时丢失端口。
+# shellcheck disable=SC2016
+sed -e 's/Host \$http_host;/Host $host;/' "$NGX_TMP/k8s/base/manage-console.nginx.conf" \
+    > "$NGX_TMP/k8s/base/manage-console.nginx.conf.new" \
+    && mv "$NGX_TMP/k8s/base/manage-console.nginx.conf.new" "$NGX_TMP/k8s/base/manage-console.nginx.conf"
+expect_fail "漂移闸拦截丢失 OIDC 回调端口" "proxy_set_header Host \$http_host;" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+build_nginx_sandbox
+# shellcheck disable=SC2016
+sed -e 's/\$request_method \$uri \$server_protocol/$request/' "$NGX_TMP/k8s/base/manage-console.nginx.conf" \
+    > "$NGX_TMP/k8s/base/manage-console.nginx.conf.new" \
+    && mv "$NGX_TMP/k8s/base/manage-console.nginx.conf.new" "$NGX_TMP/k8s/base/manage-console.nginx.conf"
+expect_fail "漂移闸拦截记录回调查询串" "排除 OIDC 查询参数" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+build_nginx_sandbox
+sed -e '/access_log .* manage_panel;/d' "$NGX_TMP/nginx/manage-panel.conf.tmpl" \
+    > "$NGX_TMP/nginx/manage-panel.conf.tmpl.new" \
+    && mv "$NGX_TMP/nginx/manage-panel.conf.tmpl.new" "$NGX_TMP/nginx/manage-panel.conf.tmpl"
+expect_fail "漂移闸拦截面板继承宿主机默认日志" "排除 OIDC 查询参数" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+build_nginx_sandbox
 printf '# drift\n' >> "$NGX_TMP/k8s/manage/files/manage-console.conf"
 expect_fail "漂移闸拦截 chart 副本漂移" "逐字节一致" \
     bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"

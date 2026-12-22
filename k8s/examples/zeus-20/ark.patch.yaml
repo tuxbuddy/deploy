@@ -1,0 +1,30 @@
+# Strategic merge patch for Ark. Leave the existing data volume and sync settings in place.
+spec:
+  template:
+    spec:
+      hostAliases:
+        - ip: "10.10.10.20"
+          hostnames:
+            - zeus.10.10.10.20.nip.io
+      volumes:
+        - name: zeus-trust
+          configMap:
+            name: zeus-trust
+      containers:
+        - name: ark
+          volumeMounts:
+            - name: zeus-trust
+              mountPath: /app/zeus-trust
+              readOnly: true
+          env:
+            - {name: ARK_ORIGIN, value: "https://ark.10.10.10.20.nip.io:30743"}
+            - {name: ARK_MANAGE_CONSOLE_ORIGIN, value: "https://manage.10.10.10.20.nip.io:30743"}
+            - {name: ARK_OIDC_ISSUER, value: "https://zeus.10.10.10.20.nip.io:30743"}
+            - {name: ARK_OIDC_CLIENT_ID, value: "tuxbuddy-ark"}
+            - name: ARK_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: ark-oidc
+                  key: ARK_OIDC_CLIENT_SECRET
+            - {name: ARK_OIDC_TRANSPORT_ORIGIN, value: ""}
+            - {name: SSL_CERT_FILE, value: "/app/zeus-trust/zeus.crt"}

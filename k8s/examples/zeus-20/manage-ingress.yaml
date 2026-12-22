@@ -1,0 +1,40 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: manage-tls
+  namespace: manage
+spec:
+  secretName: manage-tls
+  commonName: manage.10.10.10.20.nip.io
+  dnsNames:
+    - manage.10.10.10.20.nip.io
+  duration: 2160h
+  renewBefore: 360h
+  issuerRef:
+    name: zeus-selfsigned
+    kind: ClusterIssuer
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: manage-console
+  namespace: manage
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [manage.10.10.10.20.nip.io]
+      secretName: manage-tls
+  rules:
+    - host: manage.10.10.10.20.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: manage-frontend
+                port:
+                  name: http

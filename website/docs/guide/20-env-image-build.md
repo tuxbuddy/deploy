@@ -2,6 +2,8 @@
 
 20 环境（prod-home）在 2026-12-21 出现 `registry-1.docker.io` 与 `proxy.golang.org` 超时、仅 `goproxy.cn` 与 `docker.m.daocloud.io` 可达的网络状况。本文记录当时实际用于构建、发布 ark / manage-service / ai-service 镜像的步骤，以及快照、滚动升级、回滚与复核流程。部署记录见 [20-deploy-log.md](20-deploy-log.md)。
 
+20 环境从 2026-12-22 起使用 [Manage 与 Ark 的 Zeus 单点登录](20-zeus-sso.md)。升级前端前核对 `VITE_AUTH_MODE=cookie` 和 `VITE_ARK_CONSOLE_ORIGIN`，保留两个应用的证书信任、客户端 Secret 引用和原始 Host 端口。升级后按手册复测。
+
 ## 1. 交付前确认网络与基础镜像
 
 - `curl -m 8 https://registry-1.docker.io/v2/` 超时 ⇒ Docker Hub 不可达；`curl -m 8 https://docker.m.daocloud.io/v2/` 返回 401 属正常（可拉取）。
@@ -61,6 +63,7 @@ docker buildx build --platform linux/arm64 -t $REG/ai-service:ark-<sha> --push /
 
 - push 末尾会打印 `<repo>:<tag>@sha256:<digest>`，把 digest 记下来用于下一步（也可 `docker image inspect <repo>:<tag> --format '{{index .RepoDigests 0}}'`）。
 - 命令里用 `--platform linux/arm64`；不加平台参数时 Docker Desktop（arm64 主机）默认也会产出 arm64。
+- 增量重建（2026-12-22 manage-service 修复采用，最省事）：从 Harbor 拉现网镜像 digest 作基础层（自带 alpine/ca-certificates/tzdata/configs 与 ENV/CMD），只在构建上下文里 `FROM 10.10.10.253:50080/tuxbuddy/<name>@sha256:<当前 digest>` + `COPY <binary> <原路径>`，`docker buildx build --platform linux/arm64 -t $REG/<name>:<tag> --push` 即可；不依赖 Docker Hub 基础镜像或 apk 网络，前提是本次只换二进制、配置未变。
 
 ## 4. 升级前快照
 

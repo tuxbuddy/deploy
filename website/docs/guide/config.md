@@ -45,8 +45,8 @@
 | `AUTH_SESSION_JWT_CACHE_TTL_SEC` | 300 | Cookie 会话内部透传 JWT 的复用窗口（秒）；0 = 每请求现签（旧行为）；吊销会话即失效 |
 
 > 启用 OIDC 前：① `auth.cookie.enabled=true`，manage-frontend 以 `VITE_AUTH_MODE=cookie` 构建；
-> ② zeus 侧登记回调/登出中转/back-channel 地址并注入 `AUTH_OIDC_CLIENT_SECRET`；
-> ③ 完整清单、迁移与验收步骤见 `TuxBuddy/docs/specs/2026-12-18-zeus-oidc-rollout-runbook.md`。
+> ② 在 Zeus 登记登录与登出回调并注入 `AUTH_OIDC_CLIENT_SECRET`。仅在可投递时登记后端登出通知。
+> ③ 参见[20 环境的双应用示例](20-zeus-sso.md)和[登录与迁移手册](https://github.com/tuxbuddy/TuxBuddy/blob/main/docs/specs/2026-12-18-zeus-oidc-rollout-runbook.md)。
 
 ### Agent 相关监听器
 

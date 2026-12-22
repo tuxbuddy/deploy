@@ -8,17 +8,18 @@
 | --- | --- |
 | kubectl context | `prod-home`（`https://10.10.10.20:6443`），7 个节点均为 arm64（rpi4/rpi5/rk3566） |
 | 命名空间 | `manage`（Manage 套件）、`ark`（Ark）、`zeus`（统一身份） |
-| 控制台入口 | `http://10.10.10.20:30999/`（manage-frontend，NodePort 30999） |
+| 控制台入口 | [Manage HTTPS](https://manage.10.10.10.20.nip.io:30743/#/manage/login) 支持 Zeus 和本地登录。`http://10.10.10.20:30999/` 保留本地登录 |
 | manage-service | NodePort `30998` → `18080`；`/health` 返回 `{"code":0,...}` |
 | ai-service | ClusterIP `ai-service.manage.svc:18000`（前端经 manage-service `/api/v2/ai/*` 代理） |
 | Ark 入口 | `https://ark.10.10.10.20.nip.io:30743/`（Traefik NodePort 30743，自签证书由 cert-manager 签发） |
-| Zeus issuer | `http://10.10.10.11:30892`；Ark 另配 `ARK_OIDC_TRANSPORT_ORIGIN=https://zeus.10.10.10.20.nip.io` + hostAliases + `SSL_CERT_FILE` |
+| Zeus issuer | `https://zeus.10.10.10.20.nip.io:30743`，两应用都使用 `hostAliases` 和 `SSL_CERT_FILE`。配置见[单点登录手册](20-zeus-sso.md) |
 | 镜像仓库 | Harbor `10.10.10.253:50080/tuxbuddy/*`（HTTP；daemon 已配 insecure-registries） |
 | 数据 | manage: SQLite `/data/app.db`（PVC `manage-data`）；Ark: SQLite `/app/data/ark.db`（PVC `ark-data` 2Gi，单副本 Recreate） |
 | 部门 / 环境 / 主机 | 1 个部门「20集群」（id 1）、1 个环境 `k3s20`（id 1）、7 台主机（id 1–7） |
 | Ark 同步 | `ARK_MANAGE_SOURCE=prod-home`、`ARK_SYNC_INTERVAL=5m`、`ARK_CONTEXT_PROJECTS=1` |
 | 归属摘要开关 | manage-service `ARK_CONTEXT_URL=http://ark.ark.svc.cluster.local`、`ARK_CONTEXT_SOURCE=prod-home`；两端 `ARK_CONTEXT_TOKEN` 分别引用各自命名空间的 Secret `ark-context-v1`（键 `token`） |
-| Ark OIDC 客户端 | Zeus `sso.clients` 的 `tuxbuddy-ark`（两个 redirect_uri：`https://ark.10.10.10.20.nip.io:30743/api/v1/auth/oidc/callback` 与 `.../logout/callback`）；两端密钥 `ark/ark-oidc` ↔ `zeus/ark-oidc-client` |
+| Manage OIDC 客户端 | `tuxbuddy-manage`，`manage/manage-oidc` ↔ `zeus/manage-oidc-client` |
+| Ark OIDC 客户端 | `tuxbuddy-ark`，`ark/ark-oidc` ↔ `zeus/ark-oidc-client` |
 | 只读采集账号 | Manage 服务账号 `ark-cmdb`（id 1，read，不设过期），密钥 `ark/ark-manage` |
 
 ## 2026-12-21 第一轮：Ark v0.2.0 接入（单部门试运行）
@@ -63,6 +64,16 @@
   - 删除 Pod 二次启动：`01:15:25.014 database connected` → `01:15:25.541 server ready`（0.53s，Pod ready 7s），一次性修复已跳过；
   - `/health` 200；镜像 digest 与 `startupProbe` 已核对。
 - 回滚：把镜像改回 `.deploy-20/context-20261222/manage-service.json` 里的旧 digest `4c89f962…`（当时 `MIGRATION_MODE=skip`）；新版本只新增 `schema_data_repairs` 表（加法）。
+
+## 2026-12-22 Manage 与 Ark 双向登录验收
+
+- 在 `zeus/sso-bootstrap` 和 `zeus/sso` 保留 Ark 客户端，增加 Manage 客户端和 Secret 引用。两个应用共用 HTTPS issuer，各自使用授权码、PKCE S256、回调地址与本站 Cookie。未改动外部 Zeus 源仓。配置与回退步骤见[单点登录手册](20-zeus-sso.md)。
+- Manage 增加 `manage-tls`、`manage-console` Ingress 与 `zeus-trust`。保留现有 manage-service `4ab1721`、`MIGRATION_MODE=auto`、启动探针及 PVC。Nginx 保留原始 Host 端口，访问日志去掉查询串和来源页。
+- Manage 前端 `zeus-3eedc0f` 以 `sha256:6afec7e2daeb6f306892ccd4e675cab77c5785aad3129e6ae5f629a907481b2b` 上线，上一版本为 `sha256:68e60224826f121922c4ac51310e447813c444f50c0ef0d34541738a19c5a182`。
+- Ark `zeus-c15748c` 以 `sha256:f35660e07c56cf54f4c1ac38a7bb940bf7b5dad93e72714abe2d570512edcf6b` 上线，上一版本为 `sha256:755b68a7e7b406e640df902cd880a3b36fe82765811b03ead0745a0d8f6e499c`。启用控制台入口，沿用原有同步与归属配置。
+- 浏览器分别从两站开始，每轮一次 Zeus 口令登录，两站身份接口均返回 200。复核了深链、移动端、无部门提示和本地退出。统一退出后发起站返回 401，Zeus 再次要求登录，另一站已建立会话仍有效。内网未登记后端登出通知。
+- 本地管理员进入「业务归属」，接口返回 7 台主机，7 台都有环境关系，页面显示 `k3s20`。本地登录不会建立 Zeus 会话。临时身份与自动创建的 Manage 账号已清理。
+- 目前未设置 `ARK_OIDC_ALLOWED_SUBJECTS`，无部门权限的 Zeus 账号仍能直接进入 Ark。Ark 登录用户具有全库读写权限。扩大开放前需限定维护人员。
 
 ## 回滚与排查
 

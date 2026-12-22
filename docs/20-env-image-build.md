@@ -2,6 +2,8 @@
 
 20 环境（prod-home）在 2026-12-21 出现 `registry-1.docker.io` 与 `proxy.golang.org` 超时、仅 `goproxy.cn` 与 `docker.m.daocloud.io` 可达的网络状况。本文记录当时实际用于构建、发布 ark / manage-service / ai-service 镜像的步骤，以及快照、滚动升级、回滚与复核流程。部署记录见 [20-deploy-log.md](20-deploy-log.md)。
 
+20 环境从 2026-12-22 起使用 [Manage 与 Ark 的 Zeus 单点登录](20-zeus-sso.md)。升级前端前核对 `VITE_AUTH_MODE=cookie` 和 `VITE_ARK_CONSOLE_ORIGIN`，保留两个应用的证书信任、客户端 Secret 引用和原始 Host 端口。升级后按手册复测。
+
 ## 1. 交付前确认网络与基础镜像
 
 - `curl -m 8 https://registry-1.docker.io/v2/` 超时 ⇒ Docker Hub 不可达；`curl -m 8 https://docker.m.daocloud.io/v2/` 返回 401 属正常（可拉取）。

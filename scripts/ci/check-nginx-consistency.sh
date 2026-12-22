@@ -23,6 +23,7 @@ fail() { echo "漂移闸 FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
 # shellcheck disable=SC2016
 CRITICAL_LINES='proxy_pass http://manage_service;
 proxy_http_version 1.1;
+proxy_set_header Host $http_host;
 proxy_set_header Connection "";
 proxy_set_header X-Forwarded-Proto $upstream_proto;
 proxy_request_buffering off;'
@@ -72,6 +73,19 @@ fi
 check_api_block "$BASE/nginx/manage-console.conf"
 check_api_block "$BASE/k8s/base/manage-console.nginx.conf"
 check_api_block "$BASE/nginx/manage-panel.conf.tmpl"
+
+# OIDC 回调的 code / state 和来源页不写入控制台访问日志。Chart 副本已由 cmp 校验。
+# shellcheck disable=SC2016
+for config in "$BASE/nginx/manage-console.conf" "$BASE/k8s/base/manage-console.nginx.conf" "$BASE/nginx/manage-panel.conf.tmpl"; do
+    log_name=main
+    if [ "$config" = "$BASE/nginx/manage-panel.conf.tmpl" ]; then log_name=manage_panel; fi
+    log_format="$(sed -n "/^[[:space:]]*log_format $log_name /,/;$/p" "$config")"
+    if ! grep -Eq "^[[:space:]]*access_log [^ ]+ $log_name;" "$config" ||
+        ! grep -Fq '"$request_method $uri $server_protocol"' <<< "$log_format" ||
+        grep -Eq '\$(request([^_a-zA-Z0-9]|$)|request_uri|args|query_string|http_referer)' <<< "$log_format"; then
+        fail "$config 的访问日志须保留请求路径并排除 OIDC 查询参数和来源页"
+    fi
+done
 
 # 3) 渲染出的面板容器路径（与 install-panel.sh render_panel_nginx 的 docker 模式参数一致：
 #    listen 80 / 上游 manage-service:18080 / 静态根 /usr/share/nginx/html）

@@ -16,6 +16,10 @@
 
 组件开关打开后自动接线：`DB_*` 指向集群内 MySQL、`CLICKHOUSE_URL` 指向集群内 ClickHouse，无需手工对环境变量。推荐把参数写进 values 文件而不是散落在命令行（可重复、可审计）。
 
+## prod-home 的 HTTPS 入口
+
+[20 环境的 Manage 与 Ark 单点登录](20-zeus-sso.md)提供已有 Deployment 的补丁、证书与客户端配置。该环境保留 NodePort 本地登录，使用两个独立的 Zeus 客户端，尚未登记后端登出通知。
+
 ## k3s43 离线环境的 Kustomize 配置
 
 使用 `k8s/overlays/k3s43` 渲染 43 环境，先运行 `python3 scripts/ci/check-k3s43.py`（需要 kubectl 和 PyYAML）。该检查仅在本地渲染。单独渲染 `k8s/base` 仍是 SQLite 单副本，不能用于更新已切换至 PostgreSQL 的环境。

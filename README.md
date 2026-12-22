@@ -52,6 +52,8 @@ docker compose up -d
 
 ## 快速开始（Kubernetes）
 
+已有 Manage 和 Ark 的环境可参考[使用 Zeus 单点登录](docs/20-zeus-sso.md)，其中包括两个客户端、HTTPS 入口、权限边界和匿名检查。
+
 ```bash
 # 集群可拉取镜像后（helm 3.8+）：
 cp k8s/manage/values.yaml my-values.yaml   # 至少设置 secrets.* 三项（或改用 existingSecret）
