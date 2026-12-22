@@ -2149,4 +2149,14 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - manage-frontend（`b581d54` / `9bd13a1`，已 rebase 至远端 `d133792`）：AI 对话流结束时冲刷 TextDecoder 并处理末尾无换行的 SSE 事件，避免 done/session 事件丢失；`usePolling` 增加代际号，stop/restart 后在途请求返回不再回写失败态或误触发 onExhausted。全量 `npm run test`（89 文件 / 694 用例）与 `npm run typecheck` 通过；`release-frontend.sh` 发布 `9bd13a1`（镜像 config `sha256:0099f300…`），线上入口 `assets/index-3ebb6e22.js`、标记 chunk `ChatToastHost-91cc84b8.js` 校验通过；基线已更新。
 - 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health commit=a8bf181；前端入口 `assets/index-3ebb6e22.js`；admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 4 分钟四组件日志 ERROR/FATAL/panic 均为 0；三组件代码已推送远端 main。
 
+## 2026-12-22 拉取最新代码后的迭代测试与改进（agent 639e9c2 / ai 98a590e / frontend c085838）
+
+- 基线同步：主业务四仓均与远端 main 一致（manage-service `8f00423`、manage-agent `4f9b27d`、ai-service `a8bf181`、manage-frontend `9bd13a1`）；根仓库 `manage` 与部署仓先 fast-forward 到 `68e7396`。四组件全量测试与前端类型检查、Go vet 均通过（前端 89 文件 / 694 用例）。
+- 迭代发现并修复：
+  - ai-service（`98a590e`）：`SSETransport.connectOnce` 此前持有互斥锁期间调用 `waitForEndpoint` 再次加锁，导致 MCP SSE 连接必死锁且 `Close` 无法取消；改为拨号/等待阶段不持锁、在写入 resp/frames 与设置 connected/postURL 时加锁，`Close` 可取消并关闭迟到响应体；补 SSE 连接/Send/Close 与关闭取消测试。全量 `go test ./...` 与 `-race ./internal/app/mcp/...` 通过。
+  - manage-agent（`639e9c2`）：`UploadArtifact` 在请求构造失败时已启动流式写入协程并泄漏管道；改为先构造请求再启动协程、失败关闭管道并在整个函数关闭 reader；补测试验证失败时不消费源 reader。全量 `go test ./...` 通过。
+  - manage-frontend（`c085838`）：`downloadFile` 点击后同步 `revokeObjectURL` 在 Safari/iOS 可能取消下载；改为延迟 1s 释放并补测试。全量 `npm run test`（90 文件 / 695 用例）与 `npm run typecheck` 通过。
+- 发布：manage-agent 备份 `.deploy-state/agent-image-before-639e9c2.tgz` / `agent-release-before-639e9c2.json`，镜像 config `sha256:3d7b330a…`，三节点 Pod 同 imageID `sha256:e0393fe5…`、版本 0.5.0；ai-service 发布 `0.2.0+98a590e`（镜像 config `sha256:445a376b…`），health commit=98a590e；manage-frontend 发布 `c085838`（镜像 config `sha256:fe12d529…`），线上入口 `assets/index-21c68491.js`，标记 chunk `ChatToastHost-407bf876.js` 校验通过；三组件基线已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health status=ok、commit=98a590e；admin 登录成功，`/api/v1/projects` total=1、`/api/v1/agents` total=35、OIDC enabled=true（issuer zeus）；近 4 分钟四组件日志 ERROR/FATAL/panic 为 0；三组件代码已推送远端 main。
+
 
