@@ -15,9 +15,10 @@
 | Zeus issuer | `https://zeus.10.10.10.20.nip.io:30743`，两应用都使用 `hostAliases` 和 `SSL_CERT_FILE`。配置见[单点登录手册](20-zeus-sso.md) |
 | 镜像仓库 | Harbor `10.10.10.253:50080/tuxbuddy/*`（HTTP；daemon 已配 insecure-registries） |
 | 数据 | manage: SQLite `/data/app.db`（PVC `manage-data`）；Ark: SQLite `/app/data/ark.db`（PVC `ark-data` 2Gi，单副本 Recreate） |
-| 部门 / 环境 / 主机 | 1 个部门「20集群」（id 1）、1 个环境 `k3s20`（id 1）、7 台主机（id 1–7） |
+| 部门 / 环境 / 主机 | 平台运维部（id 1）下的 `k3s20`（id 1）有 7 台实机。应用研发部（id 3）下的研发联调（id 4）无主机 |
 | Ark 同步 | `ARK_MANAGE_SOURCE=prod-home`、`ARK_SYNC_INTERVAL=5m`、`ARK_CONTEXT_PROJECTS=1` |
 | 归属摘要开关 | manage-service `ARK_CONTEXT_URL=http://ark.ark.svc.cluster.local`、`ARK_CONTEXT_SOURCE=prod-home`；两端 `ARK_CONTEXT_TOKEN` 分别引用各自命名空间的 Secret `ark-context-v1`（键 `token`） |
+| Ark 部门授权与退出 | `ARK_AUTHORIZATION=manage`，两侧分别引用所在命名空间的 `ark-access-v1`，键为 `access-token` 和 `logout-key` |
 | Manage OIDC 客户端 | `tuxbuddy-manage`，`manage/manage-oidc` ↔ `zeus/manage-oidc-client` |
 | Ark OIDC 客户端 | `tuxbuddy-ark`，`ark/ark-oidc` ↔ `zeus/ark-oidc-client` |
 | 只读采集账号 | Manage 服务账号 `ark-cmdb`（id 1，read，不设过期），密钥 `ark/ark-manage` |
@@ -65,7 +66,7 @@
   - `/health` 200；镜像 digest 与 `startupProbe` 已核对。
 - 回滚：把镜像改回 `.deploy-20/context-20261222/manage-service.json` 里的旧 digest `4c89f962…`（当时 `MIGRATION_MODE=skip`）；新版本只新增 `schema_data_repairs` 表（加法）。
 
-## 2026-12-22 Manage 与 Ark 双向登录验收
+## 2026-12-22 首轮双向登录验收（已由下方部门授权与统一退出版本替代）
 
 - 在 `zeus/sso-bootstrap` 和 `zeus/sso` 保留 Ark 客户端，增加 Manage 客户端和 Secret 引用。两个应用共用 HTTPS issuer，各自使用授权码、PKCE S256、回调地址与本站 Cookie。未改动外部 Zeus 源仓。配置与回退步骤见[单点登录手册](20-zeus-sso.md)。
 - Manage 增加 `manage-tls`、`manage-console` Ingress 与 `zeus-trust`。保留现有 manage-service `4ab1721`、`MIGRATION_MODE=auto`、启动探针及 PVC。Nginx 保留原始 Host 端口，访问日志去掉查询串和来源页。
@@ -73,16 +74,55 @@
 - Ark `zeus-c15748c` 以 `sha256:f35660e07c56cf54f4c1ac38a7bb940bf7b5dad93e72714abe2d570512edcf6b` 上线，上一版本为 `sha256:755b68a7e7b406e640df902cd880a3b36fe82765811b03ead0745a0d8f6e499c`。启用控制台入口，沿用原有同步与归属配置。
 - 浏览器分别从两站开始，每轮一次 Zeus 口令登录，两站身份接口均返回 200。复核了深链、移动端、无部门提示和本地退出。统一退出后发起站返回 401，Zeus 再次要求登录，另一站已建立会话仍有效。内网未登记后端登出通知。
 - 本地管理员进入「业务归属」，接口返回 7 台主机，7 台都有环境关系，页面显示 `k3s20`。本地登录不会建立 Zeus 会话。临时身份与自动创建的 Manage 账号已清理。
-- 目前未设置 `ARK_OIDC_ALLOWED_SUBJECTS`，无部门权限的 Zeus 账号仍能直接进入 Ark。Ark 登录用户具有全库读写权限。扩大开放前需限定维护人员。
+- 该轮尚未启用 Ark 的部门授权，准入用户可以维护全库。下方版本已改为按 Manage 账号及部门校验。
 
 ## 2026-12-22 业务归属页面与分页修正
 
 - 只更新 manage-frontend 到 `zeus-d36b82f`，部署摘要 `sha256:13d4b8d17ed7ad6b03ca9a73f5d9e26724cc07c4933651dd2d7bd5f77a5a6016`。上一版为 `zeus-3eedc0f`，摘要见上节。后端、Ark、Zeus 和数据卷保持原状。
 - 业务归属按当前页区分资料待确认、同步待处理和受限或不可用。翻页后向 Manage 查询新页，避免分页器显示第二页却重复加载第一页。通过 51 台模拟主机检查批量归属请求分别只有 50 和 1 个编号。手机端按主机展示明细。
-- 现场数据共 7 台，均关联环境 `k3s20`。7 台均待确认应用和主机负责人，同步待处理 0 台，受限或不可用 0 台。已在桌面和手机宽度验证筛选、刷新和打开资产摘要。
+- 本轮验收时共 7 台，均关联环境 `k3s20`。7 台均待确认应用和主机负责人，同步待处理 0 台，受限或不可用 0 台。已在桌面和手机宽度验证筛选、刷新和打开资产摘要。
 - 切换时曾短时出现静态文件 404。待入口稳定后，分别通过 HTTP/1.1 和 HTTP/2 逐一核对 128 个控制台文件和 5 个 Ark 文件，均与构建一致。匿名登录检查和 `nginx -t` 通过。
 
+## 2026-12-22 部门授权与统一退出
+
+以下为本次 `linux/arm64` 镜像和 Deployment 修订号。保留存量 PVC、采集、反向摘要、Zeus 客户端及证书配置。密钥准备和回退边界见[接入说明](20-zeus-sso.md)。
+
+| 服务 | Harbor 标签 | 修订号 | 上线摘要 | 上一版摘要 |
+| --- | --- | --- | --- | --- |
+| manage-service | `access-1cb3342` | 17 | `sha256:9d2ce60382fe24610910c72653d3a07c7fedfcd1f092839813f040eeaac1a551` | `sha256:664d1b2d6aad032e555fd9e5e8dd4220ab97b5c3c7523de728564a88afe0da3c` |
+| ark | `access-78d0065` | 12 | `sha256:8d075b6f628271763cc5107e55d0f5dfb58227cde5a08fe68c1cf2578c4c4f0c` | `sha256:f35660e07c56cf54f4c1ac38a7bb940bf7b5dad93e72714abe2d570512edcf6b` |
+| manage-frontend | `access-c9448c1` | 11 | `sha256:3b7efb1652cb2b1082e9f696f1824e6926d4dc002d0a85b73eeee17724d2d09a` | `sha256:13d4b8d17ed7ad6b03ca9a73f5d9e26724cc07c4933651dd2d7bd5f77a5a6016` |
+
+- 按表中顺序发布，三个 Deployment 均为 1/1。检查 `nginx -t`，通过 HTTP/1.1 和 HTTP/2 分别比对 215 个控制台文件和 5 个 Ark 文件，与构建一致。
+- 临时账号从 Ark 进入，未绑定和已登录但无部门时均不能查阅资产。授予部门 1 成员后可读取 7 台主机，跨部门列表 403、详情 404。部门管理员可打开编辑器，空更新成功，不能操作全库同步。降级、撤销和停用在下一次请求生效。
+- 从两站分别统一退出，双方旧 Cookie 访问身份接口均返回 401，Zeus 再次要求登录。独立浏览器和本地口令会话保持有效。临时身份及授权已删除。前后两次 Ark SQLite 完整性校验均通过，11 条资产、7 条关系、115 条变更保持不变。
+
+## 2026-12-22 运行时升级与双部门验收
+
+Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下表依次升级，使用 Harbor `linux/arm64` 镜像摘要。保留已有采集、Zeus 客户端、本地管理员、持久卷和审计历史。
+
+| 服务 | Harbor 标签 | 修订号 | 上线摘要 | 上一版摘要 |
+| --- | --- | --- | --- | --- |
+| ark | `release-cec2049` | 13 | `sha256:a0e4db331b431016a99ceeaf67df6b4e58e0743b303ff25fac077a4e5b77055e` | `sha256:8d075b6f628271763cc5107e55d0f5dfb58227cde5a08fe68c1cf2578c4c4f0c` |
+| manage-frontend | `release-e45a095` | 12 | `sha256:ce2be973773ab0cc03c23b550e9d013d51635ad0c41ed29cc45da6b691bf48a8` | `sha256:3b7efb1652cb2b1082e9f696f1824e6926d4dc002d0a85b73eeee17724d2d09a` |
+| manage-frontend | `release-0a7775f` | 13 | `sha256:95dd7c9634e758b1c4567f95693e76a35f8f5456831bacd6cadca9f5773416b1` | `sha256:ce2be973773ab0cc03c23b550e9d013d51635ad0c41ed29cc45da6b691bf48a8` |
+
+### 控制台与镜像
+
+- Ark 使用 Alpine 3.25.1，继续以 UID 10001 运行。控制台使用 deploy `0a65219` 中的 Nginx 1.31.11 镜像配方与配置。`manage-nginx` 挂载的 `nginx.conf` 与仓库一致，SHA-256 为 `6e37700a61d49750dfa2d012c56833716e573a290344600d5c338c1d76756074`。
+- 前端拆分登录依赖，优化大文件分片准备与聊天历史合并，恢复两个组件测试文件。Chrome 从统一登录切换到本地登录时，所请求的 JS 和 CSS 逐文件 gzip 后合计由 476,641 降至 211,661 字节，减少 55.6%。这是同机对构建产物的比较，未计网络延迟。
+- 干净安装后 96 个文件的 741 个前端单测及 15 个浏览器用例通过。镜像中 156 组预压缩文件与原文一致。入口通过 HTTP/1.1 与 HTTP/2 分别比对 215 个控制台文件及 5 个 Ark 文件。抽查 gzip 响应、成功资源长期缓存、缺失资源 404 且 `no-store`，`nginx -t` 和回退补丁的服务端预检通过。
+
+### 可复核的业务结果
+
+- 保留原部门编号 1 和 7 台实机，部门改名为平台运维部。新增应用研发部及研发联调环境，不复制主机。`ARK_CONTEXT_PROJECTS=1` 仅允许已有实机的部门使用反向摘要，Ark 部门授权独立生效。
+- 新增或复用 3 个演示应用与 3 个演示负责人。平台运维部的 3 台主机关联集群监控，另 4 台关联边缘采集。应用研发部的发布验证关联研发联调环境。应用与负责人均标注「演示」，仅供试用。定时同步后 15 条在用资产、7 条托管关系、20 条人工关系。历史退役资产继续保留。
+- 使用四个非全局管理员的 Zeus 身份完成实测。运维管理员在研发部只读。研发管理员不能查询运维主机。运维成员只读，无部门账号查询被拒绝。Manage 桌面和手机均为 7 台已关联，资料待确认、同步待处理、受限或不可用均为 0。
+- 从两站分别发起统一退出，另一标签页刷新身份后退出，旧 Cookie 均返回 401，重新进入需在 Zeus 登录。四个演示账号保留供试用，口令仅在本机受限文件中交付。
+
 ## 回滚与排查
+
+回退控制台时同时核对对应的 `manage-nginx` 配置，`subPath` 挂载需重建 Pod。回退到独立授权旧镜像前，先收紧 Zeus 客户端准入或暂停 Ark 对外入口，避免开放全库访问。
 
 - 回滚镜像：把对应 Deployment 的镜像改回升级前快照里的 digest（`kubectl set image deploy/<name> <container>=<repo>@sha256:<旧 digest> -n <ns>`）；第二轮升级前的三份 Deployment JSON 在 `.deploy-20/context-20261221-2/`。
 - Ark 数据回滚：恢复 `ark-before.db` 前先缩容停同步（`kubectl scale deploy/ark -n ark --replicas=0`），恢复后确认人工编辑未丢失；第二轮新增的 `sync_batch` / `sync_batch_relation` 属加法迁移。

@@ -3,10 +3,10 @@ import { defaultTheme } from '@vuepress/theme-default'
 import { defineUserConfig } from 'vuepress'
 
 export default defineUserConfig({
-  // lightningcss（vite 默认压缩器）与 vuepress rc 主题 CSS 不兼容，关闭 CSS 压缩
   bundler: viteBundler({
     viteOptions: {
-      build: { cssMinify: false },
+      // Keep VuePress virtual modules inside the SSR bundle.
+      ssr: { noExternal: [/^@vuepress\//, /^vuepress(\/|$)/] },
     },
   }),
 
@@ -19,7 +19,6 @@ export default defineUserConfig({
 
   theme: defaultTheme({
     logo: '/logo.svg',
-    repo: 'tuxbuddy/deploy',
     navbar: [
       { text: '文档索引', link: '/guide/' },
       { text: '快速开始', link: '/guide/deploy-docker' },
@@ -32,7 +31,7 @@ export default defineUserConfig({
       '/': [
         {
           text: '入门',
-          children: [
+          items: [
             '/guide/',
             '/guide/quickstart',
             '/guide/deploy-docker',
@@ -43,11 +42,11 @@ export default defineUserConfig({
         },
         {
           text: '架构',
-          children: ['/guide/architecture', '/guide/relay'],
+          items: ['/guide/architecture', '/guide/relay'],
         },
         {
           text: '用户指南',
-          children: [
+          items: [
             '/user-guide/',
             '/user-guide/projects',
             '/user-guide/instances',
@@ -63,7 +62,7 @@ export default defineUserConfig({
         },
         {
           text: '参考',
-          children: [
+          items: [
             '/guide/config',
             '/reference/api-overview',
             '/reference/data-model',
@@ -73,11 +72,11 @@ export default defineUserConfig({
         },
         {
           text: '运维与开发',
-          children: ['/guide/runbook', '/guide/development'],
+          items: ['/guide/runbook', '/guide/development'],
         },
         {
           text: 'FAQ',
-          children: ['/guide/faq'],
+          items: ['/guide/faq'],
         },
       ],
     },

@@ -1,5 +1,5 @@
 ---
-home: true
+type: home
 heroImage: /logo.svg
 heroText: TuxBuddy Deploy
 tagline: 安装 Manage 控制台，接入 Ark CMDB，或单独部署 TuxBuddy AI

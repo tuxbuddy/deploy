@@ -68,7 +68,7 @@ helm -n manage status manage && kubectl -n manage get pods -w
 
 安装完成后 `helm` 会打印访问方式（NOTES）。`release` 名建议就叫 `manage`（资源名前缀，agent 与镜像源 URL 都基于它）。
 
-- service 数据（SQLite、物料、发布树）在 PVC `<release>-data` 上，默认 **1 副本 + Recreate 更新策略**（SQLite 单写者）。多副本（cluster 模式）见 [第 9 节](#9-hacluster-模式多副本)——外置数据库之前不要横向扩容。
+- service 数据（SQLite、物料、发布树）在 PVC `<release>-data` 上，默认 **1 副本 + Recreate 更新策略**（SQLite 单写者）。多副本（cluster 模式）见 [第 9 节](#_9-ha-cluster-模式-多副本)——外置数据库之前不要横向扩容。
 - 所有 PVC 带 `helm.sh/resource-policy: keep`：`helm uninstall` 不会删数据卷。
 - 配置修改请改仓库根 `configs/manage-service.yaml` / `nginx/manage-console.conf`，重跑同步脚本后 `helm upgrade`；nginx 上游服务名在模板里按 release 前缀动态替换，任何 release 名都可用。
 
