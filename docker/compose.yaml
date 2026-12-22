@@ -36,6 +36,9 @@ services:
       ARK_CONTEXT_URL: ${ARK_CONTEXT_URL:-}
       ARK_CONTEXT_SOURCE: ${ARK_CONTEXT_SOURCE:-}
       ARK_CONTEXT_TOKEN: ${ARK_CONTEXT_TOKEN:-}
+      ARK_ACCESS_TOKEN: ${ARK_ACCESS_TOKEN:-}
+      ARK_LOGOUT_KEY: ${ARK_LOGOUT_KEY:-}
+      ARK_CONSOLE_ORIGIN: ${ARK_CONSOLE_ORIGIN:-}
       CONFIG_PATH: /etc/manage/config.yaml
       DB_DRIVER: ${DB_DRIVER:-sqlite}
       DB_NAME: ${DB_NAME:-/data/app.db}

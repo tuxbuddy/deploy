@@ -13,6 +13,13 @@ map $http_x_forwarded_proto $upstream_proto {
     ""      $scheme;
 }
 
+# 发布切换时的临时 404 必须能重试，只有成功的静态资源可以长期缓存。
+map $status $manage_asset_cache {
+    default "no-store";
+    200     "public, max-age=31536000, immutable";
+    206     "public, max-age=31536000, immutable";
+    304     "public, max-age=31536000, immutable";
+}
 # upstream + keepalive：复用到 manage-service 的 TCP 连接（manage#26）。
 # 前提：location 级 proxy_http_version 1.1 + proxy_set_header Connection ""。
 upstream manage_service {
@@ -61,6 +68,20 @@ server {
         proxy_request_buffering off;
     }
 
+    # 旧 tRPC 契约：控制台旧页面（设置/项目信息、整机监控、用户管理等）直接请求
+    # 同源 /trpc.manage.*，必须反代到 manage-service；否则会落到静态站点的 SPA
+    # fallback，POST 直接被 nginx 405（此前就是这样，旧页面全部不可用）。
+    location /trpc. {
+        proxy_pass http://manage_service;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $upstream_proto;
+        proxy_set_header Connection "";
+        proxy_read_timeout 300s;
+    }
+
     # 公开镜像源（无 JWT；包体已压缩，关闭 gzip）
     location /repo/ {
         gzip off;
@@ -81,9 +102,8 @@ server {
     }
 
     location /assets/ {
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control $manage_asset_cache always;
         add_header X-Content-Type-Options "nosniff" always;
-        expires 1y;
         try_files $uri =404;
     }
 

@@ -52,18 +52,27 @@ else
     echo "skip: 无 shellcheck"
 fi
 
-echo "== nginx 五份配置 /api/ 漂移闸（check-nginx-consistency.sh，deploy#26）=="
+echo "== nginx 六份配置 /api/ 漂移闸（check-nginx-consistency.sh，deploy#26）=="
 # 必须在 sync 之前跑：sync 会 cp 覆盖 chart 副本，先跑才能拦下已提交的「源改了、
-# 副本忘了同步」漂移；正路径断言五份配置（含渲染出的面板容器 conf）关键指令一致。
-expect_ok "漂移闸：五份 /api/ 关键指令一致" bash scripts/ci/check-nginx-consistency.sh
+# 副本忘了同步」漂移；正路径断言六份配置（含渲染出的面板容器 conf）关键指令一致。
+expect_ok "漂移闸：六份 /api/ 关键指令一致" bash scripts/ci/check-nginx-consistency.sh
 # 负路径（沙箱副本）：丢指令 / 副本不同步必须红
 NGX_TMP="$(mktemp -d)"
-mkdir -p "$NGX_TMP/nginx" "$NGX_TMP/k8s/base" "$NGX_TMP/k8s/manage/files"
+mkdir -p "$NGX_TMP/frontend-context/nginx" "$NGX_TMP/nginx" "$NGX_TMP/k8s/base" "$NGX_TMP/k8s/manage/files"
 build_nginx_sandbox() {
+    cp frontend-context/nginx/manage-console.conf "$NGX_TMP/frontend-context/nginx/"
     cp nginx/manage-console.conf nginx/manage-panel.conf.tmpl "$NGX_TMP/nginx/"
     cp k8s/base/manage-console.nginx.conf "$NGX_TMP/k8s/base/"
     cp k8s/manage/files/manage-console.conf "$NGX_TMP/k8s/manage/files/"
 }
+build_nginx_sandbox
+printf '# drift\n' >> "$NGX_TMP/frontend-context/nginx/manage-console.conf"
+expect_fail "漂移闸拦截镜像内配置漂移" "逐字节一致" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
+build_nginx_sandbox
+sed '/no-store.*;/d' nginx/manage-panel.conf.tmpl > "$NGX_TMP/nginx/manage-panel.conf.tmpl"
+expect_fail "漂移闸拦截缓存临时 404" "no-store" \
+    bash scripts/ci/check-nginx-consistency.sh "$NGX_TMP"
 build_nginx_sandbox
 sed -e '/proxy_request_buffering off;/d' "$NGX_TMP/nginx/manage-console.conf" \
     > "$NGX_TMP/nginx/manage-console.conf.new" \

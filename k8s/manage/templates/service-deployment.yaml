@@ -172,11 +172,32 @@ spec:
               value: ""
             {{- end }}
             {{- with .Values.service.ark }}
+            {{- if or .url .accessSecret }}
+            - name: ARK_CONTEXT_SOURCE
+              value: {{ required "service.ark.source is required for Ark" .source | quote }}
+            {{- end }}
+            {{- if .accessSecret }}
+            - name: ARK_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .accessSecret | quote }}
+                  key: access-token
+            {{- end }}
+            {{- if .logoutSecret }}
+            {{- if not (regexMatch "^https://[^/?#@ ]+$" (.consoleOrigin | default "")) }}
+            {{- fail "service.ark.consoleOrigin must be an HTTPS origin for unified logout" }}
+            {{- end }}
+            - name: ARK_CONSOLE_ORIGIN
+              value: {{ .consoleOrigin | quote }}
+            - name: ARK_LOGOUT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .logoutSecret | quote }}
+                  key: logout-key
+            {{- end }}
             {{- if .url }}
             - name: ARK_CONTEXT_URL
               value: {{ .url | quote }}
-            - name: ARK_CONTEXT_SOURCE
-              value: {{ required "service.ark.source is required for Ark" .source | quote }}
             - name: ARK_CONTEXT_TOKEN
               valueFrom:
                 secretKeyRef:

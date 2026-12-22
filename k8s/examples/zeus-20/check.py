@@ -76,12 +76,14 @@ def main():
         require(status["enabled"] is enabled, f"{app} unexpected OIDC status")
         if enabled:
             require(status["issuer"] == ISSUER, "unexpected Manage issuer")
+            require(status.get("session_source") == "none", "anonymous status must not create a session")
     print("PASS Manage HTTPS has SSO, HTTP NodePort has local login only")
     for app in ("manage", "ark"):
         request(args, app, "/api/v1/auth/me", 401)
+        request(args, app, "/api/v1/auth/oidc/logout/peer", 400)
         _, target = request(args, app, "/api/v1/auth/oidc/login", 302)
         check_login(app, target, endpoint)
-        print(f"PASS {app} anonymous 401, client, callback and PKCE S256")
+        print(f"PASS {app} anonymous 401, missing logout state 400, client, callback and PKCE S256")
 
 
 if __name__ == "__main__":

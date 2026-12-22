@@ -17,6 +17,14 @@ spec:
               mountPath: /etc/zeus-trust
               readOnly: true
           env:
+            - {name: ARK_CONSOLE_ORIGIN, value: "https://ark.10.10.10.20.nip.io:30743"}
+            - {name: ARK_CONTEXT_SOURCE, value: "prod-home"}
+            - name: ARK_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ark-access-v1, key: access-token}
+            - name: ARK_LOGOUT_KEY
+              valueFrom:
+                secretKeyRef: {name: ark-access-v1, key: logout-key}
             - {name: AUTH_OIDC_ENABLED, value: "true"}
             - {name: AUTH_OIDC_ISSUER_URL, value: "https://zeus.10.10.10.20.nip.io:30743"}
             - {name: AUTH_OIDC_CLIENT_ID, value: "tuxbuddy-manage"}

@@ -4,17 +4,24 @@
 #      且其 entrypoint.sh 会覆盖 /etc/nginx/nginx.conf，与 k8s 用 ConfigMap
 #      subPath 挂载只读 nginx.conf 的方式冲突）
 #   2) k8s 部署会用 ConfigMap 覆盖 nginx.conf，镜像内也内置同一份，双向可用
-FROM nginx:alpine
+ARG RUNTIME_IMAGE=nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+FROM ${RUNTIME_IMAGE}
 
-# 与上游 deploy/Dockerfile 一致：容器时区设为 Asia/Shanghai
-RUN apk --no-cache add tzdata \
-    && rm -f /etc/localtime \
-    && ln -s /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
-
+# 官方镜像已包含时区数据，构建只使用本地输入。
 ENV TZ=Asia/Shanghai
+RUN test -f /usr/share/zoneinfo/Asia/Shanghai \
+    && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 
 COPY dist /usr/share/nginx/html
 COPY nginx/manage-console.conf /etc/nginx/nginx.conf
+
+# 保留原文件供不接受 gzip 的客户端使用。仅对带内容哈希的静态资源预压缩。
+RUN set -eu; \
+    cd /usr/share/nginx/html; \
+    find . -type d -exec chmod 755 {} +; \
+    find . -type f -exec chmod 644 {} +; \
+    find assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' \) \
+        -size +1023c -exec gzip -9 -k {} +
 
 EXPOSE 80
 # 显式 -c：nginx 二进制可能编译为不同默认 conf 路径（如 openresty 前缀），

@@ -24,6 +24,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: 脚本自测
         run: bash scripts/ci/selftest.sh
+      - name: 复验前端镜像的静态文件、压缩和缓存
+        if: matrix.os == 'ubuntu-24.04'
+        run: python3 scripts/ci/check-console-image.py
 
   # 发行清单（release.yaml）结构与声明版本校验。CI 只检出本仓，兄弟仓对拍
   # 自动跳过（结构校验仍生效）；跨仓 tag 防漂移需 --remote + 跨仓权限，见
@@ -163,6 +166,28 @@ jobs:
             --set mysql.enabled=true --set secrets.mysqlRootPassword=x \
             --set clickhouse.enabled=true > /tmp/full.yaml
           helm template manage k8s/manage --set existingSecret=s > /tmp/ext.yaml
+          if grep -q 'name: ARK_' /tmp/base.yaml; then
+            echo 'Unexpected Ark configuration in base chart' >&2
+            exit 1
+          fi
+          helm template manage k8s/manage $V \
+            --set service.ark.source=primary,service.ark.accessSecret=ark-access-v1 \
+            --set service.ark.logoutSecret=ark-access-v1,service.ark.consoleOrigin=https://ark.example.org:30743 > /tmp/ark.yaml
+          grep -q 'name: ARK_CONTEXT_SOURCE' /tmp/ark.yaml
+          grep -q 'key: access-token' /tmp/ark.yaml
+          grep -q 'key: logout-key' /tmp/ark.yaml
+          if grep -q 'name: ARK_CONTEXT_TOKEN' /tmp/ark.yaml; then
+            echo 'Unexpected Ark configuration in ark chart' >&2
+            exit 1
+          fi
+          if helm template manage k8s/manage $V --set service.ark.accessSecret=ark-access-v1 >/dev/null 2>&1; then
+            echo "Ark access accepted without a source" >&2
+            exit 1
+          fi
+          if helm template manage k8s/manage $V --set service.ark.logoutSecret=ark-access-v1,service.ark.consoleOrigin=http://ark.example.org >/dev/null 2>&1; then
+            echo "Ark logout accepted an HTTP origin" >&2
+            exit 1
+          fi
           helm template manage k8s/manage $V \
             --set service.agentTcp.enabled=true --set service.legacyTrpc.enabled=true > /tmp/gw.yaml
           helm template manage k8s/manage $V \

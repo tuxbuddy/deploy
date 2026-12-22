@@ -90,6 +90,10 @@ service:
     source: ""
     existingSecret: ""
     tokenKey: token
+    # 按需启用。两个 Secret 引用可以同名。键值分别生成，均不可复用归属摘要凭据。
+    accessSecret: ""    # 键 access-token。需 source 与 Ark 的 ARK_MANAGE_SOURCE 一致
+    logoutSecret: ""    # 键 logout-key。需 consoleOrigin 为 Ark 的公开 HTTPS 源
+    consoleOrigin: ""
   # 追加到 manage-service 容器的环境变量 / 卷
   extraEnv: {}
   #  { SOME_FLAG: "value" }

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# 五份 nginx 配置 location /api/ 关键指令漂移闸（deploy#26 验收）。
+# 六份 nginx 配置 location /api/ 关键指令漂移闸（deploy#26 验收）。
 # 覆盖落点：
 #   1. nginx/manage-console.conf            （compose / 镜像内主配置，同步源）
 #   2. k8s/base/manage-console.nginx.conf   （kustomize base，关键指令须与源一致）
 #   3. k8s/manage/files/manage-console.conf （chart 副本，须与源 byte-equal）
 #   4. nginx/manage-panel.conf.tmpl         （单机面板模板）
 #   5. 上式按 docker 模式参数渲染出的 manage-panel-server.conf（容器路径实际生效形态）
+#   6. frontend-context/nginx/manage-console.conf（ARM64 镜像内置配置）
 # 任何一份丢掉关键指令（如 proxy_request_buffering off）或偏离源配置即失败。
 # selftest.sh 必须在 sync-k8s-configs.sh 之前调用本脚本：sync 会 cp 覆盖 chart 副本，
 # 先跑才能拦下「源改了、副本忘了同步」的已提交漂移。
@@ -63,10 +64,24 @@ check_api_block() { # file
 
 # 1) chart 副本 byte-equal（sync-k8s-configs.sh 的产物；漂移 = 忘了跑 sync）
 # 纪律：过程输出一律 stderr，stdout 只留最终通过判定一行（负路径自测断言 stdout 干净）
-if [ ! -f "$BASE/k8s/manage/files/manage-console.conf" ]; then
-    fail "k8s/manage/files/manage-console.conf 不存在（跑 scripts/sync-k8s-configs.sh）"
-elif ! cmp -s "$BASE/nginx/manage-console.conf" "$BASE/k8s/manage/files/manage-console.conf"; then
-    fail "k8s/manage/files/manage-console.conf 与 nginx/manage-console.conf 不是逐字节一致（跑 scripts/sync-k8s-configs.sh）"
+for replica in k8s/manage/files/manage-console.conf k8s/base/manage-console.nginx.conf frontend-context/nginx/manage-console.conf; do
+    if ! cmp -s "$BASE/nginx/manage-console.conf" "$BASE/$replica"; then
+        fail "$replica 与 nginx/manage-console.conf 不是逐字节一致（跑 scripts/sync-k8s-configs.sh）"
+    fi
+done
+
+# 静态资源 404 不能带上一年缓存。面板的宿主机 nginx 不要求 gzip_static 模块。
+# shellcheck disable=SC2016
+for config in "$BASE/nginx/manage-console.conf" "$BASE/nginx/manage-panel.conf.tmpl"; do
+    if ! grep -Fq 'map $status $manage_asset_cache {' "$config" ||
+        ! grep -Fq 'default "no-store";' "$config" ||
+        ! grep -Fq 'add_header Cache-Control $manage_asset_cache always;' "$config" ||
+        ! grep -Fq 'location /trpc. {' "$config"; then
+        fail "$config 必须保留 /trpc. 代理并对未命中资源返回 no-store"
+    fi
+done
+if ! grep -Fq 'gzip_static on;' "$BASE/nginx/manage-console.conf"; then
+    fail "镜像内 nginx 缺少 gzip_static on"
 fi
 
 # 2) 三份源配置的 /api/ 关键指令集合
@@ -108,4 +123,4 @@ if [ "$FAILURES" -gt 0 ]; then
     echo "漂移闸：$FAILURES 项失败" >&2
     exit 1
 fi
-echo "漂移闸通过：五份 nginx 配置 /api/ 关键指令一致"
+echo "漂移闸通过：六份 nginx 配置 /api/ 关键指令一致"
