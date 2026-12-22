@@ -51,7 +51,18 @@
 - 根因：manage DB（`/data/app.db`）已涨到约 12.3 GB（`metric_samples` 1559 万行、`instance_plugin_data` 1505 万行）。`MIGRATION_MODE=auto` 每次启动都跑 `RepairData`：`backfillMetricTSUnix` 的 `WHERE ts_unix = 0` COUNT 全表扫描约 48s，`cleanOrphanAgentAssets` 对 `instance_plugin_data` 的 `NOT IN` 清理约 59s，合计超 liveness 窗口（`initialDelaySeconds: 30` + `periodSeconds: 30` × `failureThreshold: 5`，约 2–3 分钟）；进程被 kubelet 杀死后未释放迁移锁（租约 10m），后续实例等 60s 超时退出，形成循环。
 - 临时恢复：`kubectl --context prod-home -n manage set env deploy/manage-service MIGRATION_MODE=skip`。该库 schema 已由第二轮部署迁移完成，skip 模式只读 `VerifySchema` 通过，Pod 立即 1/1 Running（当前 20 环境为 `MIGRATION_MODE=skip`）。
 - 代码修复（待随镜像发布）：manage-service 将一次性旧数据修复（`cleanOrphanAgentAssets` / `backfillMetricTSUnix`）完成状态记入 `schema_data_repairs`，后续启动直接跳过（当前删除路径已级联清理、新采样行由 `BeforeCreate` 填 `ts_unix`）；deploy 模板（Helm `service-deployment.yaml` 与 `k8s/base/manage-service.yaml`）为 manage-service 增加 `startupProbe`（30×10s），慢迁移期间不被 liveness 杀死。
-- 后续：构建并升级 manage-service 镜像后，可保持 `MIGRATION_MODE=skip`（改 schema 时显式迁移）或恢复 `auto`（新版本首次启动会执行一次存量修复并记账）。另需关注 `instance_plugin_data` 无保留/清理策略的增长（1500 万行），另行跟踪。
+- 后续：构建并升级 manage-service 镜像后，可保持 `MIGRATION_MODE=skip`（改 schema 时显式迁移）或恢复 `auto`（新版本首次启动会执行一次存量修复并记账）。另需关注 `instance_plugin_data` 长期增长（当前 168h retention 内约 1500 万行，issue #98 已改分批清理）。
+
+## 2026-12-22 启动迁移修复部署（manage-service `4ab1721`）
+
+- 镜像：`tuxbuddy/manage-service:fix-4ab1721` → `sha256:664d1b2d6aad032e555fd9e5e8dd4220ab97b5c3c7523de728564a88afe0da3c`（基于旧镜像 `4c89f962…` 运行时层仅替换 `/app/server`，二进制来自 `4ab1721`）。
+- 升级前快照：本机 `.deploy-20/context-20261222/`（manage-service.json 为带 `MIGRATION_MODE=skip` 的旧 Deployment、pods-before.txt）。
+- 部署：一次 strategic patch 同时替换镜像、增加 `startupProbe`（30×10s）并把 `MIGRATION_MODE` 由 `skip` 恢复 `auto`；`rollout status` 2m16s 成功（Recreate 期间服务不可用约 2 分钟，01:13:34 Ark 同步记一条 `host sync failed`，下一周期自动恢复）。
+- 验证：
+  - 首次 auto 启动：`database connected 01:12:50` → `server ready 01:14:50`（约 120s，完成一次性旧数据修复并记账 `schema_data_repairs`）；
+  - 删除 Pod 二次启动：`01:15:25.014 database connected` → `01:15:25.541 server ready`（0.53s，Pod ready 7s），一次性修复已跳过；
+  - `/health` 200；镜像 digest 与 `startupProbe` 已核对。
+- 回滚：把镜像改回 `.deploy-20/context-20261222/manage-service.json` 里的旧 digest `4c89f962…`（当时 `MIGRATION_MODE=skip`）；新版本只新增 `schema_data_repairs` 表（加法）。
 
 ## 回滚与排查
 

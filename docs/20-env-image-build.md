@@ -61,6 +61,7 @@ docker buildx build --platform linux/arm64 -t $REG/ai-service:ark-<sha> --push /
 
 - push 末尾会打印 `<repo>:<tag>@sha256:<digest>`，把 digest 记下来用于下一步（也可 `docker image inspect <repo>:<tag> --format '{{index .RepoDigests 0}}'`）。
 - 命令里用 `--platform linux/arm64`；不加平台参数时 Docker Desktop（arm64 主机）默认也会产出 arm64。
+- 增量重建（2026-12-22 manage-service 修复采用，最省事）：从 Harbor 拉现网镜像 digest 作基础层（自带 alpine/ca-certificates/tzdata/configs 与 ENV/CMD），只在构建上下文里 `FROM 10.10.10.253:50080/tuxbuddy/<name>@sha256:<当前 digest>` + `COPY <binary> <原路径>`，`docker buildx build --platform linux/arm64 -t $REG/<name>:<tag> --push` 即可；不依赖 Docker Hub 基础镜像或 apk 网络，前提是本次只换二进制、配置未变。
 
 ## 4. 升级前快照
 
