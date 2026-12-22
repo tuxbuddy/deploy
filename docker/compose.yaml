@@ -49,6 +49,8 @@ services:
       ARTIFACT_ROOT: /data/artifacts
       REPOSITORY_PUBLISH_ROOT: /data/publish
       AI_ATTACHMENT_DIR: /data/ai-attachments
+      # 当前控制台通过同源 /api/v2/ai/ 请求，Manage 校验会话后转发。
+      AI_SERVICE_BASE_URL: ${AI_SERVICE_BASE_URL:-http://ai-service:18000}
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?set ADMIN_INITIAL_PASSWORD in .env}
       AGENT_REGISTER_TOKEN: ${AGENT_REGISTER_TOKEN:?set AGENT_REGISTER_TOKEN in .env}
@@ -90,8 +92,12 @@ services:
   manage-frontend:
     image: ghcr.io/tuxbuddy/manage-frontend:latest
     build:
-      context: ../../manage-frontend
-      dockerfile: deploy/Dockerfile
+      context: ../frontend-context
+      dockerfile: ../Dockerfile.frontend
+      additional_contexts:
+        web: ../../manage-frontend/dist
+      args:
+        CONSOLE_DIST: web
     volumes:
       # 覆盖镜像内 nginx 配置：代理 /api 与 /repo 到 manage-service
       - ../nginx/manage-console.conf:/etc/nginx/nginx.conf:ro
@@ -102,8 +108,8 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # AI 助手（ai-service，/api/v2/ai）。控制台经 Nginx /ai/ 反代访问；
-  # AUTH_JWT_SECRET 与 manage-service 相同 → 控制台登录 token 直接透传（AUTH_ISSUER 留空不校验签发方）。
+  # AI 助手与 manage-service 使用相同的 AUTH_JWT_SECRET 验证用户 JWT。
+  # /ai/ 仅供使用 Bearer 的旧客户端。
   ai-service:
     image: ghcr.io/tuxbuddy/ai-service:latest
     build:
@@ -129,13 +135,15 @@ services:
     image: mysql:8.4
     profiles: ["mysql"]
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      # Compose 也会插值未启用的 profile。新库由 MySQL 入口检查口令，
+      # 已有库缺少口令时健康检查拒绝放行，SQLite 部署不需要此项。
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
       MYSQL_DATABASE: manage
     volumes:
       - mysql-data:/var/lib/mysql
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
+      test: ["CMD-SHELL", "test -n \"$$MYSQL_ROOT_PASSWORD\" && mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 10s
       timeout: 5s
       retries: 10

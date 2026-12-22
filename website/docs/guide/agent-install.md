@@ -48,7 +48,7 @@ sudo CONTROL_PLANE_URL=... REGISTER_TOKEN=... \
 | `enabled` | `true` 走 HTTP 直连 manage-service（**不建**旧 TCP 连接；插件、指标、运维任务、物料均可用） |
 | `base_url` | 控制面地址（18080 或 Nginx 同源入口） |
 | `register_token` | 共享注册令牌或一次性令牌 |
- | `ca_file` / `client_cert_file` / `client_key_file` | TLS/mTLS；注册成功后服务端签发的客户端证书自动落盘 `<data_dir>/client.crt\|key` |
+| `ca_file` / `client_cert_file` / `client_key_file` | TLS/mTLS；注册成功后服务端签发的客户端证书自动落盘 `<data_dir>/client.crt\|key` |
 | `insecure_skip_verify` | 自签证书调试用 |
 | `apply_repositories` | 应用控制台下发的 yum/apt 源配置（仅允许写 yum.repos.d、pki、sources.list.d、keyrings，命令白名单校验） |
 | `execute_commands` | 是否执行控制台自定义命令（默认 false，按需打开） |
@@ -57,18 +57,10 @@ sudo CONTROL_PLANE_URL=... REGISTER_TOKEN=... \
 | `terminal_poll_interval_ms` | 活跃会话时的输入/输出轮询间隔（缺省 300，最小 100） |
 | `terminal_idle_poll_interval_ms` | 无活跃会话时的空闲轮询间隔（v0.4.x 起缺省 2000；显式 0 = 跟随上一项，旧行为） |
 | `terminal_long_poll` | 服务端开启 `TERMINAL_LONG_POLL_ENABLED` 时一并开启：拉取挂起等待新工作（≤20s） |
-| `terminal_poll_interval_ms` | 终端输入/输出轮询周期毫秒（缺省 300，最小 100） |
 
-## 4. 旧 TCP 模式（兼容存量 manage-agent）
+## 4. 迁移存量 Agent
 
-存量 agent 无需升级，只要服务端开旧网关：
-
-```yaml
-gateway_addrs:
-  - "manage.example.com:8989"    # 服务端 AGENT_TCP_LISTEN_ADDR=:8989
-```
-
-服务端地址为控制面 HTTP 端口（`/api/v1` 直连或经 relay）。旧 TCP 直连模式（`gateway_addrs`）已随服务端兼容面下线（2026-12-20）移除——agent 仅支持 HTTP 控制面模式；历史行为见 manage-service 仓 git 历史（PARITY.md 2026-12-20 节）。
+旧 TCP 网关已于 2026-12-20 下线。先保留配置和身份数据，升级一台节点试运行，确认后再分批切换。删除 `gateway_addrs`，设置 `control_plane.enabled: true`，将 `control_plane.base_url` 指向控制面 HTTPS 入口或[中继](relay.md)。核对节点身份、心跳和清单后再扩大范围。
 
 ## 5. 插件
 

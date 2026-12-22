@@ -87,7 +87,7 @@ Zeus 自签证书续期后，重新同步两个 `zeus-trust` 并重启两个后�
 
 ## 3. 配置应用与反向代理
 
-本次组合为 [manage-service 1cb3342](https://github.com/tuxbuddy/manage-service/commit/1cb3342)、[Ark cec2049](https://github.com/tuxbuddy/ark/commit/cec2049) 和 [manage-frontend 0a7775f](https://github.com/tuxbuddy/manage-frontend/commit/0a7775f)。先使用支持这些选项的镜像。旧版 Ark 可能忽略新增变量并向已登录用户开放全库。在客户端限制准入，验证无部门账号被拒绝后再开放入口。
+本次组合为 [manage-service 1cb3342](https://github.com/tuxbuddy/manage-service/commit/1cb3342)、[Ark cec2049](https://github.com/tuxbuddy/ark/commit/cec2049) 和 [manage-frontend a5b328c](https://github.com/tuxbuddy/manage-frontend/commit/a5b328c)。先使用支持这些选项的镜像。旧版 Ark 可能忽略新增变量并向已登录用户开放全库。在客户端限制准入，验证无部门账号被拒绝后再开放入口。
 
 ### 分开管理三组凭据
 

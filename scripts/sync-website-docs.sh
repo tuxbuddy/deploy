@@ -17,6 +17,8 @@ for f in "$SRC"/*.md; do
 done
 # 仓库文件链接 → GitHub 绝对链接（站点内不存在 ../ 相对路径）
 perl -pi -e "s{\]\(\.\./(scripts|k8s|configs|docker|systemd)/}{]($REPO/\$1/}g" "$DEST"/*.md
+perl -pi -e "s{\]\(\.\./release\.yaml\)}{]($REPO/release.yaml)}g" "$DEST"/*.md
+perl -pi -e 's{\]\(\.\./website/docs/user-guide/}{](../user-guide/}g' "$DEST"/*.md
 # 截图：docs/images/ 同步为 guide/images/（文档内相对引用 images/xxx.png 双端可用）
 mkdir -p "$DEST/images"
 imgcount=0

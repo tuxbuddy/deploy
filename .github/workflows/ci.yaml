@@ -24,9 +24,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: 脚本自测
         run: bash scripts/ci/selftest.sh
-      - name: 复验前端镜像的静态文件、压缩和缓存
-        if: matrix.os == 'ubuntu-24.04'
-        run: python3 scripts/ci/check-console-image.py
 
   # 发行清单（release.yaml）结构与声明版本校验。CI 只检出本仓，兄弟仓对拍
   # 自动跳过（结构校验仍生效）；跨仓 tag 防漂移需 --remote + 跨仓权限，见
@@ -91,6 +88,11 @@ jobs:
         with:
           repository: tuxbuddy/manage-frontend
           path: manage-frontend
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: manage-frontend/package-lock.json
       - name: 从源码构建套件镜像（本地加载，命名与 compose 一致）
         working-directory: deploy
         run: |
@@ -157,6 +159,8 @@ jobs:
           python3 scripts/ci/check-k3s43.py
       - name: helm lint
         run: helm lint k8s/manage
+      - name: 控制台镜像、静态缓存和可选 AI 路由（Compose / Edge / Helm）
+        run: python3 scripts/ci/check-console-image.py
       - name: helm template 冒烟（基线 / full / existingSecret / 网关 / HA / 观测档）
         run: |
           set -euo pipefail
@@ -344,15 +348,8 @@ jobs:
         working-directory: website
       - run: npm run build
         working-directory: website
-      - name: 空壳页面守卫（防空 SSR 回归）
-        run: |
-          python3 - <<'EOF'
-          import glob, os
-          pages = glob.glob('website/docs/.vuepress/dist/**/*.html', recursive=True)
-          bad = [f for f in pages if '404' not in f and os.path.getsize(f) < 2500]
-          assert not bad, f'疑似空壳页面: {bad}'
-          print(f'page guard OK ({len(pages)} pages)')
-          EOF
+      - name: 校验页面、站内链接、锚点和静态资源
+        run: python3 scripts/ci/check-website.py
 
   publish-chart:
     # chart-v* tag 触发：打包并推送 chart 到 ghcr.io/tuxbuddy/charts/manage

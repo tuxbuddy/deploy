@@ -42,7 +42,7 @@ export default defineUserConfig({
         },
         {
           text: '架构',
-          items: ['/guide/architecture', '/guide/relay'],
+          items: ['/guide/architecture', '/guide/20-zeus-sso', '/guide/relay'],
         },
         {
           text: '用户指南',
@@ -72,7 +72,7 @@ export default defineUserConfig({
         },
         {
           text: '运维与开发',
-          items: ['/guide/runbook', '/guide/development'],
+          items: ['/guide/runbook', '/guide/20-deploy-log', '/guide/development'],
         },
         {
           text: 'FAQ',

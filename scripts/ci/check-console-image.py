@@ -2,11 +2,15 @@
 
 import gzip
 import http.client
+import json
+import os
 import shutil
 import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,6 +61,69 @@ def verify(port):
     assert status == 404 and headers.get_all("Cache-Control") == ["no-store"]
 
 
+def verify_routes(image, config, upstream, legacy, entrypoint=None, command=()):
+    args = ["run", "-d", "--rm", "-p", "127.0.0.1::80", "--add-host", f"{upstream}:127.0.0.1"]
+    if config:
+        args.extend(["-v", f"{config}:/etc/nginx/nginx.conf:ro"])
+    if legacy:
+        args.extend(["--add-host", "ai-service:127.0.0.1"])
+    if entrypoint:
+        args.extend(["--entrypoint", entrypoint[0]])
+        command = [*entrypoint[1:], *command]
+    container = docker(*args, image, *command)
+    try:
+        port = int(docker("port", container, "80/tcp").rsplit(":", 1)[1])
+        verify(port)
+        # No upstream listens on loopback. A 502 proves the path is proxied and
+        # did not silently fall through to the SPA or the disabled legacy route.
+        assert get(port, "/api/v2/ai/models")[0] == 502
+        assert get(port, "/ai/api/v1/diagnosis-tasks")[0] == (502 if legacy else 503)
+    finally:
+        docker("stop", "-t", "2", container)
+
+
+def compose(edge=False, ai_url=""):
+    args = ["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "docker/compose.yaml")]
+    if edge:
+        args.extend(["-f", str(ROOT / "docker/compose.edge.yaml"), "--profile", "edge", "--profile", "console"])
+        if ai_url:
+            args.extend(["--profile", "ai"])
+    env = dict(os.environ, AUTH_JWT_SECRET="ci", ADMIN_INITIAL_PASSWORD="ci", AGENT_REGISTER_TOKEN="ci",
+               MYSQL_ROOT_PASSWORD="", AI_SERVICE_BASE_URL=ai_url, COMPOSE_PROFILES="")
+    raw = subprocess.check_output([*args, "config", "--format", "json"], env=env)
+    return json.loads(raw)["services"]
+
+
+def verify_compose(image):
+    url = "http://ai-service:18000"
+    for edge, ai_url in ((False, ""), (True, ""), (True, url)):
+        services = compose(edge, ai_url)
+        expected = ai_url if edge else url
+        assert services["manage-service"]["environment"]["AI_SERVICE_BASE_URL"] == expected
+        assert ("ai-service" in services) == bool(expected)
+        frontend = services["manage-frontend"]
+        mount = next(v for v in frontend["volumes"] if v["target"] == "/etc/nginx/nginx.conf")
+        assert mount["read_only"]
+        verify_routes(image, mount["source"], "manage-service", not edge,
+                      frontend.get("entrypoint"), frontend.get("command") or [])
+
+
+def verify_helm(image, context):
+    checksums = set()
+    for legacy in (False, True):
+        raw = subprocess.check_output([
+            "helm", "template", "qa", str(ROOT / "k8s/manage"), "--set", "existingSecret=ci",
+            *(["--set", "frontend.legacyAiProxy=true"] if legacy else []),
+        ])
+        objects = {(x["kind"], x["metadata"]["name"]): x for x in yaml.safe_load_all(raw) if x}
+        frontend = objects["Deployment", "qa-manage-frontend"]["spec"]["template"]
+        checksums.add(frontend["metadata"]["annotations"]["checksum/console-config"])
+        config = context / "helm.conf"
+        config.write_text(objects["ConfigMap", "qa-manage-nginx"]["data"]["nginx.conf"])
+        verify_routes(image, config, "qa-manage-service", legacy)
+    assert len(checksums) == 2
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         context = Path(tmp)
@@ -65,16 +132,10 @@ def main():
         (context / "dist/index.html").write_bytes(INDEX)
         (context / "dist/assets/app-abc123.js").write_bytes(SCRIPT)
         image = docker("build", "--quiet", "--network=none", "-f", str(ROOT / "Dockerfile.frontend"), tmp)
-        container = docker(
-            "run", "-d", "--rm", "-p", "127.0.0.1::80",
-            "--add-host", "manage-service:127.0.0.1", "--add-host", "ai-service:127.0.0.1", image,
-        )
-        try:
-            port = int(docker("port", container, "80/tcp").rsplit(":", 1)[1])
-            verify(port)
-            print("Console image passed HTML, gzip, identity, ETag and missing asset checks")
-        finally:
-            docker("stop", "-t", "2", container)
+        verify_routes(image, None, "manage-service", True)
+        verify_compose(image)
+        verify_helm(image, context)
+        print("Console passed HTML, gzip, ETag, missing asset and AI route checks for Compose, Edge and Helm")
 
 
 if __name__ == "__main__":

@@ -45,10 +45,9 @@ commit_of() {
 }
 
 build() {
-    local name="$1" dir="$2" dockerfile="$3" pre="$4"
-    shift 4
+    local name="$1" dir="$2" dockerfile="$3"
+    shift 3
     echo "==> $name"
-    if [ -n "$pre" ]; then (cd "$dir" && eval "$pre"); fi
     local cmd=(buildx build -t "$REGISTRY/$name:$TAG" -f "$dir/$dockerfile")
     if [ "$MULTI_ARCH" = 1 ]; then
         cmd+=(--platform "linux/amd64,linux/arm64" --push)
@@ -60,12 +59,14 @@ build() {
     docker "${cmd[@]}" "$@" "$dir"
 }
 
-build manage-service  "$ROOT/../manage-service"  Dockerfile "" \
+build manage-service  "$ROOT/../manage-service"  Dockerfile \
     --build-arg "VERSION=$(version_of "$ROOT/../manage-service")" \
     --build-arg "COMMIT=$(commit_of "$ROOT/../manage-service")"
-build manage-agent    "$ROOT/../manage-agent"    Dockerfile "" \
+build manage-agent    "$ROOT/../manage-agent"    Dockerfile \
     --build-arg "VERSION=$(version_of "$ROOT/../manage-agent")" \
     --build-arg "COMMIT=$(commit_of "$ROOT/../manage-agent")"
-build manage-frontend "$ROOT/../manage-frontend" deploy/Dockerfile "npm ci && npm run build"
+(cd "$ROOT/../manage-frontend" && npm ci && npm run build)
+build manage-frontend "$ROOT/frontend-context" ../Dockerfile.frontend \
+    --build-context "web=$ROOT/../manage-frontend/dist" --build-arg CONSOLE_DIST=web
 
 echo "完成：$REGISTRY/manage-{service,agent,frontend}:$TAG"

@@ -1,10 +1,18 @@
-# manage-frontend 镜像构建（43 集群 arm64 适配版）
+# manage-frontend 镜像构建（Compose、Helm 与 Kustomize 共用）
 # 与上游 manage-frontend/deploy/Dockerfile 的差异：
 #   1) 基础镜像用 nginx:alpine（上游 opencloudos9-minimal 的 arm64 可用性未验证，
 #      且其 entrypoint.sh 会覆盖 /etc/nginx/nginx.conf，与 k8s 用 ConfigMap
 #      subPath 挂载只读 nginx.conf 的方式冲突）
 #   2) k8s 部署会用 ConfigMap 覆盖 nginx.conf，镜像内也内置同一份，双向可用
 ARG RUNTIME_IMAGE=nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+ARG CONSOLE_DIST=bundled
+
+# 手工发布使用上下文内的 dist。Compose 和 build-images.sh 只传入兄弟仓库的
+# dist 目录，避免复制整个源码目录或误用 frontend-context 内上次发布的文件。
+FROM scratch AS bundled
+COPY dist /
+FROM ${CONSOLE_DIST} AS assets
+
 FROM ${RUNTIME_IMAGE}
 
 # 官方镜像已包含时区数据，构建只使用本地输入。
@@ -12,7 +20,7 @@ ENV TZ=Asia/Shanghai
 RUN test -f /usr/share/zoneinfo/Asia/Shanghai \
     && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 
-COPY dist /usr/share/nginx/html
+COPY --from=assets / /usr/share/nginx/html/
 COPY nginx/manage-console.conf /etc/nginx/nginx.conf
 
 # 保留原文件供不接受 gzip 的客户端使用。仅对带内容哈希的静态资源预压缩。

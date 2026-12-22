@@ -1,6 +1,6 @@
 # Kubernetes 部署（Helm）
 
-用 Helm chart 部署 manage 套件。chart 位于 `k8s/manage/`，默认基线与 compose 默认一致（service + frontend + ingress，SQLite）。
+用 Helm chart 部署 manage 套件。chart 位于 `k8s/manage/`，默认部署 service、frontend 和 ingress，使用 SQLite。Helm 版按需接入外部 AI 服务。
 
 > 弱网 / 间歇连接 / 资源受限的 **Edge 模式**（`mode: edge`，values 预设 `k8s/manage/values-edge.yaml`）
 > 见 [deploy-edge.md](deploy-edge.md)；本文第 9 节的模式校验含 Edge 组合。
@@ -26,7 +26,7 @@
 
 - 43 环境的两个 manage-service 副本共用 PostgreSQL 和 `manage-secrets/AUTH_JWT_SECRET`。在 `manage` 命名空间准备 `manage-postgres-secret`，其中 `POSTGRES_USER`、`POSTGRES_DB` 均为 `manage`，`POSTGRES_PASSWORD` 为数据库口令。清单不迁移 SQLite 数据，已有环境应先核对数据库及备份。
 - 在现有 `manage-secrets` 中提供 `AUTH_OIDC_CLIENT_SECRET`。ConfigMap `zeus-ca` 的 `ca.crt` 为 Zeus 的 CA 证书链，只放公有证书。切换前核对现场的对象名、键名、TLS 入口及 DNS。该配置复用现有 HTTPS 入口，不管理 Ingress 或集群路由。
-- 前端使用 Cookie 构建。Zeus 客户端 `tuxbuddy-manage` 需登记 `https://manage.10.60.226.44.nip.io` 下的三个路径 `/api/v1/auth/oidc/callback`、`/api/v1/auth/oidc/logout/callback` 和 `/api/v1/auth/oidc/backchannel-logout`。只有登记的 HTTPS 入口展示 SSO，NodePort 本地口令登录仍可用。
+- 前端使用 Cookie 构建。Zeus 客户端 `tuxbuddy-manage` 需登记 `https://manage.10.60.226.44.nip.io` 下的登录和退出回调 `/api/v1/auth/oidc/callback`、`/api/v1/auth/oidc/logout/callback`。仅在 Zeus 可以投递时登记后端通知 `/api/v1/auth/oidc/backchannel-logout`。只有登记的 HTTPS 入口展示 SSO，NodePort 本地口令登录仍可用。
 - `manage-data` 仍为 ReadWriteOnce，两个副本需要在能挂载该卷的同一节点运行。PostgreSQL 也是单副本。跨节点高可用需另行安排共享存储和数据库容灾。
 
 ## 前置要求
@@ -57,6 +57,18 @@ secrets:
 ```
 
 已有外部 Secret 机制时改用 `existingSecret: <名字>`（键名 `AUTH_JWT_SECRET` / `ADMIN_INITIAL_PASSWORD` / `AGENT_REGISTER_TOKEN` / `MYSQL_ROOT_PASSWORD` / `CLICKHOUSE_PASSWORD`），`secrets.*` 留空即可。
+
+### 控制台内 AI（可选）
+
+Chart 本身不安装 `ai-service`。缺省安装可直接启动控制台。使用已有 AI 服务时，在 values 中填写服务根地址，确认 AI 服务能验证 Manage 的用户 JWT。
+
+```yaml
+service:
+  extraEnv:
+    AI_SERVICE_BASE_URL: http://ai-service:18000
+```
+
+当前页面通过 `/api/v2/ai/` 访问 Manage。仅当旧客户端仍需 `/ai/` 且同命名空间已有可解析的 `ai-service:18000` 时，才开启 `frontend.legacyAiProxy=true`。默认旧路径返回 503。Chart 在前端 Pod 模板中记录配置摘要，升级时会滚动重建挂载了 `subPath` 的前端 Pod。
 
 ## 2. 安装
 
@@ -108,26 +120,12 @@ kubectl -n manage patch svc manage-service  -p '{"spec":{"type":"NodePort"}}'  #
 - 走 ingress/NodePort：`control_plane.base_url` 填 `http://<域名>`（同源反代 `/api`）；
 - 集群内已装 manage-agent 的场景直接填 `http://manage-service.manage.svc:18080`。
 
-启用旧 TCP 兼容或旧 tRPC 二进制协议时，chart 会自动创建对应的 NodePort/LoadBalancer Service：
-
-```yaml
-service:
-  agentTcp:
-    enabled: true
-    listenAddr: ":8443"
-    serviceType: NodePort      # 或 LoadBalancer
-    nodePort: 308443           # 0 = 自动分配
-  legacyTrpc:
-    enabled: true
-    listenAddr: ":8990"
-```
-
-旧 agent 的 `server` 地址填 `<节点IP>:308443`（或 LoadBalancer 地址）；旧 tRPC 调用方填 `manage-legacy-trpc` Service 暴露的地址，鉴权用 `LEGACY_TRPC_DEFAULT_TOKEN`（走 `service.extraEnv` 注入）。
+旧 TCP 和 tRPC 网关已下线。存量节点按[迁移指南](migration.md)升级并切换到 HTTP 接口。
 
 ## 5. 升级与回滚
 
 ```bash
-cd ../manage-service && git pull && cd ../manage-frontend && git pull && cd ../manage
+git -C ../manage-service pull --ff-only && git -C ../manage-frontend pull --ff-only && git -C ../manage-agent pull --ff-only
 ./scripts/build-images.sh --push
 
 # 改 my-values.yaml 里的镜像 tag（推荐用具体版本号；:latest + IfNotPresent 不会重拉）
@@ -203,8 +201,6 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `service.strategy.*` | 空 | 留空自动：1 副本 Recreate / 多副本 RollingUpdate（maxSurge=1, maxUnavailable=0） |
 | `service.podDisruptionBudget.*` | `true` / `1` | 多副本默认建 PDB（仅 replicas>1 时渲染） |
 | `service.antiAffinity` | `true` | 多副本注入 preferred 反亲和（仅 replicas>1 时渲染） |
-| `service.agentTcp.enabled` 等 | `false` | 旧 TCP 网关开关，自动建 Service（listenAddr/serviceType/nodePort） |
-| `service.legacyTrpc.enabled` 等 | `false` | 旧 tRPC 协议开关，同上 |
 | `service.extraEnv` | `{}` | 追加环境变量 |
 | `secrets.oidcClientSecret` | `""` | OIDC 客户端密钥（可选；注入 `AUTH_OIDC_CLIENT_SECRET`；`existingSecret` 方式请在外部 Secret 提供同名键） |
 | `service.extraVolumes` / `extraVolumeMounts` | `[]` | 追加卷挂载（如自定义 CA） |
@@ -342,12 +338,12 @@ kubectl -n manage port-forward svc/manage-grafana 3000:3000
 
 默认关闭。启用步骤：
 
-1. zeus 侧完成 `tuxbuddy-manage` 客户端登记（回调 `/api/v1/auth/oidc/callback`、登出中转 `/api/v1/auth/oidc/logout/callback`、back-channel `/api/v1/auth/oidc/backchannel-logout`，back-channel 要求公网 HTTPS）。
+1. zeus 侧完成 `tuxbuddy-manage` 客户端登记（回调 `/api/v1/auth/oidc/callback`、登出中转 `/api/v1/auth/oidc/logout/callback`）。仅在 Zeus 可安全访问时登记后端通知 `/api/v1/auth/oidc/backchannel-logout`。
 2. 编辑仓库根 `configs/manage-service.yaml` 的 `auth.oidc` 段（`enabled: true`、`issuer_url`、`client_id`、`redirect_url`、`post_logout_redirect`），确保 `auth.cookie.enabled: true`；执行 `./scripts/sync-k8s-configs.sh`。
 3. values 填 `secrets.oidcClientSecret`（或 `existingSecret` 外部 Secret 提供 `AUTH_OIDC_CLIENT_SECRET`），`helm upgrade manage ./k8s/manage -n manage -f my-values.yaml`，随后 `kubectl -n manage rollout restart deploy/manage-service` 让 ConfigMap/Secret 生效。
 4. 访问 `https://<入口>/api/v1/auth/oidc/status` 确认 `enabled=true`；登录页出现「统一身份登录（SSO）」，回调后 URL 不带 token、`/api/v1/auth/me` 可恢复会话。
 
-完整登记清单、环境矩阵、存量迁移与验收/回滚步骤见 `TuxBuddy/docs/specs/2026-12-18-zeus-oidc-rollout-runbook.md`。
+双应用授权、退出、验收及回退步骤见 [Manage 与 Ark 单点登录](20-zeus-sso.md)。
 
 ## 常见问题
 
@@ -385,4 +381,3 @@ kubectl -n manage port-forward svc/manage-grafana 3000:3000
 
   `agent.pluginsConf.hostPath` 与 `existingClaim` 互斥（同时设置渲染期报错）。默认 `emptyDir` 适合临时/可接受重下发的场景；生产长期节点建议 `hostPath`。Agent 镜像需为已内置 relay 插件的版本（`manage-agent` 当前镜像）；老镜像缺少 `/opt/manage-agent/plugins/relay/relay` 时需先升级镜像。
 - **kustomize / 43 变体（`k8s/base/manage-agent.yaml`）**：`/opt/manage-agent` 为宿主机 hostPath（可写）；prepare initContainer 每次启动把镜像 `/usr/local/share/manage-agent/plugins/*` 刷新到宿主机 `/opt/manage-agent/plugins/`，并把 `/usr/local/share/manage-agent/plugin-conf/*` 种子仅首次落到 `/opt/manage-agent/plugin-conf/`（不覆盖现场/控制台下发配置）。`Dockerfile.agent` 镜像已内置全部插件（含 relay 二进制与默认清单）；旧镜像缺少 `/usr/local/share/manage-agent/` 产物时该段自动跳过，需重建镜像。
-

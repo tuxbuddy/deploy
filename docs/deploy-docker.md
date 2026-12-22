@@ -5,8 +5,8 @@
 
 ## 前置要求
 
-- Docker 24+ 与 compose v2 插件
-- 四个仓库在同一父目录（compose 从兄弟目录构建镜像），或使用已推送的镜像
+- Docker 24+、Buildx 与支持 `additional_contexts` 和 `depends_on.required` 的 Compose 插件
+- 从源码构建时，以下五个仓库放在同一父目录，前端使用 Node.js 22.24 和 npm。已经拉取全部镜像时只需检出 `deploy`，跳过构建命令
 
 ## 1. 准备
 
@@ -14,6 +14,8 @@
 git clone https://github.com/tuxbuddy/deploy.git
 git clone https://github.com/tuxbuddy/manage-service.git
 git clone https://github.com/tuxbuddy/manage-frontend.git
+git clone https://github.com/tuxbuddy/manage-agent.git
+git clone https://github.com/tuxbuddy/ai-service.git
 
 cd deploy
 cp docker/.env.example docker/.env
@@ -29,14 +31,19 @@ openssl rand -hex 32   # 结果填入 AUTH_JWT_SECRET
 ## 2. 构建并启动
 
 ```bash
-./scripts/build-images.sh        # 或 cd docker && docker compose build
+./scripts/build-images.sh        # 按锁文件编译前端，构建控制面、控制台和主机 Agent
 cd docker
+docker compose build ai-service    # 已有可用镜像时可以跳过
 docker compose up -d
 docker compose ps
 curl -s http://127.0.0.1:18080/health
 ```
 
-arm64 服务器集群需要双架构镜像时：`./scripts/build-images.sh --push --multi-arch`（amd64+arm64，构建参数会注入 git 版本号）。
+控制台镜像使用 `Dockerfile.frontend`，预压缩带哈希的 JS、CSS 和 SVG。单独执行 `docker compose build manage-frontend` 前，在 `manage-frontend` 仓库执行 `npm ci && npm run build`。构建只读取生成的 `dist` 目录。接入 Ark 时，先按[单点登录手册](20-zeus-sso.md)配置 `VITE_ARK_CONSOLE_ORIGIN`。
+
+`./scripts/build-images.sh --push --multi-arch` 将控制面、控制台和主机 Agent 的 amd64 与 arm64 镜像推送到指定仓库。AI 服务单独构建。
+
+普通 Compose 内置 `ai-service`。控制台通过 Manage 校验 Cookie 会话，`AI_SERVICE_BASE_URL` 默认指向 `http://ai-service:18000`。模型上游配置和流式转发见[配置说明](config.md)。没有模型时仍可管理主机。弱网场景可用 [Edge 预设](deploy-edge.md)只启用控制台和控制面。
 
 浏览器打开 `http://<主机>/` → 自动跳转 `/#/manage/workbench`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后请立即改密**（右上角 → 改密）。
 
@@ -79,15 +86,21 @@ sudo ./repository-node -service-url https://manage.example.com:18080 \
 ## 6. 升级
 
 ```bash
-cd ../../manage-service && git pull
-cd ../../manage-frontend && git pull
-cd ../../manage
+# 从 deploy/docker 进入五个仓库所在的父目录
+cd ../..
+for repo in deploy manage-service manage-frontend manage-agent ai-service; do
+  git -C "$repo" pull --ff-only || exit 1
+done
+cd deploy
 ./scripts/build-images.sh
-cd docker                     # 回到 compose 所在目录（.env 也在那里）
+cd docker
+docker compose build ai-service
 docker compose up -d          # 滚动重建；数据库 schema 启动时自动迁移
 ```
 
 ## 7. 备份与恢复
+
+以下命令在 `deploy` 仓库根目录执行。备份、手工归档与恢复是独立操作。恢复会覆盖目标数据，仅在确认目标和备份后执行。
 
 ```bash
 # 一键备份（manage-data 卷整体 + mysql profile 运行中时追加 mysqldump）
@@ -175,19 +188,20 @@ loopback 放开 + 限源前置**（manage-agent#51 D2-A）与告警规则入口�
 
 ## 10. 统一身份登录（zeus OIDC，可选）
 
-默认关闭，开启前需要：zeus 侧已完成客户端登记（处理回调 `/api/v1/auth/oidc/callback`、登出中转 `/api/v1/auth/oidc/logout/callback` 与 back-channel `/api/v1/auth/oidc/backchannel-logout`）；本机以 HTTPS（或反代透传 `X-Forwarded-Proto: https`）对外；`configs/manage-service.yaml` 的 `auth.cookie.enabled=true`。
+默认关闭。启用前，在 Zeus 登记下方的登录和退出回调地址。对外使用 HTTPS，反向代理需传递正确的 `X-Forwarded-Proto`。确保 `configs/manage-service.yaml` 中 `auth.cookie.enabled=true`。只有 Zeus 可安全投递时才登记后端通知 `/api/v1/auth/oidc/backchannel-logout`。
 
 ```bash
 # docker/.env
 AUTH_OIDC_ENABLED=true
 AUTH_OIDC_ISSUER_URL=https://sso.example.com
 AUTH_OIDC_CLIENT_ID=tuxbuddy-manage
+AUTH_OIDC_PUBLIC_ORIGINS=https://manage.example.com
 AUTH_OIDC_CLIENT_SECRET=<zeus 登记的 32-256 字节随机密钥>
 AUTH_OIDC_REDIRECT_URL=https://manage.example.com/api/v1/auth/oidc/callback
 AUTH_OIDC_POST_LOGOUT_REDIRECT=https://manage.example.com/api/v1/auth/oidc/logout/callback
 ```
 
-`docker compose up -d` 后访问 `/api/v1/auth/oidc/status` 应返回 `{"enabled":true}`；登录页出现「统一身份登录（SSO）」。完整迁移与验收见 `TuxBuddy/docs/specs/2026-12-18-zeus-oidc-rollout-runbook.md`。
+`docker compose up -d` 后访问 `/api/v1/auth/oidc/status` 应返回 `{"enabled":true}`；登录页出现「统一身份登录（SSO）」。双应用授权与退出验收见 [Manage 与 Ark 单点登录](20-zeus-sso.md)。
 
 ## 常见问题
 

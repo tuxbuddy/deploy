@@ -51,6 +51,8 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 | manage-service | tuxbuddy/manage-service | 控制面单二进制，管理部门、用户、主机、运维任务、指标、告警通知与审计。内置 RPM/DEB 私有仓库 |
 | manage-agent | tuxbuddy/manage-agent | 受管节点 Agent（`/opt/manage-agent`、单元 `manage-agent.service`，存量节点用迁移脚本原地升级）。插件框架 + 指标采集 + 运维任务执行 + 仓库配置下发 |
 | manage-frontend | tuxbuddy/manage-frontend | Vue 3 控制台，用户从 `/manage/*` 进入主机、监控、告警和运维页面 |
+| Ark | tuxbuddy/ark | 同步主机和环境，维护业务归属与变更历史，按 Manage 授权查询和修改 |
+| ai-service | tuxbuddy/ai-service | 提供可选的模型、会话和流式诊断接口 |
 | repository-node | manage-service 仓库内 `cmd/repository-node` | 远程发布节点工作进程：向服务注册（一次性 enrollment token 换 node-token），轮询认领同步/发布/分发任务并回执；也可 `-listen` 起被动 HTTP 服务模式 |
 
 ## 端口
@@ -58,7 +60,8 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 | 端口 | 组件 | 开关 | 说明 |
 | --- | --- | --- | --- |
 | 18080 | manage-service | 总是 | 控制台 REST API + 公开镜像源 `/repo/<id>/current\|revisions/...`（无 JWT） |
-| 80 | frontend (Nginx) | 总是 | 控制台静态资源，反代 `/api`、`/repo` |
+| 18000 | ai-service | 按需启用 | Manage 内网访问的诊断服务 |
+| 80 | frontend (Nginx) | 开启控制台时 | 控制台静态资源，反代 `/api`、`/repo` |
 | 自定（如 18081） | service agent HTTP 监听 | `AGENT_HTTP_LISTEN_ADDR` | 专用 Agent 直连入口，建议配 mTLS（`AGENT_TLS_*`） |
 | 19090 | repository-node 被动模式 | `-listen` | 远程发布节点的 HTTP 服务（node-token 鉴权） |
 | 自定（如 9443 / 18090） | manage-agent relay 插件 | 节点配置 `enabled: true` 并下发 | 逐跳中继隧道监听 / 入口本地端口转发（默认关） |
@@ -66,7 +69,8 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 
 ## 认证模型
 
-- **控制台用户**：JWT（HS256，`AUTH_JWT_SECRET`；TTL `auth.token_ttl_hours`）。超管全局可见；项目角色 `admin`/`member`。首次启动由 `ADMIN_INITIAL_PASSWORD` 创建 `admin`。
+- 控制台发布版使用 HttpOnly Cookie。支持本地登录或 Zeus 统一登录。超管全局可见，部门角色为 `admin` 或 `member`。首次启动由 `ADMIN_INITIAL_PASSWORD` 创建 `admin`。
+- 控制台内 AI 请求经过 `/api/v2/ai/`。Manage 验证当前会话，携带用户 JWT 转发到 `AI_SERVICE_BASE_URL`。配置方法见[控制台内 AI](config.md)。
 - **Agent**：注册需共享令牌 `AGENT_REGISTER_TOKEN`（`X-Agent-Token` 头），或超管预签发的一次性注册令牌；注册成功后发放 **per-agent token**（仅返回一次），后续请求同头携带。mTLS 双向可选：`AGENT_TLS_*`（服务端证书）+ `AGENT_CLIENT_CA_FILE`（校验客户端证书 CN=agent_id）；服务端还可签发客户端证书给 Agent。
 - **repository-node**：一次性 enrollment token 换 `node_id`/`node_token`，落盘 `<root>/repository-node-state.json`；所有回传请求带 node-token。
 - **release 模式硬校验**：`SERVER_MODE=release` 时拒绝开发默认 JWT 密钥、`admin123`、空注册令牌、无 TLS 的 Agent 监听器。
@@ -97,11 +101,11 @@ Manage 可独立运行。TuxBuddy 在 `tuxbuddy/ark` 独立维护轻量 CMDB，�
 1. 选择部门，打开「主机」列表，点击「业务归属 · Ark」列中的状态。已保存列配置的用户可从「列配置」勾选该列。每页一次批量查询，最多 100 台。
 2. 在主机详情查看环境、主机与环境负责人、关联应用和最近三条可见变更。告警详情显示当前归属，历史告警需结合触发时间核对。已关联表示身份匹配，应用和负责人仍可能待确认。
 3. 部门管理员在 Ark 当前部门创建应用或负责人，再建立主机到应用、应用到负责人或主机、环境到负责人的关系。在 Manage 点击「刷新」复核。清单中的维护人和自由文本不会自动变成业务负责人。
-4. 选择「带入 AI 诊断」可附加上下文，发送前可以移除。提问时重新查当前权限，只带主机引用、环境、应用名、可见变更和同步时间，告警入口还带告警编号。点击按钮不会自动发送消息。
+4. 选择「带入 AI 诊断」可附加上下文，发送前可以移除。提问时重新查当前权限，只带主机引用、环境、应用名、可见变更和同步时间，告警入口还带告警编号。点击按钮不会自动发送消息。主动切换部门会清除上一个部门的主机、告警和当前会话引用。
 
 ### 可选部署
 
-2026-12-22 在 20 环境以 manage-service `1cb3342`、manage-frontend `0a7775f` 和 Ark `cec2049` 验证了[单点登录、部门角色和统一退出](20-zeus-sso.md)。使用对应版本或后续兼容镜像。
+2026-12-22 在 20 环境以 manage-service `1cb3342`、manage-frontend `a5b328c` 和 Ark `cec2049` 验证了[单点登录、部门角色和统一退出](20-zeus-sso.md)。使用对应版本或后续兼容镜像。
 
 - Ark 使用独立的 `read` 服务账号读取项目、环境和主机，默认每 5 分钟同步一次。按 Ark 的 `docs/kubernetes.md` 核对来源绑定、`ARK_MANAGE_SOURCE` 和摘要白名单 `ARK_CONTEXT_PROJECTS`。
 - 启用 `ARK_AUTHORIZATION=manage` 后，Ark 每次请求使用 `ARK_ACCESS_TOKEN` 向 Manage 查询已绑定的 Zeus 身份、部门角色与当前资源键。成员只读，部门管理员维护本部门资产，超级管理员可管理全库。独立模式的准入用户仍可维护全库，应限制 Zeus 客户端。

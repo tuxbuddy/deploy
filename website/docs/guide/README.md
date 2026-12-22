@@ -16,6 +16,8 @@ manage 套件的文档按「入门 → 架构 → 用户指南 → 参考 → FA
 
 | 文档 | 说明 |
 | --- | --- |
+| [Manage 与 Ark 单点登录](20-zeus-sso.md) | 配置 Zeus、部门授权、双应用退出及验收 |
+| [20 环境部署记录](20-deploy-log.md) | 当前镜像、实测结果与回退方法 |
 | [架构总览](architecture.md) | 组件、端口、认证模型、数据流、磁盘布局 |
 | [中继部署与配置指南](relay.md) | 概念角色、mTLS 证书、A→B→C→D 示例、控制台步骤、错误码排障与 v2 路线图 |
 
@@ -36,10 +38,10 @@ manage 套件的文档按「入门 → 架构 → 用户指南 → 参考 → FA
 | 文档 | 说明 |
 | --- | --- |
 | [配置参考](config.md) | service / frontend / agent 配置（YAML 与环境变量） |
-| [REST API 总览](../reference/api-overview.md) | 201 条 `/api/v1` 路由分组 |
-| [数据模型](../reference/data-model.md) | 53 张表的分组清单 |
-| [迁移指南](migration.md) | 从 旧系统 / manage-agent 存量环境迁移 |
-| [旧系统兼容](legacy-compat.md) | 旧 tRPC（JSON/二进制）与旧 TCP 帧兼容层 |
+| [REST API 总览](../reference/api-overview.md) | 按功能域查找方法、完整路径和鉴权方式 |
+| [数据模型](../reference/data-model.md) | 按功能域查找数据库表 |
+| [迁移指南](migration.md) | 迁移存量数据和受管节点 |
+| [旧协议迁移](legacy-compat.md) | 旧 tRPC 和 Agent TCP 调用方的替换步骤 |
 
 ## 运维与开发
 

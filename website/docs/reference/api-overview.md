@@ -1,354 +1,640 @@
-# REST API 总览
+# Manage HTTP API 总览
 
-> 由 `scripts/gen-reference.sh` 从 manage-service 路由注册生成，共 **201** 条 `/api/v1` 路由；以代码为准。
+本页列出 **402** 条路由，按服务端的功能域分组。来源为 [manage-service 路由清单](https://github.com/tuxbuddy/manage-service/blob/main/docs/routes.json)，由 `scripts/gen-reference.sh` 生成。
 
-控制面同时兼容旧系统：`/trpc.manage.*`（JSON 与二进制 tRPC）与旧 TCP 帧网关，见 [旧系统兼容](/guide/legacy-compat)。
+- `user` 表示需要用户身份。控制台使用 Cookie 会话，权限还受项目、部门和角色限制。
+- `public` 表示跳过通用用户会话检查。登录、回调和退出仍有各自的校验，详见 [Zeus 与双应用退出](../guide/20-zeus-sso.md)。
+- `ark-token` 仅供 Ark 服务端向 Manage 查询授权。其他 `*-token` 接口也需使用对应的专用凭据。
+- 表中包含内部接口和按配置启用的路由。升级旧客户端请参阅[旧协议迁移说明](../guide/legacy-compat.md)。
 
-认证：控制台走 JWT（`Authorization: Bearer`），Agent 走 `X-Agent-Token`；公开镜像源 `/repo/*` 无需认证。
+## 认证（5）
 
-## repo（公开镜像源）（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/auth/login` | `public` |
+| POST | `/api/v1/auth/logout` | `public` |
+| GET | `/api/v1/auth/me` | `user` |
+| GET | `/api/v1/users` | `user` |
+| POST | `/api/v1/users` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/repo/:repository_id/revisions/:revision_key/*filepath` |
-| GET | `/repo/:repository_id/current/*filepath` |
+## Zeus 登录与退出（7）
 
-## agent-ca（证书）（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/auth/oidc/backchannel-logout` | `public` |
+| GET | `/api/v1/auth/oidc/callback` | `public` |
+| GET | `/api/v1/auth/oidc/login` | `public` |
+| GET | `/api/v1/auth/oidc/logout` | `public` |
+| GET | `/api/v1/auth/oidc/logout/callback` | `public` |
+| GET | `/api/v1/auth/oidc/logout/peer` | `public` |
+| GET | `/api/v1/auth/oidc/status` | `public` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/crl` |
-| GET | `/cert` |
+## 组织（10）
 
-## agents（23）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| DELETE | `/api/v1/business-hierarchies/:id` | `user` |
+| PATCH | `/api/v1/business-hierarchies/:id` | `user` |
+| GET | `/api/v1/departments` | `user` |
+| POST | `/api/v1/departments` | `user` |
+| DELETE | `/api/v1/departments/:id` | `user` |
+| PATCH | `/api/v1/departments/:id` | `user` |
+| GET | `/api/v1/projects/:project_id/business-hierarchies` | `user` |
+| POST | `/api/v1/projects/:project_id/business-hierarchies` | `user` |
+| GET | `/api/v1/projects/:project_id/profile` | `user` |
+| PATCH | `/api/v1/projects/:project_id/profile` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/agents/:agent_id/plugin-data` |
-| GET | `/agents/:agent_id/packages` |
-| GET | `/agents/:agent_id/connection` |
-| GET | `/agents/:agent_id/ips` |
-| GET | `/agents/:agent_id/plugin-groups` |
-| POST | `/agents/:agent_id/ops-tasks/:target_id/result` |
-| DELETE | `/agents/:agent_id/ips/:mapping_id` |
-| POST | `/agents/:agent_id/cert-renew` |
-| POST | `/agents/:agent_id/inventory` |
-| GET | `/agents/:agent_id/metrics/latest` |
-| GET | `/agents/:agent_id/artifacts/:artifact_id/download` |
-| GET | `/agents/:agent_id/ops-tasks` |
-| GET | `/agents/:agent_id/plugin-data` |
-| DELETE | `/agents/:agent_id` |
-| POST | `/agents/:agent_id/ips` |
-| POST | `/agents/:agent_id/artifacts` |
-| PATCH | `/agents/:agent_id/asset` |
-| POST | `/agents/:agent_id/kick` |
-| GET | `/agents/connections` |
-| GET | `/agents/:agent_id/inventory` |
-| GET | `/agents/:agent_id/plugins` |
-| POST | `/agents/:agent_id/metrics` |
-| POST | `/agents/:agent_id/plugins/actions` |
+## 项目（7）
 
-## ai-analyses（1）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/projects` | `user` |
+| POST | `/api/v1/projects` | `user` |
+| GET | `/api/v1/projects/:project_id` | `user` |
+| PATCH | `/api/v1/projects/:project_id` | `user` |
+| GET | `/api/v1/projects/:project_id/members` | `user` |
+| POST | `/api/v1/projects/:project_id/members` | `user` |
+| DELETE | `/api/v1/projects/:project_id/members/:user_id` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/ai-analyses/:analysis_id/feedback` |
+## Ark 权限（1）
 
-## artifacts（10）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/internal/v1/ark/access` | `ark-token` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/artifacts/:artifact_id/download` |
-| POST | `/artifacts` |
-| POST | `/artifacts/uploads/:upload_id/complete` |
-| DELETE | `/artifacts/uploads/:upload_id` |
-| DELETE | `/artifacts/:artifact_id` |
-| GET | `/artifacts` |
-| PUT | `/artifacts/uploads/:upload_id/chunks/:index` |
-| POST | `/artifacts/uploads` |
-| GET | `/artifacts/uploads/:upload_id` |
-| GET | `/artifacts/:artifact_id` |
+## 资产归属（2）
 
-## attachments（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/projects/:project_id/asset-context/batch` | `user` |
+| GET | `/api/v1/projects/:project_id/instances/:agent_id/asset-context` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| DELETE | `/attachments/:attachment_id` |
-| GET | `/attachments/:attachment_id/download` |
+## 实例（30）
 
-## audit（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| DELETE | `/api/v1/agents/:agent_id` | `user` |
+| PATCH | `/api/v1/agents/:agent_id/asset` | `user` |
+| GET | `/api/v1/agents/:agent_id/inventory` | `user` |
+| POST | `/api/v1/agents/:agent_id/inventory` | `agent-token` |
+| GET | `/api/v1/agents/:agent_id/ips` | `user` |
+| POST | `/api/v1/agents/:agent_id/ips` | `user` |
+| DELETE | `/api/v1/agents/:agent_id/ips/:mapping_id` | `user` |
+| GET | `/api/v1/agents/:agent_id/packages` | `user` |
+| GET | `/api/v1/agents/:agent_id/plugins` | `user` |
+| POST | `/api/v1/agents/:agent_id/plugins/actions` | `user` |
+| GET | `/api/v1/catalogs/kernel-releases` | `user` |
+| GET | `/api/v1/catalogs/os-names` | `user` |
+| DELETE | `/api/v1/clusters/:cluster_id` | `user` |
+| PATCH | `/api/v1/clusters/:cluster_id` | `user` |
+| GET | `/api/v1/instances/quick-search` | `user` |
+| DELETE | `/api/v1/projects/:project_id` | `user` |
+| POST | `/api/v1/projects/:project_id/agents/batch-delete` | `user` |
+| GET | `/api/v1/projects/:project_id/agents/export` | `user` |
+| POST | `/api/v1/projects/:project_id/agents/import` | `user` |
+| GET | `/api/v1/projects/:project_id/business-instance-counts` | `user` |
+| GET | `/api/v1/projects/:project_id/cluster-instance-mappings` | `user` |
+| POST | `/api/v1/projects/:project_id/cluster-instance-mappings` | `user` |
+| POST | `/api/v1/projects/:project_id/cluster-instance-mappings/import` | `user` |
+| GET | `/api/v1/projects/:project_id/cluster-kernel-stats` | `user` |
+| GET | `/api/v1/projects/:project_id/clusters` | `user` |
+| POST | `/api/v1/projects/:project_id/clusters` | `user` |
+| POST | `/api/v1/projects/:project_id/commands/:command_id/preview` | `user` |
+| GET | `/api/v1/projects/:project_id/instances` | `user` |
+| GET | `/api/v1/projects/:project_id/overview` | `user` |
+| GET | `/api/v1/projects/:project_id/plugins` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/audit/browse` |
-| GET | `/audit/logs` |
+## 受管主机（11）
 
-## auth（1）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agent-register-tokens` | `user` |
+| POST | `/api/v1/agent-register-tokens` | `user` |
+| GET | `/api/v1/agents` | `user` |
+| GET | `/api/v1/agents/:agent_id` | `user` |
+| PATCH | `/api/v1/agents/:agent_id/assignment` | `user` |
+| POST | `/api/v1/agents/:agent_id/heartbeat` | `agent-token` |
+| POST | `/api/v1/agents/:agent_id/revoke-token` | `user` |
+| GET | `/api/v1/agents/:agent_id/runtime-status` | `user` |
+| PATCH | `/api/v1/agents/:agent_id/status` | `user` |
+| POST | `/api/v1/agents/register` | `agent-token` |
+| POST | `/api/v1/projects/:project_id/agents` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/auth/password` |
+## Agent 证书（6）
 
-## business-hierarchies（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/agent-ca/agents/:agent_id/cert-renew` | `user` |
+| GET | `/api/v1/agent-ca/cert` | `public` |
+| GET | `/api/v1/agent-ca/crl` | `public` |
+| POST | `/api/v1/agents/:agent_id/cert-renew` | `agent-token` |
+| GET | `/api/v1/agents/:agent_id/certificate` | `user` |
+| POST | `/api/v1/agents/:agent_id/revoke-certificate` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| PATCH | `/business-hierarchies/:id` |
-| DELETE | `/business-hierarchies/:id` |
+## AI（20）
 
-## catalogs（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/ai-analyses/:analysis_id/feedback` | `user` |
+| DELETE | `/api/v1/ai/attachments/:attachment_id` | `user` |
+| GET | `/api/v1/ai/attachments/:attachment_id/download` | `user` |
+| POST | `/api/v1/ai/chat` | `user` |
+| GET | `/api/v1/ai/config` | `user` |
+| GET | `/api/v1/ai/models` | `user` |
+| GET | `/api/v1/ai/sessions` | `user` |
+| POST | `/api/v1/ai/sessions` | `user` |
+| DELETE | `/api/v1/ai/sessions/:session_id` | `user` |
+| GET | `/api/v1/ai/sessions/:session_id` | `user` |
+| GET | `/api/v1/ai/sessions/:session_id/attachments` | `user` |
+| POST | `/api/v1/ai/sessions/:session_id/attachments` | `user` |
+| POST | `/api/v1/ai/sessions/:session_id/cancel` | `user` |
+| GET | `/api/v1/ai/sessions/:session_id/summary` | `user` |
+| GET | `/api/v1/ai/sessions/search` | `user` |
+| GET | `/api/v1/ai/suggestions` | `user` |
+| GET | `/api/v1/repositories/:repository_id/ai-analyses` | `user` |
+| GET | `/api/v1/repositories/:repository_id/ai-analyses/:analysis_id` | `user` |
+| POST | `/api/v1/repositories/:repository_id/ai-analysis` | `user` |
+| GET | `/api/v1/repositories/:repository_id/ai-context` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/catalogs/os-names` |
-| GET | `/catalogs/kernel-releases` |
+## AI 代理（9）
 
-## chat（1）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| CONNECT | `/api/v2/ai/*path` | `user` |
+| DELETE | `/api/v2/ai/*path` | `user` |
+| GET | `/api/v2/ai/*path` | `user` |
+| HEAD | `/api/v2/ai/*path` | `user` |
+| OPTIONS | `/api/v2/ai/*path` | `user` |
+| PATCH | `/api/v2/ai/*path` | `user` |
+| POST | `/api/v2/ai/*path` | `user` |
+| PUT | `/api/v2/ai/*path` | `user` |
+| TRACE | `/api/v2/ai/*path` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/chat` |
+## 审计（14）
 
-## clusters（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/audit/browse` | `user` |
+| GET | `/api/v1/audit/logs` | `user` |
+| POST | `/api/v1/auth/password` | `user` |
+| GET | `/api/v1/permissions/allow` | `user` |
+| GET | `/api/v1/permissions/check` | `user` |
+| GET | `/api/v1/permissions/menus` | `user` |
+| DELETE | `/api/v1/users/:user_id` | `user` |
+| GET | `/api/v1/users/:user_id` | `user` |
+| PATCH | `/api/v1/users/:user_id` | `user` |
+| POST | `/api/v1/users/:user_id/password` | `user` |
+| DELETE | `/api/v1/users/:user_id/permissions` | `user` |
+| GET | `/api/v1/users/:user_id/permissions` | `user` |
+| PUT | `/api/v1/users/:user_id/permissions` | `user` |
+| POST | `/api/v1/users/:user_id/revoke-tokens` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| DELETE | `/clusters/:cluster_id` |
-| PATCH | `/clusters/:cluster_id` |
+## 物料（12）
 
-## commands（1）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/agents/:agent_id/artifacts` | `agent-token` |
+| GET | `/api/v1/agents/:agent_id/artifacts/:artifact_id/download` | `agent-token` |
+| GET | `/api/v1/artifacts` | `user` |
+| POST | `/api/v1/artifacts` | `user` |
+| DELETE | `/api/v1/artifacts/:artifact_id` | `user` |
+| GET | `/api/v1/artifacts/:artifact_id` | `user` |
+| GET | `/api/v1/artifacts/:artifact_id/download` | `user` |
+| POST | `/api/v1/artifacts/uploads` | `user` |
+| DELETE | `/api/v1/artifacts/uploads/:upload_id` | `user` |
+| GET | `/api/v1/artifacts/uploads/:upload_id` | `user` |
+| PUT | `/api/v1/artifacts/uploads/:upload_id/chunks/:index` | `user` |
+| POST | `/api/v1/artifacts/uploads/:upload_id/complete` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/commands/builtin` |
+## 软件仓库（98）
 
-## config（2）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/repository-configs` | `agent-token` |
+| POST | `/api/v1/agents/:agent_id/repository-configs/:distribution_id/ack` | `agent-token` |
+| GET | `/api/v1/projects/:project_id/registration-allowlist` | `user` |
+| POST | `/api/v1/projects/:project_id/registration-allowlist` | `user` |
+| DELETE | `/api/v1/projects/:project_id/registration-allowlist/:id` | `user` |
+| GET | `/api/v1/projects/:project_id/repositories` | `user` |
+| POST | `/api/v1/projects/:project_id/repositories` | `user` |
+| POST | `/api/v1/projects/:project_id/repositories/batch-apply` | `user` |
+| GET | `/api/v1/projects/:project_id/storage-nodes` | `user` |
+| POST | `/api/v1/projects/:project_id/storage-nodes` | `user` |
+| GET | `/api/v1/projects/:project_id/storage-nodes/:node_id/overview` | `user` |
+| GET | `/api/v1/projects/:project_id/upstream-profiles` | `user` |
+| POST | `/api/v1/projects/:project_id/upstream-profiles` | `user` |
+| DELETE | `/api/v1/repositories/:repository_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id` | `user` |
+| PATCH | `/api/v1/repositories/:repository_id` | `user` |
+| POST | `/api/v1/repositories/:repository_id/checks` | `user` |
+| GET | `/api/v1/repositories/:repository_id/distribution-nodes` | `user` |
+| GET | `/api/v1/repositories/:repository_id/distributions` | `user` |
+| POST | `/api/v1/repositories/:repository_id/distributions` | `user` |
+| GET | `/api/v1/repositories/:repository_id/distributions/:distribution_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id/distributions/export` | `user` |
+| GET | `/api/v1/repositories/:repository_id/enrollments` | `user` |
+| POST | `/api/v1/repositories/:repository_id/enrollments` | `user` |
+| PUT | `/api/v1/repositories/:repository_id/filters` | `user` |
+| GET | `/api/v1/repositories/:repository_id/gpg-keys` | `user` |
+| POST | `/api/v1/repositories/:repository_id/gpg-keys` | `user` |
+| DELETE | `/api/v1/repositories/:repository_id/gpg-keys/:key_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id/install-sources` | `user` |
+| POST | `/api/v1/repositories/:repository_id/install-sources` | `user` |
+| DELETE | `/api/v1/repositories/:repository_id/install-sources/:source_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id/inventory/export` | `user` |
+| POST | `/api/v1/repositories/:repository_id/inventory/import/confirm` | `user` |
+| POST | `/api/v1/repositories/:repository_id/inventory/import/preview` | `user` |
+| POST | `/api/v1/repositories/:repository_id/migrate` | `user` |
+| GET | `/api/v1/repositories/:repository_id/node-artifacts` | `user` |
+| POST | `/api/v1/repositories/:repository_id/node-artifacts` | `user` |
+| DELETE | `/api/v1/repositories/:repository_id/node-artifacts/:artifact_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id/node-artifacts/:artifact_id/download` | `user` |
+| GET | `/api/v1/repositories/:repository_id/node-config` | `user` |
+| GET | `/api/v1/repositories/:repository_id/node-tasks` | `user` |
+| POST | `/api/v1/repositories/:repository_id/package-install` | `user` |
+| POST | `/api/v1/repositories/:repository_id/package-install/preview` | `user` |
+| GET | `/api/v1/repositories/:repository_id/packages` | `user` |
+| DELETE | `/api/v1/repositories/:repository_id/packages/:package_id` | `user` |
+| POST | `/api/v1/repositories/:repository_id/packages/:package_id/delete-preview` | `user` |
+| POST | `/api/v1/repositories/:repository_id/packages/:package_id/quarantine` | `user` |
+| POST | `/api/v1/repositories/:repository_id/packages/:package_id/release` | `user` |
+| GET | `/api/v1/repositories/:repository_id/preflight` | `user` |
+| POST | `/api/v1/repositories/:repository_id/preflight` | `user` |
+| POST | `/api/v1/repositories/:repository_id/publish` | `user` |
+| POST | `/api/v1/repositories/:repository_id/publish-async` | `user` |
+| POST | `/api/v1/repositories/:repository_id/publish-remote` | `user` |
+| GET | `/api/v1/repositories/:repository_id/quarantine` | `user` |
+| GET | `/api/v1/repositories/:repository_id/quarantine/history` | `user` |
+| GET | `/api/v1/repositories/:repository_id/revisions` | `user` |
+| POST | `/api/v1/repositories/:repository_id/revisions/gc` | `user` |
+| GET | `/api/v1/repositories/:repository_id/signing-keys` | `user` |
+| GET | `/api/v1/repositories/:repository_id/sources` | `user` |
+| POST | `/api/v1/repositories/:repository_id/sources` | `user` |
+| DELETE | `/api/v1/repositories/:repository_id/sources/:source_id` | `user` |
+| PATCH | `/api/v1/repositories/:repository_id/sources/:source_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id/storage-distributions` | `user` |
+| POST | `/api/v1/repositories/:repository_id/storage-distributions` | `user` |
+| POST | `/api/v1/repositories/:repository_id/sync` | `user` |
+| POST | `/api/v1/repositories/:repository_id/sync-async` | `user` |
+| POST | `/api/v1/repositories/:repository_id/sync-remote` | `user` |
+| GET | `/api/v1/repositories/:repository_id/sync-schedule` | `user` |
+| PUT | `/api/v1/repositories/:repository_id/sync-schedule` | `user` |
+| POST | `/api/v1/repositories/:repository_id/sync-schedule/pause` | `user` |
+| POST | `/api/v1/repositories/:repository_id/sync-schedule/resume` | `user` |
+| GET | `/api/v1/repositories/:repository_id/tasks` | `user` |
+| GET | `/api/v1/repositories/:repository_id/tasks/:task_id` | `user` |
+| POST | `/api/v1/repositories/:repository_id/tasks/:task_id/cancel` | `user` |
+| GET | `/api/v1/repositories/:repository_id/tasks/:task_id/diagnosis` | `user` |
+| GET | `/api/v1/repositories/:repository_id/tasks/:task_id/logs` | `user` |
+| GET | `/api/v1/repositories/:repository_id/tasks/:task_id/logs/download` | `user` |
+| POST | `/api/v1/repositories/:repository_id/tasks/:task_id/retry` | `user` |
+| POST | `/api/v1/repositories/:repository_id/uploads` | `user` |
+| DELETE | `/api/v1/repositories/:repository_id/uploads/:upload_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id/uploads/:upload_id` | `user` |
+| GET | `/api/v1/repositories/:repository_id/uploads/:upload_id/chunks` | `user` |
+| PUT | `/api/v1/repositories/:repository_id/uploads/:upload_id/chunks/:index` | `user` |
+| POST | `/api/v1/repositories/:repository_id/uploads/:upload_id/complete` | `user` |
+| POST | `/api/v1/repositories/:repository_id/uploads/:upload_id/pause` | `user` |
+| POST | `/api/v1/repositories/:repository_id/uploads/:upload_id/resume` | `user` |
+| GET | `/api/v1/repositories/:repository_id/validation-report` | `user` |
+| DELETE | `/api/v1/storage-nodes/:node_id` | `user` |
+| GET | `/api/v1/storage-nodes/:node_id` | `user` |
+| PATCH | `/api/v1/storage-nodes/:node_id` | `user` |
+| POST | `/api/v1/storage-nodes/:node_id/probe` | `user` |
+| DELETE | `/api/v1/upstream-profiles/:profile_id` | `user` |
+| GET | `/api/v1/upstream-profiles/:profile_id` | `user` |
+| PATCH | `/api/v1/upstream-profiles/:profile_id` | `user` |
+| GET | `/repo/:repository_id/current/*filepath` | `public` |
+| HEAD | `/repo/:repository_id/current/*filepath` | `public` |
+| GET | `/repo/:repository_id/revisions/:revision_key/*filepath` | `public` |
+| HEAD | `/repo/:repository_id/revisions/:revision_key/*filepath` | `public` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/config` |
-| GET | `/config/run-mode` |
+## 发布节点（6）
 
-## departments（4）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/repository-node/enroll` | `node-token` |
+| GET | `/api/v1/repository-node/files` | `node-token` |
+| POST | `/api/v1/repository-node/heartbeat` | `node-token` |
+| POST | `/api/v1/repository-node/tasks/:task_id/commit` | `node-token` |
+| POST | `/api/v1/repository-node/tasks/:task_id/heartbeat` | `node-token` |
+| POST | `/api/v1/repository-node/tasks/claim` | `node-token` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/departments` |
-| PATCH | `/departments/:id` |
-| POST | `/departments` |
-| DELETE | `/departments/:id` |
+## 存储节点（3）
 
-## favorites（4）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/storage-nodes/:node_id/install` | `user` |
+| POST | `/api/v1/storage-nodes/:node_id/register` | `user` |
+| POST | `/api/v1/storage-nodes/:node_id/upgrade` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| DELETE | `/favorites/all` |
-| DELETE | `/favorites` |
-| PUT | `/favorites` |
-| GET | `/favorites` |
+## 中继（12）
 
-## instances（1）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/relay-certificates/:cert_id` | `agent-token` |
+| GET | `/api/v1/projects/:project_id/relay/nodes` | `user` |
+| POST | `/api/v1/projects/:project_id/relay/nodes` | `user` |
+| DELETE | `/api/v1/relay/nodes/:id` | `user` |
+| GET | `/api/v1/relay/nodes/:id` | `user` |
+| PUT | `/api/v1/relay/nodes/:id` | `user` |
+| POST | `/api/v1/relay/nodes/:id/apply` | `user` |
+| GET | `/api/v1/relay/nodes/:id/certificate` | `user` |
+| POST | `/api/v1/relay/nodes/:id/certificate/issue` | `user` |
+| POST | `/api/v1/relay/nodes/:id/certificate/renew` | `user` |
+| POST | `/api/v1/relay/nodes/:id/certificate/revoke` | `user` |
+| GET | `/api/v1/relay/nodes/:id/yaml` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/instances/quick-search` |
+## 中继访问规则（5）
 
-## metrics（3）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/projects/:project_id/relay/acl` | `user` |
+| POST | `/api/v1/projects/:project_id/relay/acl` | `user` |
+| GET | `/api/v1/projects/:project_id/relay/audit` | `user` |
+| DELETE | `/api/v1/relay/acl/:id` | `user` |
+| PUT | `/api/v1/relay/acl/:id` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/metrics/tag-meta` |
-| PUT | `/metrics/meta/:metric` |
-| GET | `/metrics/meta` |
+## 入口（11）
 
-## models（1）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/projects/:project_id/relay/ingress` | `user` |
+| PUT | `/api/v1/projects/:project_id/relay/ingress` | `user` |
+| CONNECT | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| DELETE | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| GET | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| HEAD | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| OPTIONS | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| PATCH | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| POST | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| PUT | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
+| TRACE | `/api/v1/projects/:project_id/relay/ingress/proxy/*path` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/models` |
+## 指标（11）
 
-## ops-tasks（3）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/agents/:agent_id/metrics` | `agent-token` |
+| GET | `/api/v1/agents/:agent_id/metrics/latest` | `user` |
+| POST | `/api/v1/agents/:agent_id/topk` | `agent-token` |
+| GET | `/api/v1/metrics/meta` | `user` |
+| PUT | `/api/v1/metrics/meta/:metric` | `user` |
+| GET | `/api/v1/metrics/tag-meta` | `user` |
+| GET | `/api/v1/projects/:project_id/metrics` | `user` |
+| GET | `/api/v1/projects/:project_id/metrics/names` | `user` |
+| GET | `/api/v1/projects/:project_id/metrics/series` | `user` |
+| GET | `/api/v1/projects/:project_id/metrics/tags` | `user` |
+| GET | `/api/v1/projects/:project_id/metrics/topk` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/ops-tasks/:task_id/retry` |
-| POST | `/ops-tasks/:task_id/cancel` |
-| GET | `/ops-tasks/:task_id` |
+## 命令（10）
 
-## permissions（3）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/command-tasks` | `agent-token` |
+| POST | `/api/v1/agents/:agent_id/command-tasks/:action_id/result` | `agent-token` |
+| GET | `/api/v1/command-actions/:action_id` | `user` |
+| DELETE | `/api/v1/commands/:command_id` | `user` |
+| GET | `/api/v1/commands/:command_id` | `user` |
+| PATCH | `/api/v1/commands/:command_id` | `user` |
+| GET | `/api/v1/projects/:project_id/command-actions` | `user` |
+| GET | `/api/v1/projects/:project_id/commands` | `user` |
+| POST | `/api/v1/projects/:project_id/commands` | `user` |
+| POST | `/api/v1/projects/:project_id/commands/:command_id/run` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/permissions/check` |
-| GET | `/permissions/allow` |
-| GET | `/permissions/menus` |
+## 命令扩展（3）
 
-## projects（34）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/commands/builtin` | `user` |
+| POST | `/api/v1/projects/:project_id/command-actions/cleanup` | `user` |
+| GET | `/api/v1/projects/:project_id/command-types` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/projects/:project_id/commands/:command_id/preview` |
-| GET | `/projects/:project_id/storage-nodes` |
-| POST | `/projects/:project_id/repositories/batch-apply` |
-| GET | `/projects/:project_id/instances` |
-| GET | `/projects/:project_id/registration-allowlist` |
-| GET | `/projects/:project_id/clusters` |
-| GET | `/projects/:project_id/ops-tasks` |
-| POST | `/projects/:project_id/agents/batch-delete` |
-| GET | `/projects/:project_id/overview` |
-| POST | `/projects/:project_id/cluster-instance-mappings` |
-| GET | `/projects/:project_id/business-hierarchies` |
-| DELETE | `/projects/:project_id/registration-allowlist/:id` |
-| GET | `/projects/:project_id/metrics` |
-| GET | `/projects/:project_id/command-types` |
-| GET | `/projects/:project_id/plugins` |
-| GET | `/projects/:project_id/agents/export` |
-| POST | `/projects/:project_id/storage-nodes` |
-| GET | `/projects/:project_id/metrics/tags` |
-| POST | `/projects/:project_id/upstream-profiles` |
-| GET | `/projects/:project_id/profile` |
-| POST | `/projects/:project_id/registration-allowlist` |
-| POST | `/projects/:project_id/agents/import` |
-| POST | `/projects/:project_id/clusters` |
-| POST | `/projects/:project_id/ops-tasks` |
-| POST | `/projects/:project_id/cluster-instance-mappings/import` |
-| GET | `/projects/:project_id/upstream-profiles` |
-| GET | `/projects/:project_id/cluster-instance-mappings` |
-| DELETE | `/projects/:project_id` |
-| PATCH | `/projects/:project_id/profile` |
-| POST | `/projects/:project_id/business-hierarchies` |
-| GET | `/projects/:project_id/metrics/series` |
-| GET | `/projects/:project_id/cluster-kernel-stats` |
-| GET | `/projects/:project_id/metrics/names` |
-| GET | `/projects/:project_id/business-instance-counts` |
+## 运维任务（8）
 
-## repositories（65）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/ops-tasks` | `agent-token` |
+| POST | `/api/v1/agents/:agent_id/ops-tasks/:target_id/result` | `agent-token` |
+| GET | `/api/v1/ops-tasks/:task_id` | `user` |
+| POST | `/api/v1/ops-tasks/:task_id/cancel` | `user` |
+| POST | `/api/v1/ops-tasks/:task_id/retry` | `user` |
+| GET | `/api/v1/projects/:project_id/ops-tasks` | `user` |
+| POST | `/api/v1/projects/:project_id/ops-tasks` | `user` |
+| POST | `/api/v1/projects/:project_id/ops-tasks/cleanup` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/repositories/:repository_id/quarantine` |
-| POST | `/repositories/:repository_id/publish-remote` |
-| GET | `/repositories/:repository_id/preflight` |
-| DELETE | `/repositories/:repository_id/uploads/:upload_id` |
-| DELETE | `/repositories/:repository_id/node-artifacts/:artifact_id` |
-| POST | `/repositories/:repository_id/inventory/import/confirm` |
-| GET | `/repositories/:repository_id/sync-schedule` |
-| POST | `/repositories/:repository_id/package-install/preview` |
-| PUT | `/repositories/:repository_id/filters` |
-| POST | `/repositories/:repository_id/tasks/:task_id/retry` |
-| GET | `/repositories/:repository_id/ai-analyses` |
-| POST | `/repositories/:repository_id/packages/:package_id/delete-preview` |
-| POST | `/repositories/:repository_id/package-install` |
-| GET | `/repositories/:repository_id/node-artifacts` |
-| GET | `/repositories/:repository_id/tasks/:task_id/diagnosis` |
-| DELETE | `/repositories/:repository_id/packages/:package_id` |
-| GET | `/repositories/:repository_id/signing-keys` |
-| GET | `/repositories/:repository_id/distributions/export` |
-| DELETE | `/repositories/:repository_id/install-sources/:source_id` |
-| GET | `/repositories/:repository_id/ai-context` |
-| DELETE | `/repositories/:repository_id/gpg-keys/:key_id` |
-| GET | `/repositories/:repository_id/gpg-keys` |
-| POST | `/repositories/:repository_id/enrollments` |
-| GET | `/repositories/:repository_id/uploads/:upload_id/chunks` |
-| GET | `/repositories/:repository_id/node-tasks` |
-| POST | `/repositories/:repository_id/inventory/import/preview` |
-| POST | `/repositories/:repository_id/sync-schedule/resume` |
-| GET | `/repositories/:repository_id/uploads/:upload_id` |
-| POST | `/repositories/:repository_id/sync-remote` |
-| POST | `/repositories/:repository_id/uploads/:upload_id/pause` |
-| POST | `/repositories/:repository_id/uploads/:upload_id/resume` |
-| GET | `/repositories/:repository_id/tasks/:task_id/logs` |
-| GET | `/repositories/:repository_id/distributions/:distribution_id` |
-| POST | `/repositories/:repository_id/revisions/gc` |
-| POST | `/repositories/:repository_id/install-sources` |
-| POST | `/repositories/:repository_id/uploads` |
-| POST | `/repositories/:repository_id/sync-async` |
-| GET | `/repositories/:repository_id/quarantine/history` |
-| PATCH | `/repositories/:repository_id/sources/:source_id` |
-| POST | `/repositories/:repository_id/preflight` |
-| POST | `/repositories/:repository_id/uploads/:upload_id/complete` |
-| POST | `/repositories/:repository_id/tasks/:task_id/cancel` |
-| GET | `/repositories/:repository_id/tasks/:task_id` |
-| POST | `/repositories/:repository_id/sync-schedule/pause` |
-| POST | `/repositories/:repository_id/publish-async` |
-| POST | `/repositories/:repository_id/packages/:package_id/quarantine` |
-| GET | `/repositories/:repository_id/tasks/:task_id/logs/download` |
-| PUT | `/repositories/:repository_id/uploads/:upload_id/chunks/:index` |
-| PUT | `/repositories/:repository_id/sync-schedule` |
-| POST | `/repositories/:repository_id/storage-distributions` |
-| POST | `/repositories/:repository_id/node-artifacts` |
-| GET | `/repositories/:repository_id/node-artifacts/:artifact_id/download` |
-| POST | `/repositories/:repository_id/ai-analysis` |
-| POST | `/repositories/:repository_id/migrate` |
-| GET | `/repositories/:repository_id/validation-report` |
-| GET | `/repositories/:repository_id/distribution-nodes` |
-| DELETE | `/repositories/:repository_id` |
-| GET | `/repositories/:repository_id/enrollments` |
-| GET | `/repositories/:repository_id/ai-analyses/:analysis_id` |
-| POST | `/repositories/:repository_id/packages/:package_id/release` |
-| POST | `/repositories/:repository_id/gpg-keys` |
-| DELETE | `/repositories/:repository_id/sources/:source_id` |
-| GET | `/repositories/:repository_id/inventory/export` |
-| GET | `/repositories/:repository_id/install-sources` |
-| GET | `/repositories/:repository_id/storage-distributions` |
+## 任务查询（3）
 
-## repository-node（6）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/tasks` | `user` |
+| GET | `/api/v1/tasks/:domain/:task_id` | `user` |
+| POST | `/api/v1/tasks/:domain/:task_id/reconcile` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| POST | `/repository-node/heartbeat` |
-| POST | `/repository-node/tasks/claim` |
-| GET | `/repository-node/files` |
-| POST | `/repository-node/tasks/:task_id/commit` |
-| POST | `/repository-node/tasks/:task_id/heartbeat` |
-| POST | `/repository-node/enroll` |
+## 诊断（10）
 
-## sessions（9）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/diagnosis-tasks` | `agent-token` |
+| POST | `/api/v1/agents/:agent_id/diagnosis-tasks/:task_id/result` | `agent-token` |
+| GET | `/api/v1/biztools` | `user` |
+| GET | `/api/v1/diagnosis-tasks/:task_id` | `user` |
+| POST | `/api/v1/diagnosis-tasks/:task_id/cancel` | `user` |
+| POST | `/api/v1/diagnosis-tasks/:task_id/reconcile` | `user` |
+| GET | `/api/v1/diagnosis-templates` | `user` |
+| GET | `/api/v1/projects/:project_id/diagnosis-tasks` | `user` |
+| POST | `/api/v1/projects/:project_id/diagnosis-tasks` | `user` |
+| POST | `/api/v1/projects/:project_id/diagnosis-tasks/approvals` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/sessions` |
-| GET | `/sessions/search` |
-| DELETE | `/sessions/:session_id` |
-| POST | `/sessions/:session_id/attachments` |
-| GET | `/sessions/:session_id` |
-| GET | `/sessions/:session_id/summary` |
-| GET | `/sessions/:session_id/attachments` |
-| POST | `/sessions` |
-| POST | `/sessions/:session_id/cancel` |
+## 终端（7）
 
-## storage-nodes（4）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/agents/:agent_id/terminal-output` | `agent-token` |
+| GET | `/api/v1/agents/:agent_id/terminal-work` | `agent-token` |
+| POST | `/api/v1/terminal/sessions` | `user` |
+| GET | `/api/v1/terminal/sessions/:session_id` | `user` |
+| POST | `/api/v1/terminal/sessions/:session_id/close` | `user` |
+| POST | `/api/v1/terminal/sessions/:session_id/input` | `user` |
+| GET | `/api/v1/terminal/sessions/:session_id/output` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| DELETE | `/storage-nodes/:node_id` |
-| GET | `/storage-nodes/:node_id` |
-| POST | `/storage-nodes/:node_id/probe` |
-| PATCH | `/storage-nodes/:node_id` |
+## 告警（9）
 
-## suggestions（1）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| DELETE | `/api/v1/alert-rules/:rule_id` | `user` |
+| PUT | `/api/v1/alert-rules/:rule_id` | `user` |
+| GET | `/api/v1/alert-template-mappings` | `user` |
+| GET | `/api/v1/alerts/:alert_id` | `user` |
+| POST | `/api/v1/alerts/:alert_id/ack` | `user` |
+| POST | `/api/v1/alerts/:alert_id/resolve` | `user` |
+| GET | `/api/v1/projects/:project_id/alert-rules` | `user` |
+| POST | `/api/v1/projects/:project_id/alert-rules` | `user` |
+| GET | `/api/v1/projects/:project_id/alerts` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/suggestions` |
+## 通知渠道（6）
 
-## upstream-profiles（3）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/alert-channels` | `user` |
+| POST | `/api/v1/alert-channels` | `user` |
+| DELETE | `/api/v1/alert-channels/:channel_id` | `user` |
+| PUT | `/api/v1/alert-channels/:channel_id` | `user` |
+| POST | `/api/v1/alert-channels/:channel_id/test` | `user` |
+| GET | `/api/v1/alert-rule-presets` | `user` |
 
-| 方法 | 路径 |
-| --- | --- |
-| DELETE | `/upstream-profiles/:profile_id` |
-| GET | `/upstream-profiles/:profile_id` |
-| PATCH | `/upstream-profiles/:profile_id` |
+## 告警接收（2）
 
-## users（7）
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/integrations/alertmanager` | `inbound-token` |
+| POST | `/api/v1/integrations/prometheus` | `inbound-token` |
 
-| 方法 | 路径 |
-| --- | --- |
-| GET | `/users/:user_id` |
-| PUT | `/users/:user_id/permissions` |
-| PATCH | `/users/:user_id` |
-| GET | `/users/:user_id/permissions` |
-| DELETE | `/users/:user_id` |
-| POST | `/users/:user_id/password` |
-| DELETE | `/users/:user_id/permissions` |
+## 事件（7）
 
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/event-deliveries` | `user` |
+| POST | `/api/v1/event-deliveries/:id/retry` | `user` |
+| GET | `/api/v1/event-subscriptions` | `user` |
+| POST | `/api/v1/event-subscriptions` | `user` |
+| DELETE | `/api/v1/event-subscriptions/:id` | `user` |
+| GET | `/api/v1/event-subscriptions/:id` | `user` |
+| GET | `/api/v1/events/stream` | `user` |
+
+## eBPF 遥测（3）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/projects/:project_id/bpf/histograms` | `user` |
+| GET | `/api/v1/projects/:project_id/bpf/kernel-events` | `user` |
+| GET | `/api/v1/projects/:project_id/bpf/kinds` | `user` |
+
+## 漏洞管理（7）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/vulnerabilities` | `user` |
+| GET | `/api/v1/agents/:agent_id/vulnerabilities/fix-plan` | `user` |
+| POST | `/api/v1/agents/:agent_id/vulnerabilities/remediate` | `user` |
+| GET | `/api/v1/projects/:project_id/vulnerabilities` | `user` |
+| POST | `/api/v1/projects/:project_id/vulnerabilities/scan` | `user` |
+| GET | `/api/v1/projects/:project_id/vulnerabilities/scans` | `user` |
+| GET | `/api/v1/projects/:project_id/vulnerabilities/summary` | `user` |
+
+## 安全基线（5）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/baselines` | `user` |
+| GET | `/api/v1/projects/:project_id/baselines` | `user` |
+| POST | `/api/v1/projects/:project_id/baselines/scan` | `user` |
+| GET | `/api/v1/projects/:project_id/baselines/scans` | `user` |
+| GET | `/api/v1/projects/:project_id/baselines/summary` | `user` |
+
+## Kubernetes（1）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/agents/:agent_id/k8s-resources` | `agent-token` |
+
+## 插件数据（3）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agents/:agent_id/plugin-data` | `user` |
+| POST | `/api/v1/agents/:agent_id/plugin-data` | `agent-token` |
+| GET | `/api/v1/agents/:agent_id/plugin-groups` | `user` |
+
+## 基础设施（6）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/buildVersion` | `public` |
+| GET | `/health` | `public` |
+| GET | `/healthz` | `public` |
+| GET | `/metrics` | `metrics-token` |
+| GET | `/ping` | `public` |
+| GET | `/readyz` | `public` |
+
+## 验证（5）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/projects/:project_id/verification-tasks` | `user` |
+| POST | `/api/v1/projects/:project_id/verification-tasks` | `user` |
+| GET | `/api/v1/verification-tasks/:task_id` | `user` |
+| POST | `/api/v1/verification-tasks/:task_id/cancel` | `user` |
+| POST | `/api/v1/verification-tasks/:task_id/retry` | `user` |
+
+## 服务账号（5）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/service-accounts` | `user` |
+| POST | `/api/v1/service-accounts` | `user` |
+| GET | `/api/v1/service-accounts/:id` | `user` |
+| POST | `/api/v1/service-accounts/:id/revoke` | `user` |
+| POST | `/api/v1/service-accounts/:id/rotate` | `user` |
+
+## 自更新（4）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/agent-releases/manifest` | `agent-token` |
+| GET | `/api/v1/agent-releases/status` | `user` |
+| GET | `/api/v1/agents/:agent_id/self-update-events` | `user` |
+| POST | `/api/v1/agents/:agent_id/self-update-events` | `agent-token` |
+
+## 发布（3）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| POST | `/api/v1/agent-releases/artifacts` | `user` |
+| GET | `/api/v1/agent-releases/artifacts/:name` | `user` |
+| POST | `/api/v1/agent-releases/manifest` | `user` |
+
+## 收藏（4）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| DELETE | `/api/v1/favorites` | `user` |
+| GET | `/api/v1/favorites` | `user` |
+| PUT | `/api/v1/favorites` | `user` |
+| DELETE | `/api/v1/favorites/all` | `user` |
+
+## 健康检查（3）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/live` | `public` |
+| GET | `/ready` | `public` |
+| GET | `/version` | `public` |
+
+## 配置（1）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/config/run-mode` | `user` |
+
+## 资源（3）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/resource-providers` | `user` |
+| GET | `/api/v1/resources` | `user` |
+| GET | `/api/v1/resources/:resource_id` | `user` |
+
+## OpenAPI（2）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/api/v1/openapi.json` | `public` |
+| GET | `/api/v1/openapi/docs` | `public` |
+
+## 通用（2）
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/` | `user` |
+| GET | `/api/v1/ping` | `user` |

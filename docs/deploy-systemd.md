@@ -31,9 +31,7 @@ AI_ATTACHMENT_DIR=/var/lib/manage-service/ai-attachments
 AUTH_JWT_SECRET=<openssl rand -hex 32>
 ADMIN_INITIAL_PASSWORD=<强密码>
 AGENT_REGISTER_TOKEN=<随机串>
-# 可选：旧 agent TCP 兼容 / 旧 tRPC / ClickHouse
-# AGENT_TCP_LISTEN_ADDR=:8989
-# LEGACY_TRPC_LISTEN_ADDR=:8990
+# 可选 ClickHouse
 # CLICKHOUSE_URL=http://127.0.0.1:8123
 ```
 

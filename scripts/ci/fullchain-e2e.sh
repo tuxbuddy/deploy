@@ -45,18 +45,16 @@ command -v docker >/dev/null || die "需要 docker"
 docker compose version >/dev/null 2>&1 || die "需要 docker compose v2"
 
 # ---- 准备 .env（compose 强校验三项密钥）----
-# MYSQL_ROOT_PASSWORD 即便 sqlite 基线也要给：compose 对整份文件插值（含未启用
-# profile 的服务），缺了会在 mysql 服务的 ${VAR:?} 上直接报错
 cat > "$DOCKER_DIR/.env.e2e" <<EOF
 AUTH_JWT_SECRET=$JWT_SECRET
 ADMIN_INITIAL_PASSWORD=$ADMIN_PASS
 AGENT_REGISTER_TOKEN=$REGISTER_TOKEN
-MYSQL_ROOT_PASSWORD=$MYSQL_PASS
 CONSOLE_PORT=$CONSOLE_PORT
 SERVICE_PORT=$SERVICE_PORT
 EOF
 if [ "$FULLCHAIN_MYSQL" = 1 ]; then
     cat >> "$DOCKER_DIR/.env.e2e" <<EOF
+MYSQL_ROOT_PASSWORD=$MYSQL_PASS
 DB_DRIVER=mysql
 DB_HOST=mysql
 DB_PORT=3306

@@ -38,16 +38,19 @@ Nginx `client_max_body_size`（部署配置已按 2 GiB 设置）；经外部 LB
 
 ## 兼容
 
-**Q：旧 tRPC 调用返回 404/协议错误？**
-JSON 适配在主端口 `/trpc.旧系统/*`；二进制协议需单独开 `LEGACY_TRPC_LISTEN_ADDR`。流式帧不支持（旧服务本就全 unary）。
+**为什么旧 tRPC 调用会返回 404？**
 
-**Q：旧 agent 连不上新控制面？**
-服务端需开 `AGENT_TCP_LISTEN_ADDR`；旧 agent 的 mTLS 用服务端 CA 签发（`AGENT_MTLS_CA_FILE/_KEY_FILE`）。
+兼容入口已于 2026-12-20 下线。请按 [HTTP 路由清单](https://github.com/tuxbuddy/manage-service/blob/main/docs/routes.json)更新客户端的路径、方法和鉴权。
+
+**旧 Agent 如何接入？**
+
+[升级 Agent](https://github.com/tuxbuddy/deploy/blob/main/docs/agent-install.md)，将 `control_plane.base_url` 指向控制面或中继。核对注册令牌、CA 证书和节点心跳。
 
 ## 数据
 
-**Q：切换 MySQL？**
-`DB_DRIVER=mysql` + `DB_HOST/PORT/USER/PASSWORD/NAME`；schema 启动时自动迁移（AutoMigrate）。存量 SQLite 数据用 `cmd/migrate-legacy` 的 source→target 机制搬运。
+**如何切换到 MySQL？**
+
+先备份并在隔离环境演练数据迁移。设置 `DB_DRIVER=mysql` 和 `DB_HOST`、`DB_PORT`、`DB_USER`、`DB_PASSWORD`、`DB_NAME`，核对 `MIGRATION_MODE`。建表与升级表结构不会复制 SQLite 里的业务数据。
 
 **Q：备份哪些东西？**
-数据卷（数据库 + 发布树 + 物料 + 附件）一个 tar 即可，见 [deploy-docker.md](deploy-docker.md)；systemd 部署对应 `/var/lib/manage-service`。
+保留数据卷、配置和密钥，外置数据库单独备份。按 [Compose 备份与恢复](https://github.com/tuxbuddy/deploy/blob/main/docs/deploy-docker.md)验证校验文件并演练恢复。systemd 部署的数据目录默认为 `/var/lib/manage-service`。

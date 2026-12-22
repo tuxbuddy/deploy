@@ -1,10 +1,9 @@
 # ai-service（AI 助手）——43 集群适配。
 #
-# 与上游 manage 仓 docker/compose.yaml 的 ai-service 服务对应；上游 k8s chart 暂未包含该组件。
-# 关键点：
-#   1) 必须与 manage-service 用同一个 AUTH_JWT_SECRET：控制台把登录 token 通过 /ai/ 反代透传，
-#      ai-service 用同一密钥校验（默认不校验 issuer，AUTH_ISSUER 留空）。
-#   2) Service 名必须叫 ai-service、端口 18000 —— 上游 nginx 的 /ai/ 反代按这个名字解析。
+# 与 docker/compose.yaml 的 ai-service 对应。Manage Helm Chart 不安装此组件。
+#   1) 控制台 /api/v2/ai/ 经 manage-service 校验会话并转发用户 JWT。
+#      两个服务使用相同的 AUTH_JWT_SECRET，AUTH_ISSUER 留空。
+#   2) AI_SERVICE_BASE_URL 和 Nginx 的旧 /ai/ 路径均指向 ai-service:18000。
 #   3) LLM_* 为空时服务可正常启动，但对话接口返回「未配置」（需在 ConfigMap/Secret 里补）。
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -8,7 +8,7 @@
 
 2026-12-22 起优先使用仓库内按摘要固定的运行时。Ark 的 Dockerfile 支持源代码构建，也可以选择 `BUILD=local` 复用本机 Go 模块缓存。后者只需要准备 `bin/ark-linux` 与 Alpine 3.25.1 基础镜像。控制台将 `dist` 与 Nginx 1.31.11 的配置一起交付。构建前先让 Docker 取得两个 Dockerfile 指定的基础镜像，或从可信缓存导入相同摘要。
 
-在包含 `ark`、`manage-frontend` 和 `deploy` 三个干净检出的父目录执行。前端使用 Node.js 22.24。以下命令只在本机构建，记录 Git 提交后再推送 Harbor 和核对摘要。
+在包含 `ark`、`manage-frontend` 和 `deploy` 三个干净检出的父目录执行。前端使用 Node.js 22.24 和本机 Chrome。镜像检查需要 Docker Compose、Helm 与 Python 的 PyYAML。以下命令只在本机构建，记录 Git 提交后再推送 Harbor 和核对摘要。
 
 ```sh
 set -eu
@@ -26,6 +26,7 @@ web_tag="tuxbuddy/manage-frontend:release-$(git -C manage-frontend rev-parse --s
   npm ci
   VITE_SERVICE_API='' VITE_AUTH_MODE=cookie \
     VITE_ARK_CONSOLE_ORIGIN=https://ark.10.10.10.20.nip.io:30743 npm run build
+  E2E_BROWSER_CHANNEL=chrome npm run test:release
 )
 (
   cd deploy

@@ -102,6 +102,9 @@ service:
 
 frontend:
   enabled: true         # 控制台开关；Edge 模式默认关（values-edge.yaml），关时 ingress 必须一并关
+  # Chart 不安装 ai-service。仅当需要旧 /ai/ 路径且同命名空间有 ai-service:18000 时开启。
+  # 当前控制台走 /api/v2/ai/，由 service.extraEnv.AI_SERVICE_BASE_URL 单独配置。
+  legacyAiProxy: false
   resources:
     requests:
       cpu: 50m

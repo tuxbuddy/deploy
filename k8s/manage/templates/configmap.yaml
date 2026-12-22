@@ -19,4 +19,8 @@ metadata:
 data:
   nginx.conf: |
 {{- $upstream := printf "%s-service" (include "manage.fullname" .) }}
-{{ .Files.Get "files/manage-console.conf" | replace "manage-service" $upstream | indent 4 }}
+{{- $console := .Files.Get "files/manage-console.conf" | replace "manage-service" $upstream }}
+{{- if not .Values.frontend.legacyAiProxy }}
+{{- $console = replace "proxy_pass http://ai-service:18000/;" "return 503;" $console }}
+{{- end }}
+{{ $console | indent 4 }}

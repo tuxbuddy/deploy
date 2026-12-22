@@ -70,6 +70,14 @@ docker compose -f compose.yaml -f compose.edge.yaml --profile edge up -d
 - 不带 `--profile edge` 时 agent 也不起（与 observability 档语义一致）；
 - eBPF 观测档可与 Edge 叠加：`--profile edge --profile observability`（能力面见 deploy-docker 第 8 节）。
 
+单独追加 `--profile console` 即可使用控制台，不需要 AI 服务或模型。需要诊断功能时，在 `.env` 填写 `AI_SERVICE_BASE_URL=http://ai-service:18000` 和模型参数，使用以下命令。额外的 AI 容器会占用第 3 节基线以外的资源。
+
+```bash
+docker compose -f compose.yaml -f compose.edge.yaml --profile edge --profile console --profile ai up -d
+```
+
+Edge 通过 `/api/v2/ai/` 请求 Manage。旧的 `/ai/` 直连路径始终返回 503。若站点已有可信的内部 AI 服务，也可把 `AI_SERVICE_BASE_URL` 指向该服务并省略 `--profile ai`。
+
 ### 4.2 Helm values 预设：`k8s/manage/values-edge.yaml`
 
 ```bash

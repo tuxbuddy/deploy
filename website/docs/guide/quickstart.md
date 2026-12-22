@@ -12,10 +12,12 @@
 git clone https://github.com/tuxbuddy/deploy.git
 git clone https://github.com/tuxbuddy/manage-service.git
 git clone https://github.com/tuxbuddy/manage-frontend.git
-# 三个仓库放同一父目录（compose 从兄弟目录构建镜像）
+git clone https://github.com/tuxbuddy/manage-agent.git
+git clone https://github.com/tuxbuddy/ai-service.git
+# 五个仓库放在同一父目录。前端使用 Node.js 22.24 和 npm。
 
 cd deploy
-./scripts/build-images.sh          # 约 1-2 分钟
+./scripts/build-images.sh          # 构建控制面、控制台和主机 Agent
 cd docker
 cp .env.example .env
 ```
@@ -30,6 +32,7 @@ openssl rand -hex 32        # → AUTH_JWT_SECRET
 ## 2-3 分钟：启动并登录
 
 ```bash
+docker compose build ai-service    # 已有可用镜像时可以跳过
 docker compose up -d
 curl -s http://127.0.0.1:18080/health     # {"code":0,...} 即正常
 ```
@@ -69,5 +72,5 @@ sudo CONTROL_PLANE_URL=http://<控制台主机> \
 ## 之后
 
 - 可选组件（MySQL / ClickHouse）：`docker compose --profile mysql up -d`
-- 建私有软件仓库：[用户指南 → 软件仓库](../user-guide/repositories)
+- 建私有软件仓库：[用户指南 → 软件仓库](../user-guide/repositories.md)
 - 生产建议：[Kubernetes 部署](deploy-k8s.md) 与 [排障手册](runbook.md)

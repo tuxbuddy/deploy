@@ -29,6 +29,8 @@ TuxBuddy Manage 套件的**部署与说明文档**仓库：Docker Compose / syst
 | [manage-service](https://github.com/tuxbuddy/manage-service) | 控制面、告警通知与处置（REST `/api/v1`、公开镜像源 `/repo/*`） | Go · Hertz + oekit |
 | [manage-agent](https://github.com/tuxbuddy/manage-agent) | 管理节点 Agent（多发行版、插件、指标、运维任务执行） | Go |
 | [manage-frontend](https://github.com/tuxbuddy/manage-frontend) | 控制台（`/manage/*`） | Vue 3 + Vite |
+| [ark](https://github.com/tuxbuddy/ark) | 独立 CMDB，按 Manage 部门和角色授权 | Go |
+| [ai-service](https://github.com/tuxbuddy/ai-service) | 控制台内诊断，通过 Manage 验证用户会话 | Go |
 | [deploy](https://github.com/tuxbuddy/deploy) | 部署物与文档（本仓库） | Markdown / Compose / systemd / Helm |
 
 **可选资产服务**　TuxBuddy 在 `tuxbuddy/ark` 独立维护 Ark，按需部署。Ark 只读同步主机和环境。启用后在主机列表点击「业务归属 · Ark」，或在主机详情和告警中查看当前归属、负责人和近期变更。主机管理、告警通知和处置都在 Manage 完成。详见[架构说明](docs/architecture.md)。
@@ -39,12 +41,15 @@ TuxBuddy Manage 套件的**部署与说明文档**仓库：Docker Compose / syst
 git clone https://github.com/tuxbuddy/deploy.git
 git clone https://github.com/tuxbuddy/manage-service.git
 git clone https://github.com/tuxbuddy/manage-frontend.git
-# 四个仓库放在同一个父目录下（compose 从兄弟目录构建镜像）
+git clone https://github.com/tuxbuddy/manage-agent.git
+git clone https://github.com/tuxbuddy/ai-service.git
+# 五个仓库放在同一个父目录下。前端构建使用 Node.js 22.24 和 npm。
 
 cd deploy
-./scripts/build-images.sh     # 构建 manage-service / manage-frontend 镜像
+./scripts/build-images.sh     # 构建 manage-service、manage-agent 和 manage-frontend
 cd docker
 cp .env.example .env          # 至少设置 AUTH_JWT_SECRET / ADMIN_INITIAL_PASSWORD / AGENT_REGISTER_TOKEN
+docker compose build ai-service    # 已有可用镜像时可以跳过
 docker compose up -d
 ```
 

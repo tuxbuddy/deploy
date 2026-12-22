@@ -19,6 +19,8 @@ spec:
       app.kubernetes.io/component: frontend
   template:
     metadata:
+      annotations:
+        checksum/console-config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
       labels:
 {{ include "manage.labels" . | indent 8 }}
         app.kubernetes.io/component: frontend
