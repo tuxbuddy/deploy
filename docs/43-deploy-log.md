@@ -2159,4 +2159,12 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：manage-agent 备份 `.deploy-state/agent-image-before-639e9c2.tgz` / `agent-release-before-639e9c2.json`，镜像 config `sha256:3d7b330a…`，三节点 Pod 同 imageID `sha256:e0393fe5…`、版本 0.5.0；ai-service 发布 `0.2.0+98a590e`（镜像 config `sha256:445a376b…`），health commit=98a590e；manage-frontend 发布 `c085838`（镜像 config `sha256:fe12d529…`），线上入口 `assets/index-21c68491.js`，标记 chunk `ChatToastHost-407bf876.js` 校验通过；三组件基线已更新。
 - 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health status=ok、commit=98a590e；admin 登录成功，`/api/v1/projects` total=1、`/api/v1/agents` total=35、OIDC enabled=true（issuer zeus）；近 4 分钟四组件日志 ERROR/FATAL/panic 为 0；三组件代码已推送远端 main。
 
+## 2026-12-22 拉取最新代码后的继续迭代（service a8efcb0 / frontend a5b328c）
+
+- 基线同步：前端快进到 `a5b328c`（10 个新提交：会话隔离、上传边界、依赖与 Vitest/ESLint 升级、Ark 入口等），需 `npm ci` 安装新依赖；manage-service 快进到 `1cb3342`（含 `8c82258` / `4ab1721` / `1cb3342`）；部署仓与根仓库快进到 `21398f5`。
+- 验证：manage-service 全量 `go test ./...` 通过；最新前端 `npm run test`（98 文件 / 769 用例）、`npm run typecheck`、`npm run build` 通过（`npm run lint` 仍有大量既有基线规则错误，未纳入本轮）。
+- 修复：manage-service（`a8efcb0`）上游错误文案、仓库失败摘要、插件文件名改为 UTF-8 安全截断（`stringx.TruncBytes`），补单元测试；全量 `go test ./...` 通过并已推送远端 main。
+- 发布：manage-service 备份 `.deploy-state/service-release-before-a8efcb0.json` / `service-image-before-a8efcb0.tgz`，发布 `a8efcb0`（镜像 config `sha256:1134b7d0…`，Pod imageID `sha256:715924f7…`）；manage-frontend 备份 `.deploy-state/frontend-release-before-a5b328c.json` / `frontend-image-before-a5b328c.tgz`，发布 `a5b328c`（镜像 config `sha256:78d28967…`，线上入口 `assets/index-2710c209.js`，标记 chunk `ChatToastHost-876b0cea.js`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=a8efcb0`；`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer zeus）；`/api/v2/ai/health` status=ok、commit=98a590e；近期四组件日志 ERROR/FATAL/panic 为 0。
+
 
