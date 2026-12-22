@@ -45,6 +45,14 @@
 - 终态：三 Deployment 1/1 Running；`ARK_CONTEXT_URL=http://ark.ark.svc.cluster.local`、`ARK_CONTEXT_SOURCE=prod-home`、`ARK_CONTEXT_PROJECTS=1`；主机 7 回到项目 1 环境 1，`asset-context` 为 `linked / k3s20`；批次 #54、#2 均已撤回；Ark 保留退役的临时 CI（id 9/10/11）。
 - 证据（本机工作区，未入库）：`.deploy-20/acceptance-20261221/`（step1–step7 JSON、final-state.txt、browser/ 截图与 playwright-run.json）。
 
+## 2026-12-22 manage-service 启动迁移超 liveness 窗口（已恢复）
+
+- 现象：manage-service Pod `CrashLoopBackOff`（restart 130+，持续约 9 小时）；日志 `startup migration failed ... acquire migration lock: timeout waiting for migration lock (held by another instance; waited 1m0s, lease TTL 10m0s)`，事件 `liveness probe failed ... connection refused`。
+- 根因：manage DB（`/data/app.db`）已涨到约 12.3 GB（`metric_samples` 1559 万行、`instance_plugin_data` 1505 万行）。`MIGRATION_MODE=auto` 每次启动都跑 `RepairData`：`backfillMetricTSUnix` 的 `WHERE ts_unix = 0` COUNT 全表扫描约 48s，`cleanOrphanAgentAssets` 对 `instance_plugin_data` 的 `NOT IN` 清理约 59s，合计超 liveness 窗口（`initialDelaySeconds: 30` + `periodSeconds: 30` × `failureThreshold: 5`，约 2–3 分钟）；进程被 kubelet 杀死后未释放迁移锁（租约 10m），后续实例等 60s 超时退出，形成循环。
+- 临时恢复：`kubectl --context prod-home -n manage set env deploy/manage-service MIGRATION_MODE=skip`。该库 schema 已由第二轮部署迁移完成，skip 模式只读 `VerifySchema` 通过，Pod 立即 1/1 Running（当前 20 环境为 `MIGRATION_MODE=skip`）。
+- 代码修复（待随镜像发布）：manage-service 将一次性旧数据修复（`cleanOrphanAgentAssets` / `backfillMetricTSUnix`）完成状态记入 `schema_data_repairs`，后续启动直接跳过（当前删除路径已级联清理、新采样行由 `BeforeCreate` 填 `ts_unix`）；deploy 模板（Helm `service-deployment.yaml` 与 `k8s/base/manage-service.yaml`）为 manage-service 增加 `startupProbe`（30×10s），慢迁移期间不被 liveness 杀死。
+- 后续：构建并升级 manage-service 镜像后，可保持 `MIGRATION_MODE=skip`（改 schema 时显式迁移）或恢复 `auto`（新版本首次启动会执行一次存量修复并记账）。另需关注 `instance_plugin_data` 无保留/清理策略的增长（1500 万行），另行跟踪。
+
 ## 回滚与排查
 
 - 回滚镜像：把对应 Deployment 的镜像改回升级前快照里的 digest（`kubectl set image deploy/<name> <container>=<repo>@sha256:<旧 digest> -n <ns>`）；第二轮升级前的三份 Deployment JSON 在 `.deploy-20/context-20261221-2/`。
