@@ -2167,4 +2167,12 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：manage-service 备份 `.deploy-state/service-release-before-a8efcb0.json` / `service-image-before-a8efcb0.tgz`，发布 `a8efcb0`（镜像 config `sha256:1134b7d0…`，Pod imageID `sha256:715924f7…`）；manage-frontend 备份 `.deploy-state/frontend-release-before-a5b328c.json` / `frontend-image-before-a5b328c.tgz`，发布 `a5b328c`（镜像 config `sha256:78d28967…`，线上入口 `assets/index-2710c209.js`，标记 chunk `ChatToastHost-876b0cea.js`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
 - 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=a8efcb0`；`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer zeus）；`/api/v2/ai/health` status=ok、commit=98a590e；近期四组件日志 ERROR/FATAL/panic 为 0。
 
+## 2026-12-23 全组件同步最新 main 并发布 43（service 4e6e5c0 / agent 740eb31 / ai 99f87f0 / frontend 49b5504）
+
+- 同步：所有主业务仓与部署/文档仓快进到远端最新 main（service `4e6e5c0`、agent `740eb31`、ai-service `99f87f0`、frontend `49b5504`、deploy/根仓 `dd8db96`），本地无待提交改动或冲突。
+- 验证：service / agent / ai-service 全量 `go test ./...`（GOTOOLCHAIN=auto）通过；前端 `npm ci` 后 `npm run test`（103 文件 / 800 用例）、`npm run typecheck` 通过。
+- 构建环境：磁盘仅余 3.6Gi，先执行 `docker builder prune -af` 清理 36.21GB 构建缓存后恢复空间；agent 构建容器默认 proxy.golang.org 超时，改用 `GOPROXY=https://goproxy.cn,direct` 完成主程序与全部 10 个插件编译并复用 Lynis 3.1.7。
+- 发布：manage-service `4e6e5c0`（config `sha256:e41e86bc…`，Pod imageID `sha256:9b185ff8…`，基线保留 database/db_service）；ai-service `0.3.0+99f87f0`（config `sha256:c905d153…`，health commit=99f87f0）；manage-frontend `49b5504`（config `sha256:dc053828…`，线上入口 `assets/index-f18ca444.js`，标记 chunk `ChatToastHost-4526af78.js`）；manage-agent `740eb31`（config `sha256:b6c6ad49…`，三节点 Pod 同 imageID `sha256:099cc0c3…`，版本 0.5.0，10 插件 + lynis 可执行）。备份分别为 `.deploy-state/*-before-4e6e5c0/99f87f0/49b5504/740eb31*, 基线均已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；`/version=4e6e5c0`；`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer zeus）；`/api/v2/ai/health` status=ok、commit=99f87f0；近期四组件日志 ERROR/FATAL/panic 为 0。
+
 
