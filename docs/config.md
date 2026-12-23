@@ -149,6 +149,7 @@ Ark 端的 `ARK_CONTEXT_PROJECTS` 用于限定可返回归属摘要的项目，�
 | --- | --- |
 | `AI_SERVICE_BASE_URL` | 配置在 manage-service 上，填可信的 AI 服务根地址。普通 Compose 默认 `http://ai-service:18000`，Edge 与 Helm 默认留空 |
 | `AUTH_JWT_SECRET` | 内置的 Manage 和 AI 服务使用同一用户 JWT 签名密钥。独立安装的 AI 套件继续使用独立凭据 |
+| `MANAGER_BASE_URL` | Compose 的 AI 容器默认通过 `http://manage-service:18080` 按当前用户权限查询主机、部门和归属。仅可覆盖为可信的 Manage 地址。显式设为空字符串可禁用这些工具。 |
 | `AI_LLM_BASE_URL`、`AI_LLM_API_KEY`、`AI_LLM_MODEL` | 普通 Compose 将其映射到 AI 容器的 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，分别指定兼容接口地址、密钥和模型 |
 
 `/ai/` 是旧客户端的独立路径。普通 Compose 和 Kustomize 基线保留兼容转发。Edge 关闭该路径，Helm 默认关闭。

@@ -119,6 +119,9 @@ services:
       SERVER_MODE: release
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
       AUTH_ISSUER: ""
+      # 使用登录用户的委托凭证查询 Manage。显式设置空地址可关闭查询工具。
+      MANAGER_BASE_URL: ${MANAGER_BASE_URL-http://manage-service:18080}
+      MANAGER_TOKEN: ""
       LLM_BASE_URL: ${AI_LLM_BASE_URL:-}
       LLM_API_KEY: ${AI_LLM_API_KEY:-}
       LLM_MODEL: ${AI_LLM_MODEL:-}
