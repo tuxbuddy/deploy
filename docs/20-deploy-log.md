@@ -171,6 +171,25 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
 - manage-service（并行会话提交的 `c19af1c` upstream 超限修复）：20 环境同步升级 `release-c19af1c` → `sha256:542cf354aabbcd9f7f27290080b5233c076aa34f8c8132f35bccaeaebb3e82de`，`/version=c19af1c`。
 - 验收：浏览器 E2E（`tux20-ops`）复跑通过：Manage OIDC 登录（UserInfo 核对）、Ark SSO 复用、Manage/Ark 两方向统一退出后两站均 401；`GET /api/v1/user/info` 返回 `identity.events=true`（其余身份功能保持关闭）；各服务近 5 分钟无 ERROR/panic（task 启动首拨 DB refused 为既有瞬时重试）；升级前 Deployment/CM 快照在 `.deploy-20/upgrade-20261223/zeus/`。
 
+## 2026-12-23 移除 OIDC/SSO 兼容回退 + 五轮深度优化上线
+
+- 代码（均已推送远端 main）：manage-service `1eb4930`、ark `a74ecbc`、auth-edge `e0dbce1`（zeus sso）、TuxBuddy 文档 `d8307b1`。
+- 移除的兼容逻辑：登录/登出 state Cookie 的旧固定名读取与清理；state 缺少 redirect_uri 回落静态配置；OIDC 会话无 id_token 时向 Zeus 回退提交 `client_id`（改为仅本地登出回登录页，Manage/Ark 一致）；back-channel 裸 body 回退（只收 RFC 表单字段）；`Service.OIDCCallback` 旧包装（测试改调 `OIDCCallbackResult`）。
+- 优化轮次：
+  1. state Cookie / 会话 id_token 的 AES-256-GCM 在 NewService 构造期派生一次并缓存（不再每次 SHA-256+AES 初始化），AAD 预计算。
+  2. `oidcStack` discovery 单飞合并（并发首次登录只拉一次，等待方可按 ctx 取消，单方取消不毒化其他等待者）+ 独立超时上下文。
+  3. 统一 OIDC HTTP 客户端连接池（HTTP/2、MaxIdleConnsPerHost=8）；discovery 端点校验改有序切片确定性报错。
+  4. UserInfo 响应硬上限（1MiB+1 判超限）；`OIDCEnabled` 的 openid scope 检查零分配；back-channel 过期 jti 清理按分钟节流。
+  5. back-channel token 的 `typ` 改为验签后从 header 读取（去掉验签前重复 base64/JSON 解析）；OIDC JIT 建户改用非 bcrypt 哨兵占位哈希（省去每次建户 bcrypt 成本，且本地口令登录快速拒绝该账号）。
+  6. ark：登出会话吊销由 SELECT+IN DELETE 合并为单条 DELETE；OIDC HTTP 客户端连接池调优。
+  7. zeus：`fanoutBackchannelLogout` 整段准备（RPC 查询 client）移出请求协程到后台，并行查询（限并发 4）、顺序签名（避免并发 RSA 私钥惰性预计算竞争），显著降低登出响应延迟。
+- 验证：manage-service `go test ./...`、`go vet ./...`、auth/parity `-race` 通过；新增 discovery 单飞并发测试、无兼容回归测试（旧固定 Cookie 拒绝 / 裸 body 400）；基准：OIDC state seal+open 1597 ns/op（10 allocs）、会话 id_token seal+open 590 ns/op（10 allocs）。ark/zeus 相关包 `go test`、`-race`、`go vet` 通过。
+- 镜像（linux/arm64，Harbor → digest）：
+  - `tuxbuddy/manage-service:release-1eb4930` → `sha256:fb85fa58e766244a4dd3a09f4485d2e157fc41e53d2ac3393c68a0656035cd89`（`/version=1eb4930`）
+  - `tuxbuddy/ark:release-a74ecbc` → `sha256:860918d629fe8e096eec156ba6dc22254802d73d3502c73d5373d241451e8f5f`
+  - `enjoydream-dev/sso:v0.59.0-id-e0dbce1` → `sha256:769b88fa19641f643e37ef8ccfd7624fa49c502e7e1ebad1610516d6d98cd1c5`
+- 部署与验收：三个 Deployment 按 digest 滚动升级并全部就绪（manage-service 1/1、ark 1/1、sso 2/2）；浏览器 E2E（`tux20-ops`）通过：Manage OIDC 登录、Ark SSO 复用、Manage 发起统一退出与 Ark 发起统一退出后两站均 401；升级前快照 `.deploy-20/optimize-20261223/`。
+
 ## 回滚与排查
 
 回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。
