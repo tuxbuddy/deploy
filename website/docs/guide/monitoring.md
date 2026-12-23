@@ -69,7 +69,7 @@ Prometheus 抓到它，必须逐环境做两件事：
 - 端口缺省只绑回环（`MONITORING_BIND` 可改，跨机访问自行限源）；
 - 资源预算（compose 强制执行）：prometheus ≤ 512m + 0.5 CPU、
   grafana ≤ 256m + 0.25 CPU；镜像版本钉死 `prom/prometheus:v3.17.0` /
-  `grafana/grafana:13.3.3`（不用 latest）；
+  `grafana/grafana:13.4.1`（不用 latest）；
 - Prometheus TSDB 保留期默认 15d（`PROMETHEUS_RETENTION` 可覆盖）；
   数据在 `prometheus-data` / `grafana-data` 卷，随卷持久。
 
@@ -94,7 +94,7 @@ kubectl -n manage port-forward svc/manage-prometheus 9090:9090 # Prometheus
 | ConfigMap | `<release>-prometheus-config` | prometheus.yml：自监控 + `<release>-service:18080/metrics` |
 | Deployment/Service | `<release>-prometheus` | `prom/prometheus:v3.17.0`，TSDB 保留期 `monitoring.prometheus.retention` |
 | ConfigMap ×2 | `<release>-grafana-provisioning` / `-grafana-dashboards` | 数据源 + 看板目录 provider；看板 JSON 随 chart 携带 |
-| Deployment/Service | `<release>-grafana` | `grafana/grafana:13.3.3`，`/api/health` 探针 |
+| Deployment/Service | `<release>-grafana` | `grafana/grafana:13.4.1`，`/api/health` 探针 |
 
 - **Grafana 初始口令**：`monitoring.grafana.adminPassword` 留空时回退 chart
   Secret 的 `ADMIN_INITIAL_PASSWORD`（= 控制台 admin 初始口令，**登录后请改密**）；
@@ -173,4 +173,4 @@ Helm 侧看板副本由 `scripts/sync-k8s-configs.sh` 从
    交给中心栈；确需站点本地监控时 overlay/Helm 开关可与 edge 同开（资源预算
    自行核算）。
 6. compose 形态的 prometheus/grafana 镜像与 Helm 形态**版本钉死一致**
-   （`v3.17.0` / `13.3.3`），升级时两处同步改（CI 断言锁版本字面量）。
+   （`v3.17.0` / `13.4.1`），升级时两处同步改（CI 断言锁版本字面量）。

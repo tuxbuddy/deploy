@@ -1,8 +1,10 @@
 # manage-postgres —— 43 环境独立 PostgreSQL（manage-service 共享关系库）。
 #
 # 为什么独立部署：多副本 manage-service 需要跨节点共享数据库；原 SQLite 为
-# local-path RWO 单节点文件库。postgres:16-alpine 已预置在三个节点
-# （imagePullPolicy: Never），凭据来自 Secret manage-postgres-secret
+# local-path RWO 单节点文件库。postgres:19-alpine 需先在三个节点预置
+# （imagePullPolicy: Never）；从 16 升级必须先 pg_dump 备份并在新数据目录
+# pg_restore（旧 16 数据目录不能直接挂给 19，PostgreSQL 拒绝跨大版本启动）。
+# 凭据来自 Secret manage-postgres-secret
 # （POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD），不在清单中明文。
 # 注意：local-path 为单节点存储，DB 为单副本；PVC 删除保护保留。
 apiVersion: v1
@@ -52,7 +54,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: postgres
-          image: docker.io/library/postgres:16-alpine
+          image: docker.io/library/postgres:19-alpine
           imagePullPolicy: Never
           ports:
             - name: postgres

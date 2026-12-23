@@ -33,8 +33,8 @@ ONLY="${ONLY:-}"
 # 导入 Pod 基础镜像候选（按优先级，需带 sh + tar）
 NODE_CANDIDATES=(
   "docker.io/tuxbuddy/manage-service:k3s43"
-  "nginx:1.27-alpine"
-  "docker.io/library/postgres:16-alpine"
+  "nginx:1.31.11-alpine"
+  "docker.io/library/postgres:19-alpine"
   "busybox:1.36"
   "alpine:3.20"
 )

@@ -157,7 +157,7 @@ services:
 #   DB_USER=root     DB_PASSWORD=${MYSQL_ROOT_PASSWORD}  DB_NAME=manage
 
   clickhouse:
-    image: clickhouse/clickhouse-server:24.8
+    image: clickhouse/clickhouse-server:26.8
     profiles: ["clickhouse"]
     environment:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
