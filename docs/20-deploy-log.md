@@ -190,6 +190,15 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - `enjoydream-dev/sso:v0.59.0-id-e0dbce1` → `sha256:769b88fa19641f643e37ef8ccfd7624fa49c502e7e1ebad1610516d6d98cd1c5`
 - 部署与验收：三个 Deployment 按 digest 滚动升级并全部就绪（manage-service 1/1、ark 1/1、sso 2/2）；浏览器 E2E（`tux20-ops`）通过：Manage OIDC 登录、Ark SSO 复用、Manage 发起统一退出与 Ark 发起统一退出后两站均 401；升级前快照 `.deploy-20/optimize-20261223/`。
 
+## 2026-12-24 旧 OIDC 会话统一退出验证 + 登出表单 CSP 修复
+
+- 验证场景：Chrome 以 `tux20-ops` 登录后，在 manage-service Pod 内用临时 sqlite 探测工具清空该会话的 `oidc_id_token`（模拟升级前旧 OIDC 会话，source=oidc / id_token 空），随后逐项验证。
+  1. 旧会话访问 `/api/v1/auth/oidc/logout`：返回 302 `Location: /#/manage/login`，全程未请求 Zeus endsession，会话行删除，`/api/v1/auth/me` 401。
+  2. 再点统一身份登录：不经 Zeus 密码页直接回控制台（Zeus SSO 会话保留），新会话重新写入加密 id_token。
+  3. 新会话统一退出：返回 200 自动提交 POST 表单（`id_token_hint`/`post_logout_redirect_uri`/`state`，无 `client_id`），浏览器 POST Zeus endsession → 302 回 `/api/v1/auth/oidc/logout/callback` → 302 回 `/#/manage/login`，`/me` 401；随后再点统一身份登录出现 Zeus 密码页（endsession 已销毁 SSO 会话）。
+- 验证中发现并修复：自动提交表单页的 CSP `form-action` 只写了 Zeus endsession 源，Chrome 按 CSP 规范会校验表单提交重定向链的每一跳，endsession 302 回本站 callback 时被拦截（POST 已到 Zeus 并销毁会话，但浏览器停在表单页）。修复为 `form-action 'self' <IdP origin>`（含回归测试），manage-service `c863e20` 已推送并上线。
+- 修复镜像：`tuxbuddy/manage-service:release-c863e20` → `sha256:084030681c934be76838fc52b10b455ce4f2854d1064d123fe234d4d43515c44`；20 环境 manage-service 1/1 就绪，`/version=c863e20`。
+
 ## 回滚与排查
 
 回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。
