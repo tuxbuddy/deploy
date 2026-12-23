@@ -82,7 +82,7 @@ def verify_routes(image, config, upstream, legacy, entrypoint=None, command=()):
         docker("stop", "-t", "2", container)
 
 
-def compose(edge=False, ai_url=""):
+def compose(edge=False, ai_url="", manager_url=None):
     args = ["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "docker/compose.yaml")]
     if edge:
         args.extend(["-f", str(ROOT / "docker/compose.edge.yaml"), "--profile", "edge", "--profile", "console"])
@@ -90,11 +90,22 @@ def compose(edge=False, ai_url=""):
             args.extend(["--profile", "ai"])
     env = dict(os.environ, AUTH_JWT_SECRET="ci", ADMIN_INITIAL_PASSWORD="ci", AGENT_REGISTER_TOKEN="ci",
                MYSQL_ROOT_PASSWORD="", AI_SERVICE_BASE_URL=ai_url, COMPOSE_PROFILES="")
+    env.pop("MANAGER_BASE_URL", None)
+    if manager_url is not None:
+        env["MANAGER_BASE_URL"] = manager_url
     raw = subprocess.check_output([*args, "config", "--format", "json"], env=env)
     return json.loads(raw)["services"]
 
 
+def verify_manager_url():
+    for url in (None, "", "https://manage.example.test"):
+        ai_env = compose(manager_url=url)["ai-service"]["environment"]
+        assert ai_env["MANAGER_BASE_URL"] == ("http://manage-service:18080" if url is None else url)
+        assert ai_env["MANAGER_TOKEN"] == ""
+
+
 def verify_compose(image):
+    verify_manager_url()
     url = "http://ai-service:18000"
     for edge, ai_url in ((False, ""), (True, ""), (True, url)):
         services = compose(edge, ai_url)

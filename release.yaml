@@ -8,9 +8,9 @@
 #     用 version_kind: rolling 声明滚动标识，不用假 semver 占位。
 schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
-release: 0.3.0
+release: 0.4.0
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-21"
+updated: "2026-12-23"
 
 # 该清单覆盖组合发行。tuxbuddy/ark 作为可选 CMDB 独立发布，接入说明见 docs/architecture.md。
 repos:
@@ -21,11 +21,8 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.3.0
-    # 2026-12-20 发布 v0.3.0（CVE 发现/修复/OCSA 三源 + 漏洞管理页数据面；
-    # 多副本种子并发兜底 + 登录防爆破/用户缓存跨副本共享；pkg v0.84 对齐）。
-    # 2026-12-20 兼容面整体下线：legacytrpc（167 方法 JSON 适配+二进制网关）、
-    # 旧 TCP 帧网关、cmd/migrate-legacy、kick/连接状态路由全删（routes 438→393）。
+    version: 0.4.0
+    # 2026-12-23 发布 v0.4.0，支持安全基线与部门授权，保护结果未确认的任务，防止并发重复派发。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "HTTP /api/v1"
@@ -36,11 +33,8 @@ repos:
     version_kind: semver
     version_source: makefile
     version_file: Makefile
-    # Makefile: VERSION ?= 0.5.0，ldflags 注入 internal/version.Version。
-    # 2026-12-20 发布 v0.5.0（vuln-scanner 漏洞深扫插件：trivy fs 扫描语言依赖，
-    # data_type=44 直推，双层开关默认关；旧 TCP connector 模式移除——HTTP 控制面
-    # 为唯一模式，gateway_addrs 字段删除；pkg v0.84 对齐）。
-    version: 0.5.0
+    version: 0.6.0
+    # 2026-12-23 发布 v0.6.0，增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-agent
     protocol: "HTTP /api/v1"
@@ -51,9 +45,8 @@ repos:
     version_kind: semver
     version_source: package_json
     version_file: package.json
-    version: 0.5.0
-    # 2026-12-20 发布 v0.5.0（漏洞管理页：发现面展示/手动扫描/修复计划抽屉；
-    # 上游源多发行版内置模板；踢下线按钮移除随服务端兼容面下线）。
+    version: 0.6.0
+    # 2026-12-23 发布 v0.6.0，支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-frontend
     protocol: "消费 manage-service HTTP /api/v1"
@@ -65,9 +58,8 @@ repos:
     version_kind: semver
     version_source: git_tag
     git_tag_prefix: v
-    version: 0.2.0
-    # 2026-12-18 发布 v0.2.0（诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛）；
-    # deploy/scripts/release-ai-service.sh 默认从最近 git tag 推导 <tag>+<commit>。
+    version: 0.3.0
+    # 2026-12-23 发布 v0.3.0，支持受授权的资产上下文查询和部门续查，修复 MCP 连接与附件处理。
     image_tag: k3s43
     image: docker.io/tuxbuddy/ai-service
     protocol: "MCP（JSON-RPC 2.0）"
