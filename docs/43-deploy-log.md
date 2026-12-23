@@ -2175,4 +2175,10 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：manage-service `4e6e5c0`（config `sha256:e41e86bc…`，Pod imageID `sha256:9b185ff8…`，基线保留 database/db_service）；ai-service `0.3.0+99f87f0`（config `sha256:c905d153…`，health commit=99f87f0）；manage-frontend `49b5504`（config `sha256:dc053828…`，线上入口 `assets/index-f18ca444.js`，标记 chunk `ChatToastHost-4526af78.js`）；manage-agent `740eb31`（config `sha256:b6c6ad49…`，三节点 Pod 同 imageID `sha256:099cc0c3…`，版本 0.5.0，10 插件 + lynis 可执行）。备份分别为 `.deploy-state/*-before-4e6e5c0/99f87f0/49b5504/740eb31*, 基线均已更新。
 - 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；`/version=4e6e5c0`；`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer zeus）；`/api/v2/ai/health` status=ok、commit=99f87f0；近期四组件日志 ERROR/FATAL/panic 为 0。
 
+## 2026-12-23 继续测试修复：ai-service quick-search 精确 IP 匹配（85f1157）
+
+- 问题：`internal/app/tools/manager.go` 的 `resolveAgentID` 用 `rowIP != "" && rowIP != ip` 过滤 quick-search 结果，缺少 `ip` 字段的行会绕过精确匹配被当作命中，可能把实例查询派到错误主机。
+- 修复：统一 trim 输入，要求结果行 `ip` 非空且与目标 IP 完全一致；补充 `manager_ip_test.go` 覆盖缺失 IP、近邻 IP、带空白匹配。ai-service 全量 `go test ./...`（GOTOOLCHAIN=auto）通过；提交 `85f1157` 已推送远端 main。
+- 发布：备份 `.deploy-state/ai-release-before-85f1157.json` / `ai-service-image-before-85f1157.tgz`；`release-ai-service.sh` 发布 `0.3.0+85f1157`（镜像 config `sha256:fe0e46f3…`），1/1 Running，`/api/v2/ai/health`（鉴权后）status=ok、build.commit=85f1157；近 3 分钟日志 ERROR/FATAL/panic 为 0。
+
 
