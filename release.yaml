@@ -8,7 +8,7 @@
 #     用 version_kind: rolling 声明滚动标识，不用假 semver 占位。
 schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
-release: 0.4.0
+release: 0.4.1
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
 updated: "2026-12-23"
 
@@ -21,8 +21,8 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.4.0
-    # 2026-12-23 发布 v0.4.0，支持安全基线与部门授权，保护结果未确认的任务，防止并发重复派发。
+    version: 0.4.1
+    # 2026-12-23 发布 v0.4.1，修复 MySQL 并发更新指标最新值时的死锁，按主机和指标分别保留最新采样，防止迟到数据覆盖新值。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "HTTP /api/v1"
