@@ -16,6 +16,7 @@
 | 镜像仓库 | Harbor `10.10.10.253:50080/tuxbuddy/*`（HTTP；daemon 已配 insecure-registries） |
 | 数据 | manage: SQLite `/data/app.db`（PVC `manage-data`）；Ark: SQLite `/app/data/ark.db`（PVC `ark-data` 2Gi，单副本 Recreate） |
 | 部门 / 环境 / 主机 | 平台运维部（id 1）下的 `k3s20`（id 1）有 7 台实机。应用研发部（id 3）下的研发联调（id 4）无主机 |
+| 节点 Agent | 7 台 `0.5.0`。宿主机使用 `/opt/manage-agent-20`，指标只监听 `127.0.0.1:19720`。见[隔离配置与复查](../k8s/examples/agent-20/README.md) |
 | Ark 同步 | `ARK_MANAGE_SOURCE=prod-home`、`ARK_SYNC_INTERVAL=5m`、`ARK_CONTEXT_PROJECTS=1` |
 | 归属摘要开关 | manage-service `ARK_CONTEXT_URL=http://ark.ark.svc.cluster.local`、`ARK_CONTEXT_SOURCE=prod-home`；两端 `ARK_CONTEXT_TOKEN` 分别引用各自命名空间的 Secret `ark-context-v1`（键 `token`） |
 | Ark 部门授权与退出 | `ARK_AUTHORIZATION=manage`，两侧分别引用所在命名空间的 `ark-access-v1`，键为 `access-token` 和 `logout-key` |
@@ -124,7 +125,41 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
 - 从两站分别发起统一退出，另一标签页刷新身份后退出，旧 Cookie 均返回 401，重新进入需在 Zeus 登录。四个演示账号保留供试用，口令仅在本机受限文件中交付。
 - 从真实主机进入「带入 AI 诊断」，登录后读取 `/api/v2/ai/models` 返回 200，模型列表为空。用浏览器拦截模型请求并在本机返回模拟流，确认发送前重新读取 Ark 归属，摘要包含环境和应用名，不含联系人。切换到应用研发部后，新消息不携带原主机、告警或会话标识。未调用外部推理服务。
 
+## 2026-12-23 逐台隔离 20 的 Agent
+
+本次保留 Agent `0.5.0`（`639e9c2`）和原有镜像摘要，只调整 20 的工作目录与指标监听。原先 6 台节点同时运行另一套 systemd Agent，写入同一个宿主目录。其中一台已由宿主服务占用 `127.0.0.1:19714`。
+
+- 将各节点自己的身份、插件、清单和运行配置放入 `/opt/manage-agent-20`。每台校验 31 个文件，未复用数据库、队列、缓存和套接字。保留原目录、原配置 Secret 与宿主服务。
+- 在 `manage-agent-config-env20` 增加 `metrics.listen`。主容器和 `prepare` 内仍使用 `/opt/manage-agent`，去掉旧目录迁移步骤。部署参数和只读检查见[20 专用示例](../k8s/examples/agent-20/README.md)。
+- 使用 `OnDelete` 依次替换 7 个 Pod。每台核对新心跳、核心指标、插件上报、主机身份、归属和原服务后再继续。最后恢复 `RollingUpdate`，`maxUnavailable` 为 1。7 台全部就绪，无新容器重启。
+- Manage 的 Agent ID、UUID、注册时间和 Ark 的 CI 主键、应用归属全部保留。Ark 自动同步后，使用只读账号从 Manage 进入 Ark 再返回，确认同一主机、一次登录与统一退出。
+- 6 个宿主服务均保留原 PID 和启动时间。原先误连 20 的 4 条插件连接随旧 Pod 退出而断开。旧目录下的套接字路径此前已被 20 占用，宿主服务如需恢复新插件接入，应另行安排维护并先核对该环境身份。未重启宿主服务。
+
+## 2026-12-23 全组件升级最新 main + 标准 OIDC/Back-Channel 退出
+
+- 升级内容：TuxBuddy 五个组件全部升至最新 main（manage-service `705a90a`、manage-frontend `49b5504`、ai-service `85f1157`、ark `18df447`、manage-agent `740eb31`），zeus `sso` 升至 auth-edge `286a968`（`v0.58.0-id-286a968`）以启用标准 RP-Initiated Logout 与内网 back-channel 投递。
+- 镜像（linux/arm64，Harbor tag → digest）：
+  - `tuxbuddy/manage-service:release-705a90a` → `sha256:9a81c88d47c1e4607a72fe78c60e5eb6c7314ca86aaf127c1d69f02db33ae94c`（config `sha256:e045ff68…`）
+  - `tuxbuddy/manage-frontend:release-49b5504` → `sha256:6f967883b384cbe19a5bb5ec27098e5d7b14ed6c6c5d6222b8d1f428235e65e3`（入口 `assets/index-5f5078a5.js`）
+  - `tuxbuddy/ai-service:release-85f1157` → `sha256:a8b74291b3c4fcc0141499234991ce246d83a29e3d2ff499d4c4a0418067667c`
+  - `tuxbuddy/ark:release-18df447` → `sha256:7c9328aeabd87c621f69cb3189f5f7e0d63be36274cde70645dfab2e984a7c2d`（config `sha256:1f632adc…`）
+  - `tuxbuddy/manage-agent:release-740eb31` → `sha256:0713e4838cc3fb87c6785e7c92e0d9e6a260727cd15a75882e7b473ca83dabfe`（config `sha256:f5c37f3c…`，主容器与 prepare 同一摘要）
+  - `enjoydream-dev/sso:v0.58.0-id-286a968` → `sha256:5a80b560484422e26687c4e2bb059c0362fab3d80570e217668c901238948e43`
+- 配置变更：
+  - `zeus/sso-bootstrap`（config-prod.yaml）：`sso.oidc.backchannel_allow_private: true`；`tuxbuddy-manage` / `tuxbuddy-ark` 各增加 `backchannel_logout_uris` → `https://<app>.10.10.10.20.nip.io:30743/api/v1/auth/oidc/backchannel-logout`。
+  - 新建 `zeus/apps-trust` ConfigMap（`manage-tls` + `ark-tls` 的 `tls.crt` 合并为 `apps.crt`）；`zeus/sso` Deployment 增加 hostAliases（`manage.10.10.10.20.nip.io`、`ark.10.10.10.20.nip.io` → `10.10.10.20`）、挂载 `/app/apps-trust/apps.crt` 与 `SSL_CERT_FILE`。
+  - `manage-service` 移除 `ARK_LOGOUT_KEY`、`ARK_CONSOLE_ORIGIN`；`ark` 移除 `ARK_LOGOUT_KEY`（自研 peer 退出票据已从代码移除，改走标准 back-channel）。
+- 升级前快照：本机 `.deploy-20/upgrade-20261223/`（各 Deployment/CM JSON、`ark-before.db` 184320 字节，`PRAGMA integrity_check`=ok）；旧镜像摘要见各 JSON（manage-service `6c1c131e…`、manage-frontend `6e6e4702…`、ai-service `38223795…`、ark `a0e4db33…`、manage-agent `ed1d1ac2…`、sso `eba1a98a…`）。
+- 过程：先更新 `sso-bootstrap`/`apps-trust` 并滚动 `zeus/sso`（2/2 就绪）；再依次 `manage-service`（Recreate，约 18s）、`ark`（1/1，`host sync complete unchanged=7`）、`manage-frontend`、`ai-service`、`manage-agent` DaemonSet（7/7）。
+  - 注意：`rpi5-021` 上 kubelet 拉取新 agent 镜像卡在 containerd 传输层（节点到 Harbor 的 curl/直连正常、其他 6 节点 5s 内拉取成功）。处理：在故障节点 `docker save` 镜像经 `ctr -n k8s.io images import` 导入后强制删除卡住 Pod，Pod 从本地镜像启动成功，DaemonSet 随后完成其余节点滚动；节点本身健康（Ready，etcd voter），未重启 k3s。后续若该节点再遇拉取卡顿优先按此方式预热镜像。
+- 验证：
+  - `manage-service /version` = `705a90a`；`/health` ok；`manage-agent -v` = `740eb31`（7 Pod 同 imageID）；前端入口 `assets/index-5f5078a5.js`；`/api/v1/auth/oidc/status` enabled=true。
+  - 浏览器 E2E（Chrome，账号 `tux20-ops`）：Manage 统一身份登录成功（新服务端严格 discovery 校验 + UserInfo sub 核对）；Ark 经 SSO 复用免二次口令；Manage 发起统一退出 → 自动提交 POST 表单（`id_token_hint` 不进 URL）→ Zeus endsession → back-channel 投递 → 两站 `/api/v1/auth/me` 均 401；重新登录后从 Ark 发起退出 → `/api/v1/auth/oidc/logout/start` 表单页 → 两站均 401。
+  - `zeus/sso` 日志无 back-channel 投递失败；`manage-service` 仅有既有 slow SQL WARN（DB 体积），无 ERROR/panic。
+
 ## 回滚与排查
+
+回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。
 
 回退控制台时同时核对对应的 `manage-nginx` 配置，`subPath` 挂载需重建 Pod。回退到独立授权旧镜像前，先收紧 Zeus 客户端准入或暂停 Ark 对外入口，避免开放全库访问。
 

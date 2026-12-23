@@ -58,7 +58,7 @@ sso:
 
 每行两端共用该客户端的密钥。在 `zeus/sso` Deployment 中用 `secretKeyRef` 注入表中同名环境变量。轮换时同步更新对应两端，在维护窗口重启并验证。登记仅在 20 集群生效，后续从外部 Zeus 仓重新部署时也要保留这两个条目和引用。备份现网配置时按敏感文件保管，不提交真实配置、凭据和会话。
 
-跨应用统一退出使用标准 Back-Channel Logout：Zeus 调登出时向每个已登记客户端的 `backchannel_logout_uris` 投递 logout token。20 环境的域名解析到 `10.10.10.20` 私网，需在 `config-prod.yaml` 的 `sso.oidc` 下增加 `backchannel_allow_private: true`（默认关闭，仅放行已登记 HTTPS 通知的私网投递），并让 `zeus/sso` Pod 的 `hostAliases` 包含 `manage.10.10.10.20.nip.io`、`ark.10.10.10.20.nip.io` → `10.10.10.20`；再把 `manage-tls`、`ark-tls` 的证书公钥合并进 ConfigMap（如 `zeus/apps-trust` 的 `apps.crt`），挂到 `/app/apps-trust/apps.crt` 并设置 `SSL_CERT_FILE`，让 Zeus 能校验两个应用的 HTTPS 证书。
+跨应用统一退出使用标准 Back-Channel Logout：Zeus 调登出时向每个已登记客户端的 `backchannel_logout_uris` 投递 logout token。20 环境的域名解析到 `10.10.10.20` 私网，需在 `config-prod.yaml` 的 `sso.oidc` 下增加 `backchannel_allow_private: true`（默认关闭，仅放行已登记 HTTPS 通知的私网投递），并让 `zeus/sso` Pod 的 `hostAliases` 包含 `manage.10.10.10.20.nip.io`、`ark.10.10.10.20.nip.io` → `10.10.10.20`；再把 `manage-tls`、`ark-tls` 的证书公钥合并进 ConfigMap（如 `zeus/apps-trust` 的 `apps.crt`），挂到 `/app/apps-trust/apps.crt` 并设置 `SSL_CERT_FILE`，让 Zeus 能校验两个应用的 HTTPS 证书。 2026-12-23 已在 20 现网按本节完成登记并开启 `backchannel_allow_private`（zeus `sso` 升级至 `v0.58.0-id-286a968`，两端应用升级至最新 main），浏览器实测双方向统一退出后两站会话均失效。
 
 ## 2. 准备入口与信任
 
