@@ -1,6 +1,6 @@
 # 配置参考
 
-配置优先级：**环境变量 > YAML 文件（`CONFIG_PATH` 指向，默认 `configs/config.yaml`）> 内置默认值**。环境变量名为 YAML 键的大写扁平形式（如 `repository.publish_root` → `REPOSITORY_PUBLISH_ROOT`）。
+配置优先级：**环境变量 > YAML 文件（`CONFIG_PATH` 指向，默认 `etc/config.yaml`）> 内置默认值**。环境变量名为 YAML 键的大写扁平形式（如 `repository.publish_root` → `REPOSITORY_PUBLISH_ROOT`）。
 
 ## manage-service
 
@@ -155,7 +155,7 @@ Ark 端的 `ARK_CONTEXT_PROJECTS` 用于限定可返回归属摘要的项目，�
 
 ## manage-agent（config.yaml）
 
-常用段（完整示例见 manage-agent 仓库 `config.yaml.example`）：
+常用段（完整示例见 manage-agent 仓库 `etc/config.yaml.example`）：
 
 ```yaml
 data_dir: /opt/manage-agent/data

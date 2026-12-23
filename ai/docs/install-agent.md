@@ -22,8 +22,8 @@ sudo DOWNLOAD_URL=https://github.com/tuxbuddy/ai-agent/releases/download/vX/ai-a
 
 ```
 /usr/bin/ai-agent
-/usr/share/ai_agent/config.json.template
-/usr/share/ai_agent/subagents.json.template
+/usr/share/ai_agent/config.yaml.template
+/usr/share/ai_agent/subagents.yaml.template
 /usr/share/ai_agent/skills/...
 ```
 
@@ -35,7 +35,7 @@ sudo DOWNLOAD_URL=https://github.com/tuxbuddy/ai-agent/releases/download/vX/ai-a
 ai-agent
 ```
 
-首次运行在 `~/.ai_agent/` 初始化用户配置。编辑 `~/.ai_agent/config.json`：
+首次运行在 `~/.ai_agent/` 初始化用户配置。编辑 `~/.ai_agent/config.yaml`：
 
 - `api_key` 支持 `${VAR}` 环境变量插值（未设置的变量保持字面量）
 - 上游为 OpenAI 兼容服务

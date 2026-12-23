@@ -15,7 +15,7 @@ WORKDIR /app
 RUN apk --no-cache add ca-certificates tzdata
 
 COPY server ./server
-COPY configs ./configs
+COPY configs ./etc
 
 ENV SERVER_HOST=0.0.0.0 \
     SERVER_PORT=18080 \

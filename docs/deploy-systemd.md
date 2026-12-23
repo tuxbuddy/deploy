@@ -35,7 +35,7 @@ AGENT_REGISTER_TOKEN=<随机串>
 # CLICKHOUSE_URL=http://127.0.0.1:8123
 ```
 
-或使用 YAML：拷贝本仓库 `configs/manage-service.yaml` 到 `/etc/manage-service/config.yaml` 并设 `CONFIG_PATH`。
+或使用 YAML：拷贝本仓库 `configs/manage-service.yaml` 到 `/etc/manage-service/config.yaml`（systemd 单元已默认 `Environment=CONFIG_PATH=/etc/manage-service/config.yaml`，缺失时忽略并回退 env）。
 
 ## 3. 安装单元
 

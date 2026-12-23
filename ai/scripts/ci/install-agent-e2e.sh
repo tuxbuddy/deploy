@@ -30,7 +30,7 @@ export PATH="$TESTDIR/bin:$PATH"
 export SKIP_ROOT_CHECK=1
 export AGENT_CFG_SRC="$TESTDIR/test-templates"
 mkdir -p "$AGENT_CFG_SRC"
-echo '{}' > "$AGENT_CFG_SRC/config.json"
+echo '{}' > "$AGENT_CFG_SRC/config.yaml"
 
 fail=0
 
@@ -40,7 +40,7 @@ PREFIX=$TESTDIR/prefix BIN=$TESTDIR/prefix/bin/ai-agent \
   bash scripts/install-agent.sh >$TESTDIR/agent.log 2>&1 || { echo "  FAIL 执行失败"; tail -5 $TESTDIR/agent.log; fail=1; }
 [ -x $TESTDIR/prefix/bin/ai-agent ] || { echo "  FAIL 二进制未安装"; fail=1; }
 $TESTDIR/prefix/bin/ai-agent | grep -q fake-ai-agent || { echo "  FAIL 二进制不可执行"; fail=1; }
-[ -f $TESTDIR/prefix/share/ai_agent/config.json.template ] || { echo "FAIL 安装模板缺失"; fail=1; }
+[ -f $TESTDIR/prefix/share/ai_agent/config.yaml.template ] || { echo "FAIL 安装模板缺失"; fail=1; }
 echo "  ok   agent 安装"
 
 echo "==> E2E-2: install-agent.sh SHA256 错误应拒绝"

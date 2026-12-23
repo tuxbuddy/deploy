@@ -8,8 +8,8 @@
 #
 # 布局与 deb/rpm 包一致：
 #   /usr/bin/ai-agent
-#   /usr/share/ai_agent/config.json.template
-#   /usr/share/ai_agent/subagents.json.template
+#   /usr/share/ai_agent/config.yaml.template
+#   /usr/share/ai_agent/subagents.yaml.template
 #   /usr/share/ai_agent/skills/...
 # 首次运行 ai-agent 时自动在 ~/.ai_agent/ 初始化用户配置。
 set -euo pipefail
@@ -71,10 +71,10 @@ echo "==> 安装二进制与资源模板"
 mkdir -p "$(dirname "$BIN")"
 install -m 0755 "$workdir/ai-agent" "$BIN"
 mkdir -p "$SHARE_DIR/skills"
-AGENT_CFG_SRC="${AGENT_CFG_SRC:-$REPO_ROOT/../../ai-agent/configs/ai_agent}"
+AGENT_CFG_SRC="${AGENT_CFG_SRC:-$REPO_ROOT/../../ai-agent/etc/ai_agent}"
 if [ -d "$AGENT_CFG_SRC" ]; then
-  cp -a "$AGENT_CFG_SRC/config.json" "$SHARE_DIR/config.json.template" 2>/dev/null || true
-  cp -a "$AGENT_CFG_SRC/subagents.json" "$SHARE_DIR/subagents.json.template" 2>/dev/null || true
+  cp -a "$AGENT_CFG_SRC/config.yaml" "$SHARE_DIR/config.yaml.template" 2>/dev/null || true
+  cp -a "$AGENT_CFG_SRC/subagents.yaml" "$SHARE_DIR/subagents.yaml.template" 2>/dev/null || true
   cp -a "$AGENT_CFG_SRC/skills/." "$SHARE_DIR/skills/" 2>/dev/null || true
 fi
 
@@ -82,9 +82,9 @@ cat <<EOF
 
 安装完成：
   二进制     $BIN
-  资源模板   ${SHARE_DIR}（config.json.template / skills/）
+  资源模板   ${SHARE_DIR}（config.yaml.template / skills/）
 
 下一步：
   1. 以使用者身份运行: ai-agent   # 首次运行会在 ~/.ai_agent/ 初始化配置
-  2. 在 ~/.ai_agent/config.json 填入 API Key（支持 \${VAR} 环境变量插值）
+  2. 在 ~/.ai_agent/config.yaml 填入 API Key（支持 \${VAR} 环境变量插值）
 EOF
