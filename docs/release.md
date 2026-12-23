@@ -15,7 +15,7 @@ CI 校验其结构与声明版本的可解析性。
 
 ```yaml
 schema: release-manifest/v1   # 清单自身格式版本
-release: 0.4.1                # 组织级组合版本，与任一组件版本解耦
+release: 0.4.2                # 组织级组合版本，与任一组件版本解耦
 updated: "2026-12-20"         # 最近一次人工核对各仓版本事实的日期
 repos:                        # 每个纳入组合发行的仓库一条
   - repo: manage-agent
@@ -42,11 +42,11 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-23 对照 release.yaml 0.4.1）
+## 当前版本事实来源（2026-12-23 对照 release.yaml 0.4.2）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | 0.4.1（tag v0.4.1） | 修复 MySQL 并发更新指标最新值时的死锁，按主机和指标分别保留最新采样，防止迟到数据覆盖新值。 |
+| manage-service | control-plane | VERSION 文件 | 0.4.2（tag v0.4.2） | 修复 MySQL 指标分组、整段重算和过期记录分批清理，避免重复计数并降低历史汇总的传输开销。 |
 | manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
 | manage-frontend | frontend | package.json | 0.6.0（tag v0.6.0） | 支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。 |
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.3.0（tag v0.3.0） | 支持受授权的资产上下文查询和部门续查，修复 MCP 连接与附件处理。 |
