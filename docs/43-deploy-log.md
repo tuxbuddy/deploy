@@ -2181,4 +2181,11 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 修复：统一 trim 输入，要求结果行 `ip` 非空且与目标 IP 完全一致；补充 `manager_ip_test.go` 覆盖缺失 IP、近邻 IP、带空白匹配。ai-service 全量 `go test ./...`（GOTOOLCHAIN=auto）通过；提交 `85f1157` 已推送远端 main。
 - 发布：备份 `.deploy-state/ai-release-before-85f1157.json` / `ai-service-image-before-85f1157.tgz`；`release-ai-service.sh` 发布 `0.3.0+85f1157`（镜像 config `sha256:fe0e46f3…`），1/1 Running，`/api/v2/ai/health`（鉴权后）status=ok、build.commit=85f1157；近 3 分钟日志 ERROR/FATAL/panic 为 0。
 
+## 2026-12-23 继续自主改进：manage-service upstream 超限响应修复与最新 OIDC 发布（c19af1c）
+
+- 基线同步：manage-service 快进到远端最新（`68e9c66` / `705a90a`：标准 RP-Initiated Logout、UserInfo sub 核对、移除自研 peer 退出、issuer 尾斜杠归一化）；全量 `go test ./...`（GOTOOLCHAIN=auto）通过。
+- 修复：`internal/pkg/upstream/upstream.go` 的 `Call` 此前用 `io.LimitReader(resp.Body, limit)` 静默截断超限响应并返回成功，调用方会拿到残缺数据；改为读取 `limit+1` 字节，超限成功响应返回明确错误（非 2xx 仍返回 `StatusError` 且错误体截断）；新增超限/恰好上限/超限错误响应测试。提交 `c19af1c` 已推送远端 main。
+- 发布：备份 `.deploy-state/service-release-before-c19af1c.json` / `service-image-before-c19af1c.tgz`；`release-service.sh` 发布 `c19af1c`（镜像 config `sha256:17fee5a2…`，Pod imageID `sha256:df288c8f…`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
+- 验收：`/version=c19af1c`；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；`/api/v1/auth/oidc/status` enabled=true、issuer 已归一化为 `https://zeus.10.60.226.44.nip.io`；非法 logout state 回调返回 400；`/api/v2/ai/health` status=ok、commit=85f1157；滚动期间前端出现旧 Pod 连接拒绝的瞬时错误，新 Pod 就绪后 1 分钟日志四组件 ERROR/FATAL/panic 均为 0。
+
 
