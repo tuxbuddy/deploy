@@ -39,12 +39,16 @@ sso:
       redirect_uris:
         - https://manage.10.10.10.20.nip.io:30743/api/v1/auth/oidc/callback
         - https://manage.10.10.10.20.nip.io:30743/api/v1/auth/oidc/logout/callback
+      backchannel_logout_uris:
+        - https://manage.10.10.10.20.nip.io:30743/api/v1/auth/oidc/backchannel-logout
     - name: tuxbuddy-ark
       client_id: tuxbuddy-ark
       client_secret: ${ZEUS_SSO_CLIENT_ARK_SECRET:CHANGE_ME}
       redirect_uris:
         - https://ark.10.10.10.20.nip.io:30743/api/v1/auth/oidc/callback
         - https://ark.10.10.10.20.nip.io:30743/api/v1/auth/oidc/logout/callback
+      backchannel_logout_uris:
+        - https://ark.10.10.10.20.nip.io:30743/api/v1/auth/oidc/backchannel-logout
 ```
 
 | 客户端 | 应用 Secret 与键 | Zeus Secret 与键 |
@@ -53,6 +57,8 @@ sso:
 | `tuxbuddy-ark` | `ark/ark-oidc` · `ARK_OIDC_CLIENT_SECRET` | `zeus/ark-oidc-client` · `ZEUS_SSO_CLIENT_ARK_SECRET` |
 
 每行两端共用该客户端的密钥。在 `zeus/sso` Deployment 中用 `secretKeyRef` 注入表中同名环境变量。轮换时同步更新对应两端，在维护窗口重启并验证。登记仅在 20 集群生效，后续从外部 Zeus 仓重新部署时也要保留这两个条目和引用。备份现网配置时按敏感文件保管，不提交真实配置、凭据和会话。
+
+跨应用统一退出使用标准 Back-Channel Logout：Zeus 调登出时向每个已登记客户端的 `backchannel_logout_uris` 投递 logout token。20 环境的域名解析到 `10.10.10.20` 私网，需在 `config-prod.yaml` 的 `sso.oidc` 下增加 `backchannel_allow_private: true`（默认关闭，仅放行已登记 HTTPS 通知的私网投递），并让 `zeus/sso` Pod 的 `hostAliases` 包含 `manage.10.10.10.20.nip.io`、`ark.10.10.10.20.nip.io` → `10.10.10.20`；再把 `manage-tls`、`ark-tls` 的证书公钥合并进 ConfigMap（如 `zeus/apps-trust` 的 `apps.crt`），挂到 `/app/apps-trust/apps.crt` 并设置 `SSL_CERT_FILE`，让 Zeus 能校验两个应用的 HTTPS 证书。
 
 ## 2. 准备入口与信任
 
@@ -89,9 +95,9 @@ Zeus 自签证书续期后，重新同步两个 `zeus-trust` 并重启两个后�
 
 本次组合为 [manage-service 1cb3342](https://github.com/tuxbuddy/manage-service/commit/1cb3342)、[Ark cec2049](https://github.com/tuxbuddy/ark/commit/cec2049) 和 [manage-frontend a5b328c](https://github.com/tuxbuddy/manage-frontend/commit/a5b328c)。先使用支持这些选项的镜像。旧版 Ark 可能忽略新增变量并向已登录用户开放全库。在客户端限制准入，验证无部门账号被拒绝后再开放入口。
 
-### 分开管理三组凭据
+### 分开管理凭据
 
-保留已有采集 API Key 和 `ark-context-v1` 反向归属摘要凭据。两侧另建同名 `ark-access-v1`，键 `access-token` 和 `logout-key` 分别独立随机生成。凭据仅用于服务端，禁止进入前端构建、Git、访问日志或命令行参数。下面命令仅用于首次创建，已有 Secret 请核对引用并通过密钥管理工具轮换。轮换后需重启两端。
+保留已有采集 API Key 和 `ark-context-v1` 反向归属摘要凭据。两侧另建同名 `ark-access-v1`，键 `access-token` 独立随机生成（旧的 `logout-key` 已不再使用，可随轮换移除）。凭据仅用于服务端，禁止进入前端构建、Git、访问日志或命令行参数。下面命令仅用于首次创建，已有 Secret 请核对引用并通过密钥管理工具轮换。轮换后需重启两端。
 
 ```bash
 (
@@ -102,15 +108,14 @@ Zeus 自签证书续期后，重新同步两个 `zeus-trust` 并重启两个后�
     if [[ -n "$existing" ]]; then echo "已有 $ns/ark-access-v1，保留原值" >&2; exit 1; fi
   done
   access=$(openssl rand -hex 48)
-  logout=$(openssl rand -hex 48)
   for ns in manage ark; do
-    printf 'access-token=%s\nlogout-key=%s\n' "$access" "$logout" |
+    printf 'access-token=%s\n' "$access" |
       k20 -n "$ns" create secret generic ark-access-v1 --from-env-file=/dev/stdin
   done
 )
 ```
 
-`ARK_ACCESS_TOKEN` 用于授权查询，`ARK_LOGOUT_KEY` 用于同浏览器退出。Ark 开启 `ARK_AUTHORIZATION=manage`，`ARK_MANAGE_URL` 指向受保护的 Manage 服务根地址。`ARK_MANAGE_SOURCE` 与 Manage 的 `ARK_CONTEXT_SOURCE` 同为 `prod-home`。两个控制台入口分别使用 `ARK_CONSOLE_ORIGIN` 和 `ARK_MANAGE_CONSOLE_ORIGIN`，仅填对应应用的公开 HTTPS 源。旧 Ark 会话需要重新登录一次。
+`ARK_ACCESS_TOKEN` 用于授权查询。Ark 开启 `ARK_AUTHORIZATION=manage`，`ARK_MANAGE_URL` 指向受保护的 Manage 服务根地址。`ARK_MANAGE_SOURCE` 与 Manage 的 `ARK_CONTEXT_SOURCE` 同为 `prod-home`。`ARK_MANAGE_CONSOLE_ORIGIN` 填 Manage 的公开 HTTPS 源（Ark 顶栏返回控制台入口）；前端构建变量 `VITE_ARK_CONSOLE_ORIGIN` 填 Ark 的公开 HTTPS 源。旧 Ark 会话需要重新登录一次。
 
 ### 按顺序发布
 
@@ -141,8 +146,8 @@ python3 "$dir/check.py" --cert-dir "$certs"
 
 1. 先进入 Ark 核对未绑定提示，再使用同一账号打开 Manage。仅输入一次 Zeus 口令。确认默认看不到台账，直接读取资产也被拒绝。
 2. 加入部门，核对只读成员看得到对应主机且无法写入。提升为部门管理员，核对编辑入口。降级、移除或停用后，下一次访问应立即受限。
-3. 分别从 Manage 和 Ark 点「统一退出」，让浏览器经过 Zeus、另一站 `/api/v1/auth/oidc/logout/peer`，回到发起站登录页。确认两站原有 Cookie 访问 `/api/v1/auth/me` 均为 401，Zeus 再次要求登录，另一个浏览器会话仍可使用。禁止记录 Cookie、授权码、退出票据或完整跳转地址。
+3. 分别从 Manage 和 Ark 点「统一退出」。发起站先吊销本站会话，再以自动提交的 POST 表单（`id_token_hint` + `post_logout_redirect_uri` + `state`，不进入 URL）经 Zeus endsession 回本站登录页；Zeus 同时向另一站 `backchannel_logout_uris` 投递 logout token，对端按 `sid` 精确吊销对应 OIDC 会话。确认两站原有 Cookie 访问 `/api/v1/auth/me` 均为 401，Zeus 再次要求登录，另一个浏览器会话仍可使用。直接在 Zeus 退出或中途关页时，后端通知仍会送达对端。禁止记录 Cookie、授权码、logout token 或完整跳转地址。
 
-**退出边界**　本站先吊销会话。浏览器在两分钟内完成跳转时，对端一次性核验票据、身份、方向、签发时间和自己的 Cookie，只处理同一浏览器中相同身份的旧 OIDC 会话。其他设备和本地口令登录保持独立。直接在 Zeus 退出或中途关页后，对端会话可能保留。20 环境未登记后端登出通知，Zeus 的私网投递限制保持开启。
+**退出边界**　后端通知为尽力投递（5 秒超时），对端按 `sid` 精确吊销该浏览器的 OIDC 会话并联动吊销其 JWT；其他设备和本地口令登录保持独立。投递失败时对端会话保留到自身过期或被后续通知吊销，可查看 Zeus / `zeus/sso` 日志中的 back-channel 投递失败记录。
 
 **回退**　先确认 HTTPS 本地管理员可用。按[部署记录](20-deploy-log.md)中的旧镜像摘要和保存的配置逆序回退，保留 PVC、采集配置及 Zeus 的其他客户端。旧版 Ark 或独立模式允许已准入账号维护全库，应先限制 Ark 客户端或暂停入口。只停用 Manage SSO 会使依赖它的 Ark 授权不可用。不要为排障直接清空授权配置。参见[镜像构建和回退](20-env-image-build.md)。

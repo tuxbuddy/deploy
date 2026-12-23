@@ -109,7 +109,7 @@ Manage 可独立运行。TuxBuddy 在 `tuxbuddy/ark` 独立维护轻量 CMDB，�
 
 - Ark 使用独立的 `read` 服务账号读取项目、环境和主机，默认每 5 分钟同步一次。按 Ark 的 `docs/kubernetes.md` 核对来源绑定、`ARK_MANAGE_SOURCE` 和摘要白名单 `ARK_CONTEXT_PROJECTS`。
 - 启用 `ARK_AUTHORIZATION=manage` 后，Ark 每次请求使用 `ARK_ACCESS_TOKEN` 向 Manage 查询已绑定的 Zeus 身份、部门角色与当前资源键。成员只读，部门管理员维护本部门资产，超级管理员可管理全库。独立模式的准入用户仍可维护全库，应限制 Zeus 客户端。
-- 两端另行配置 `ARK_LOGOUT_KEY` 和对方公开 HTTPS 入口，支持同浏览器统一退出。退出、授权、归属查询和采集分别使用独立凭据。
+- 跨应用统一退出走标准 Back-Channel Logout：两端登记 `backchannel_logout_uris`，Zeus 向内网投递时需开启 `sso.oidc.backchannel_allow_private`；授权、归属查询和采集分别使用独立凭据。
 - 在 manage-service 配置 `ARK_CONTEXT_URL`（Ark 服务根地址）、`ARK_CONTEXT_SOURCE`（与 Ark 来源相同）和 `ARK_CONTEXT_TOKEN`（与 Ark 同一专用随机令牌，至少 32 字节）。只在受保护的服务网络或 HTTPS 上传输。保密配置在部署时注入，浏览器、Agent 和 AI 服务均无需持有凭据。
 - Compose 在后端环境中读取这些变量，参见 `docker/.env.example`。Helm 可分别启用归属摘要、部门授权和退出。下例从同命名空间已有 Secret 引用密钥，同时需要启用 Zeus 和 Cookie 登录。
 
@@ -121,8 +121,6 @@ service:
     existingSecret: ark-context
     tokenKey: token
     accessSecret: ark-access-v1
-    logoutSecret: ark-access-v1
-    consoleOrigin: https://ark.example.org
 ```
 
 manage-service 先验证用户的部门和主机权限，再用库中的主机 UUID 发起一次查询。超过 1 秒降级，连续两个同步周期缺少新快照时标为过期。监控、原有资产表单和运维任务独立可用。清空 URL 后重启 manage-service 可停止反向查询。部署与验证约定见组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md`。

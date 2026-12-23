@@ -22,9 +22,6 @@ spec:
             - name: ARK_ACCESS_TOKEN
               valueFrom:
                 secretKeyRef: {name: ark-access-v1, key: access-token}
-            - name: ARK_LOGOUT_KEY
-              valueFrom:
-                secretKeyRef: {name: ark-access-v1, key: logout-key}
             - {name: ARK_ORIGIN, value: "https://ark.10.10.10.20.nip.io:30743"}
             - {name: ARK_MANAGE_CONSOLE_ORIGIN, value: "https://manage.10.10.10.20.nip.io:30743"}
             - {name: ARK_OIDC_ISSUER, value: "https://zeus.10.10.10.20.nip.io:30743"}

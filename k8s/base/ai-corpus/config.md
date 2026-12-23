@@ -54,7 +54,6 @@
 | --- | --- |
 | `ARK_CONTEXT_URL`、`ARK_CONTEXT_SOURCE`、`ARK_CONTEXT_TOKEN` | 从 Ark 读取主机归属摘要，数据源标识与 Ark 端一致 |
 | `ARK_ACCESS_TOKEN` | 供 Ark 在内网查询当前身份的部门及角色 |
-| `ARK_LOGOUT_KEY`、`ARK_CONSOLE_ORIGIN` | 校验跨站退出请求，锁定 Ark 的公开 HTTPS 源 |
 
 Ark 端的 `ARK_CONTEXT_PROJECTS` 用于限定可返回归属摘要的项目，用户实际权限由 Manage 的部门和角色决定。采集、归属查询、权限查询和退出使用独立凭据。密钥只配置在服务端。Ark 端的配套参数和验收步骤见[单点登录手册](https://github.com/tuxbuddy/deploy/blob/main/docs/20-zeus-sso.md)。
 

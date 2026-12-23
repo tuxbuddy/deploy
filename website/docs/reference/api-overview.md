@@ -26,7 +26,6 @@
 | GET | `/api/v1/auth/oidc/login` | `public` |
 | GET | `/api/v1/auth/oidc/logout` | `public` |
 | GET | `/api/v1/auth/oidc/logout/callback` | `public` |
-| GET | `/api/v1/auth/oidc/logout/peer` | `public` |
 | GET | `/api/v1/auth/oidc/status` | `public` |
 
 ## 组织（10）
