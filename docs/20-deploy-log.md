@@ -157,6 +157,20 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - 浏览器 E2E（Chrome，账号 `tux20-ops`）：Manage 统一身份登录成功（新服务端严格 discovery 校验 + UserInfo sub 核对）；Ark 经 SSO 复用免二次口令；Manage 发起统一退出 → 自动提交 POST 表单（`id_token_hint` 不进 URL）→ Zeus endsession → back-channel 投递 → 两站 `/api/v1/auth/me` 均 401；重新登录后从 Ark 发起退出 → `/api/v1/auth/oidc/logout/start` 表单页 → 两站均 401。
   - `zeus/sso` 日志无 back-channel 投递失败；`manage-service` 仅有既有 slow SQL WARN（DB 体积），无 ERROR/panic。
 
+## 2026-12-23 zeus 其余六服务升级最新 + manage-service 跟进 c19af1c
+
+- zeus 栈补齐到各子仓最新 main：user/iam `f1a1895`、passport `286a968`、media `45aae22`、task `710763a`、fe `0b5cc40`（此前 20 现网分别为 `b090c467` / `2c5b7337` / `514c2328` / `be32bb1c` / `6e5b0f8e`）。镜像（linux/arm64，Harbor tag → digest）：
+  - `enjoydream-dev/user:v0.59.0-id-f1a1895` → `sha256:8a19dbd1b737bd6d26bb239027988526c3107df805d3dc339c1223ec27a3abc7`
+  - `enjoydream-dev/iam:v0.59.0-id-f1a1895` → `sha256:c604d760cbda4b4446788144b06da5818a4c2acdf7642cc9887c0524c9606f37`
+  - `enjoydream-dev/passport:v0.59.0-id-286a968` → `sha256:ec075bce3b03be33b8f5846a2f700810d762184079f99e0c3414282d4e383266`
+  - `enjoydream-dev/media:v0.59.0-id-45aae22` → `sha256:34adbdbe3e5011c76ed0d04915e9bd3622d0b029d9306290cb7e96f3d5627073`
+  - `enjoydream-dev/task:v0.59.0-id-710763a` → `sha256:10a5c55e0654fad5fff89416f5e6b44dfad27cb0efafc2a3987810dbc0132cd7`
+  - `enjoydream-dev/fe:v0.59.0-id-0b5cc40` → `sha256:d4e4558f2fe483bed239c0606fc807c64994fc26dc673e229fc90d592416bf06`
+- 配置：新 user 版本把身份功能从 env 迁到 YAML（不再读取 `ZEUS_IDENTITY_EVENTS`）。`zeus/user-bootstrap` 的 `config-prod.yaml` 追加 `identity: { events: true }`，user Deployment 移除 `ZEUS_IDENTITY_EVENTS`；其余服务配置兼容（新版配置校验放行现网 config-prod.yaml，冒烟至 DB 连接阶段；各仓无新增迁移文件）。
+- 顺序：user → iam → passport → media → task → fe，均按 digest 滚动；media 首次 `rollout status` 超时后补查已 1/1 就绪，全部 Pod READY、0 重启。
+- manage-service（并行会话提交的 `c19af1c` upstream 超限修复）：20 环境同步升级 `release-c19af1c` → `sha256:542cf354aabbcd9f7f27290080b5233c076aa34f8c8132f35bccaeaebb3e82de`，`/version=c19af1c`。
+- 验收：浏览器 E2E（`tux20-ops`）复跑通过：Manage OIDC 登录（UserInfo 核对）、Ark SSO 复用、Manage/Ark 两方向统一退出后两站均 401；`GET /api/v1/user/info` 返回 `identity.events=true`（其余身份功能保持关闭）；各服务近 5 分钟无 ERROR/panic（task 启动首拨 DB refused 为既有瞬时重试）；升级前 Deployment/CM 快照在 `.deploy-20/upgrade-20261223/zeus/`。
+
 ## 回滚与排查
 
 回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。
