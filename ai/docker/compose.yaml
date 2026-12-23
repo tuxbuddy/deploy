@@ -109,7 +109,7 @@ services:
   site:
     # 产品介绍站 + 反代：/ → 静态站；/api/v2/ai/ → ai-service（SSE 长流）；
     # /v1/ → diaglite（诊断任务 API）
-    image: nginx:1.27-alpine
+    image: nginx:1.31.11-alpine
     volumes:
       - ../site:/usr/share/nginx/html:ro
       - ./nginx/ai-console.conf:/etc/nginx/nginx.conf:ro
@@ -137,7 +137,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.12.2-alpine
     profiles: ["redis"]
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-}"]
     volumes:

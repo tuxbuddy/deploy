@@ -25,7 +25,7 @@
 # 资源预算（声明值，与 edge 档同风格；mem_limit/cpus 由 compose 强制执行）：
 #   prometheus ≤ 512m 内存 + 0.5 CPU；grafana ≤ 256m 内存 + 0.25 CPU；
 #   合计 ≤ 768m 内存 + 0.75 CPU（不含 manage 套件本体）。
-# 版本钉死（不用 latest）：prom/prometheus:v3.17.0、grafana/grafana:13.3.3。
+# 版本钉死（不用 latest）：prom/prometheus:v3.17.0、grafana/grafana:13.4.1。
 services:
   prometheus:
     image: prom/prometheus:v3.17.0
@@ -52,7 +52,7 @@ services:
       retries: 5
 
   grafana:
-    image: grafana/grafana:13.3.3
+    image: grafana/grafana:13.4.1
     profiles: ["monitoring"]
     environment:
       # 初始 admin 口令：请在 .env 里设置 GRAFANA_ADMIN_PASSWORD（缺省 admin 仅限本机试跑）

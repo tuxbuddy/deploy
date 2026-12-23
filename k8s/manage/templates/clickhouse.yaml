@@ -40,7 +40,7 @@ spec:
     spec:
       containers:
         - name: clickhouse
-          image: clickhouse/clickhouse-server:24.8
+          image: clickhouse/clickhouse-server:26.8
           # CLICKHOUSE_PASSWORD 可选（secrets.clickhousePassword 或 existingSecret 提供即生效；
           # 不设则 default 用户免密，与 compose 默认一致）
           env:
