@@ -1,7 +1,7 @@
 # manage-agent 配置 —— 43 集群（k3s43）适配。
 # 由 deploy.sh 把 __AGENT_REGISTER_TOKEN__ 渲染进 Secret manage-agent-config（不落明文到仓库）。
 #
-# 与上游 config.yaml.example 的差异：
+# 与上游 etc/config.yaml.example 的差异：
 #   agent 仅支持 HTTP 控制面模式（manage-service 直连；旧 TCP 模式已下线）
 #   base_url 指向集群内 Service DNS（Pod 内 DNS 可用；节点无出网 DNS 也不影响）
 #   repo_apply_root / ops_apply_root 指向 /host（容器内挂载的宿主机根目录）
