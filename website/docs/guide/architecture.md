@@ -50,6 +50,7 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 | --- | --- | --- |
 | manage-service | tuxbuddy/manage-service | 控制面单二进制，管理部门、用户、主机、运维任务、指标、告警通知与审计。内置 RPM/DEB 私有仓库 |
 | manage-agent | tuxbuddy/manage-agent | 受管节点 Agent（`/opt/manage-agent`、单元 `manage-agent.service`，存量节点用迁移脚本原地升级）。插件框架 + 指标采集 + 运维任务执行 + 仓库配置下发 |
+| manage-plugins | tuxbuddy/manage-plugins | 插件仓（自 manage-agent 拆出，独立迭代）：插件 SDK / 协议契约 / 共享库（bpfevent、policy）+ 内置插件（os-monitor、sysinfo-collector、kernel-monitor、ebpf-sensor 等 10 个）；manage-agent 按 `PLUGINS_VERSION` 构建消费 |
 | manage-frontend | tuxbuddy/manage-frontend | Vue 3 控制台，用户从 `/manage/*` 进入主机、监控、告警和运维页面 |
 | Ark | tuxbuddy/ark | 同步主机和环境，维护业务归属与变更历史，按 Manage 授权查询和修改 |
 | ai-service | tuxbuddy/ai-service | 提供可选的模型、会话和流式诊断接口 |

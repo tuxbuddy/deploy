@@ -10,7 +10,7 @@ schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
 release: 0.4.2
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-23"
+updated: "2026-12-24"
 
 # 该清单覆盖组合发行。tuxbuddy/ark 作为可选 CMDB 独立发布，接入说明见 docs/architecture.md。
 repos:
@@ -21,8 +21,8 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.4.2
-    # 2026-12-23 发布 v0.4.2，修复 MySQL 指标分组、整段重算和过期记录分批清理，避免重复计数并降低历史汇总的传输开销。
+    version: 0.6.0
+    # 2026-12-24 发布 v0.6.0：私有 CA 支持与 HTTPS 验收、面向 Fuxi 的独立 Go SDK 与主机预检（#122/#123）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "HTTP /api/v1"
