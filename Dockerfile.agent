@@ -8,7 +8,7 @@
 # 构建（agent-dist 需要 4 个文件：manage-agent / ebpf_sensor / ebpf_sensor.yml）：
 #   # 1) 主程序（aarch64 静态，见 docs/43-deploy-log.md 第十二节的两步路径）
 #   # 2) ebpf-sensor 诊断/观测插件（纯 Go，CGO_ENABLED=0，可本机直接交叉编译）：
-#   (cd ../manage-agent/plugins/ebpf-sensor && \
+#   (cd ../manage-plugins/ebpf-sensor && \
 #     GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' \
 #     -o ../../../manage-deploy-k3s43/agent-dist/ebpf_sensor ./cmd/sensor && \
 #     cp ebpf_sensor.yml ../../../manage-deploy-k3s43/agent-dist/ebpf_sensor.yml)

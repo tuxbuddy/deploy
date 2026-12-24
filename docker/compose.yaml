@@ -199,20 +199,18 @@ services:
       # （register_token 与 .env 的 AGENT_REGISTER_TOKEN 保持一致）
       - ./agent-config.yaml:/opt/manage-agent/config.yaml:ro
       # ebpf-sensor 插件：镜像已内置（#78）；下面的挂载用于覆盖为本地构建版本
-      # （由 manage-agent 仓一条命令产出，无 clang 依赖，BPF 对象已预编译入库）：
-      #   cd ../../manage-agent/plugins/ebpf-sensor && bash build.sh
+      # （由 manage-plugins 仓一条命令产出，无 clang 依赖，BPF 对象已预编译入库）：
+      #   cd ../../manage-plugins/ebpf-sensor && bash build.sh
       # 产物路径即下面两个挂载源；未构建时 agent 正常运行，仅观测不可用。
       # 注意 plugin-conf 挂载为**可写**：控制台「系统管理→中继管理」页面下发
       # （plugin_action configure）需把 relay.yaml 写回 plugins_conf_dir（r31）；
-      # 宿主 ../../manage-agent/bin/plugin-conf 需先含 relay.yaml 种子（默认关），
-      # 例如在 manage-agent 仓：
-      #   mkdir -p bin/plugins/relay bin/plugin-conf && \
-      #     (cd plugins/relay && GOWORK=off go build -trimpath -ldflags="-s -w" \
-      #       -o ../../bin/plugins/relay/relay .) && \
-      #     cp plugins/relay/relay.yaml bin/plugin-conf/relay.yaml
+      # 宿主 ../../manage-agent/bin/plugin-conf 需先含 relay.yaml 种子（默认关）：
+      # 在 manage-plugins 仓执行 make build 后，把产物并入 manage-agent 的 bin/
+      # （或直接让 manage-agent 仓 make build：它会按 PLUGINS_VERSION 构建并写入
+      #   ../bin/plugin-conf 与 ../bin/plugins）。
       # 否则容器内看不到 relay 清单，下发会报 plugin config not found。详见 docs/relay.md。
       - ../../manage-agent/bin/plugin-conf:/opt/manage-agent/plugin-conf
-      - ../../manage-agent/bin/plugins/ebpf_sensor:/opt/manage-agent/plugins/ebpf_sensor:ro
+      - ../../manage-plugins/bin/plugins/ebpf_sensor:/opt/manage-agent/plugins/ebpf_sensor:ro
       - /sys:/sys:ro    # BTF / tracefs / cgroup（只读）
     depends_on:
       manage-service:

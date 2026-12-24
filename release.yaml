@@ -39,6 +39,17 @@ repos:
     image: docker.io/tuxbuddy/manage-agent
     protocol: "HTTP /api/v1"
 
+  - repo: manage-plugins
+    role: agent
+    description: 插件仓（Go）：插件 SDK、协议契约、共享库（bpfevent/policy）与内置插件（自 manage-agent 拆出，独立迭代）
+    version_kind: semver
+    version_source: git_tag
+    git_tag_prefix: v
+    version: 0.1.0
+    # 2026-12-24 从 manage-agent/plugins 拆出独立仓（模块 tag：sdk/v0.1.0 等；
+    # 整仓打包 tag v0.1.0，manage-agent 的 PLUGINS_VERSION 钉住它）。
+    protocol: "Go modules（sdk/protocol/bpfevent/policy）+ 插件清单 YAML"
+
   - repo: manage-frontend
     role: frontend
     description: 控制台 SPA（Vue 3 + Vite），nginx 托管

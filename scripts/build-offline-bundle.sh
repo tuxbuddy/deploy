@@ -86,7 +86,7 @@ echo "==> 组装目录：${OUT}（registry=${REGISTRY} tag=${TAG}）"
 
 # ---- 0.5 ebpf-sensor 插件（issue #4，可选；放最前，错误路径不依赖 docker）----
 # --ebpf-sensor <目录或二进制路径> 显式指定；未传时自动探测兄弟仓
-# plugins/ebpf-sensor build.sh 的产物（存在才纳入，--no-ebpf-sensor 关闭自动）。
+# manage-plugins/ebpf-sensor build.sh 的产物（存在才纳入，--no-ebpf-sensor 关闭自动）。
 # 默认配置 ebpf_sensor.yml（enable: false 安全默认值）与二进制同源复制：
 # build.sh 把它产出到 bin/plugin-conf/，这里按「二进制同级的 ../plugin-conf/」找。
 include_ebpf_sensor() {
@@ -120,11 +120,11 @@ include_ebpf_sensor() {
 if [ "$NO_EBPF_SENSOR" = 0 ]; then
     if [ -n "$EBPF_SENSOR" ]; then
         include_ebpf_sensor "$EBPF_SENSOR"
-    elif [ -f "$ROOT/../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor" ]; then
+    elif [ -f "$ROOT/../manage-plugins/bin/plugins/ebpf_sensor/ebpf_sensor" ]; then
         echo "note: 检测到兄弟仓 ebpf-sensor 构建产物，自动纳入离线包（--no-ebpf-sensor 可关闭）" >&2
-        include_ebpf_sensor "$ROOT/../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor"
+        include_ebpf_sensor "$ROOT/../manage-plugins/bin/plugins/ebpf_sensor/ebpf_sensor"
     else
-        echo "note: 无 ebpf-sensor 插件产物（不阻塞；需要时在 manage-agent 仓跑 plugins/ebpf-sensor/build.sh 后重跑，或 --ebpf-sensor 指定路径）" >&2
+        echo "note: 无 ebpf-sensor 插件产物（不阻塞；需要时在 manage-plugins 仓跑 ebpf-sensor/build.sh 后重跑，或 --ebpf-sensor 指定路径）" >&2
     fi
 fi
 
@@ -157,11 +157,11 @@ include_relay() {
 }
 
 if [ "$NO_RELAY" = 0 ]; then
-    if [ -f "$ROOT/../manage-agent/bin/plugins/relay/relay" ]; then
+    if [ -f "$ROOT/../manage-plugins/bin/plugins/relay/relay" ]; then
         echo "note: 检测到兄弟仓 relay 构建产物，自动纳入离线包（--no-relay 可关闭）" >&2
-        include_relay "$ROOT/../manage-agent/bin/plugins/relay/relay"
+        include_relay "$ROOT/../manage-plugins/bin/plugins/relay/relay"
     else
-        echo "note: 无 relay 插件产物（不阻塞；需要时在 manage-agent 仓跑 plugins/relay/build.sh 后重跑）" >&2
+        echo "note: 无 relay 插件产物（不阻塞；需要时在 manage-plugins 仓跑 relay/build.sh 后重跑）" >&2
     fi
 fi
 

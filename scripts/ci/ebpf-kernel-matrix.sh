@@ -41,7 +41,7 @@
 #   3) kill -9（SIGKILL，刻意不走优雅卸载路径）→ bpftool prog/map 与基线对拍，
 #      断言无残留（残留 id 非空即失败，退出码非零）；
 #   4) 正确性场景对账（correctness-scenarios.sh，manage-agent #46/#47/#48，
-#      位于兄弟仓检出 plugins/ebpf-sensor/scripts/，随传感器二进制一起 scp 进
+#      位于兄弟仓检出 manage-plugins/ebpf-sensor/scripts/，随传感器二进制一起 scp 进
 #      VM）：fio 经 apt 安装（装不上降级脚本内置 dd 回退，不判失败）→
 #      PROBE=blockio/vfs/irq 逐场景跑 DURATION=30s 负载 → 分别与
 #      /proc/diskstats、pgmajfault、/proc/softirqs+/proc/interrupts 差值对账
@@ -169,7 +169,7 @@ usage() {
   --bundle DIR    离线安装包目录（agent/plugins/ebpf_sensor/ebpf_sensor 为传感器来源）
   --sensor PATH   直接指定 ebpf_sensor 二进制（优先于 --bundle）
   --scenarios PATH  correctness-scenarios.sh（正确性场景脚本；缺省
-                  ../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh）
+                  ../manage-plugins/ebpf-sensor/scripts/correctness-scenarios.sh）
   --dry-run       只打印执行计划（镜像 URL / QEMU 命令 / VM 内步骤），不下载不启动
   --self-test     用内置夹具验证逐探针判定语义 + 档位源漂移闸（无需 QEMU/jq 之外依赖）
   --dump-tiers    打印档位源文件的机器可读视图（JSON）后退出，供对账/漂移检查
@@ -299,20 +299,20 @@ resolve_sensor() {
 		done
 		die "离线包里找不到 ebpf_sensor（$BUNDLE_DIR/agent/**）——用 scripts/build-offline-bundle.sh --ebpf-sensor 组装"
 	fi
-	local fallback="$ROOT/../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor"
+	local fallback="$ROOT/../manage-plugins/bin/plugins/ebpf_sensor/ebpf_sensor"
 	if [ -f "$fallback" ]; then
 		echo "$fallback"
 		return 0
 	fi
-	die "找不到 ebpf_sensor 二进制：传 --sensor/--bundle，或先在 manage-agent 仓跑 plugins/ebpf-sensor/build.sh"
+	die "找不到 ebpf_sensor 二进制：传 --sensor/--bundle，或先在 manage-plugins 仓跑 ebpf-sensor/build.sh"
 }
 
 # ---- 正确性场景脚本解析（--scenarios > 兄弟仓 manage-agent 检出）----
-# 该脚本在 manage-agent 仓（plugins/ebpf-sensor/scripts/，origin/main ≥ 35c7487），
+# 该脚本在 manage-plugins 仓（ebpf-sensor/scripts/，origin/main ≥ 35c7487），
 # workflow 的 manage-agent 检出未 pin ref（默认分支），本地默认路径同布局。
 resolve_scenarios() {
 	if [ -z "$SCENARIOS_SCRIPT" ]; then
-		SCENARIOS_SCRIPT="$ROOT/../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh"
+		SCENARIOS_SCRIPT="$ROOT/../manage-plugins/ebpf-sensor/scripts/correctness-scenarios.sh"
 	fi
 	if [ ! -f "$SCENARIOS_SCRIPT" ]; then
 		die "找不到 correctness-scenarios.sh：传 --scenarios PATH，或检出兄弟仓 manage-agent（默认分支 ≥ 35c7487 含该脚本）"
@@ -1921,13 +1921,13 @@ fi
 # ---- dry-run：只打印计划（不要求 jq / 传感器在场）----
 if [ "$DRY_RUN" = 1 ]; then
 	if ! SENSOR_BIN="$(resolve_sensor 2>/dev/null)"; then
-		SENSOR_BIN="<待运行时解析：--sensor / --bundle / 兄弟仓 plugins/ebpf-sensor/build.sh 产物>"
+		SENSOR_BIN="<待运行时解析：--sensor / --bundle / 兄弟仓 manage-plugins/ebpf-sensor/build.sh 产物>"
 	fi
 	if [ -z "$SCENARIOS_SCRIPT" ]; then
-		SCENARIOS_SCRIPT="$ROOT/../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh"
+		SCENARIOS_SCRIPT="$ROOT/../manage-plugins/ebpf-sensor/scripts/correctness-scenarios.sh"
 	fi
 	if [ ! -f "$SCENARIOS_SCRIPT" ]; then
-		SCENARIOS_SCRIPT="<待运行时解析：--scenarios / 兄弟仓 manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh>"
+		SCENARIOS_SCRIPT="<待运行时解析：--scenarios / 兄弟仓 manage-plugins/ebpf-sensor/scripts/correctness-scenarios.sh>"
 	fi
 	echo "== eBPF 内核矩阵执行计划（dry-run，不下载不启动）=="
 	echo "输出目录: ${OUT_DIR}（镜像缓存 $OUT_DIR/images/，不进 artifact）"
