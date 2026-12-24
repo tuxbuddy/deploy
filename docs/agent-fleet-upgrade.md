@@ -184,6 +184,9 @@ systemctl daemon-reload && systemctl start manage-agent
 `ln -sf /usr/local/bin/manage-agent /usr/local/bin/ocm-agent`。存量集群的 DaemonSet 仍 exec
 `ocm-agent`，有这条软链才能只换镜像、不改清单；等各集群清单切到 `manage-agent` 后可删。
 
+> 2026-12-24：过渡兼容已移除——`Dockerfile.agent` 不再内置 `ocm-agent` 软链，
+> `k8s/base/manage-agent.yaml` 删除了 `migrate-legacy-state` initContainer 与 `/opt/ocm-agent` 旧路径挂载。
+
 ### 已完成（6 个集群 + k3s43，共 25 个 agent）
 
 | 集群（API） | 节点 | 结果 |
@@ -209,6 +212,8 @@ systemctl daemon-reload && systemctl start manage-agent
 1. **标签没变**：所有集群仍是 `tuxbuddy/manage-agent:k3s43`，内容已换。建议下次换具体版本号（如 `:0.2.0`）并同步改清单，避免"同名 tag 内容不同"。
 2. **清单仍是旧命名**：`exec /usr/local/bin/ocm-agent`、`/opt/ocm-agent`。彻底改名可用 k3s43 那套
    `migrate-legacy-state` initContainer（挂旧目录 + 复制 identity），逐集群切换。
+   （2026-12-24：该 initContainer 与 `/opt/ocm-agent` 挂载已随存量迁移完成移除；新清单统一用
+   `/usr/local/bin/manage-agent` 与 `/opt/manage-agent`。）
 3. **第 1–6 节的 systemd 方案与 `upgrade-agent-fleet.sh` 保留**，用于将来真的有裸机 systemd 节点时；
    跑之前先用 `inventory` 确认形态，别直接在 DaemonSet 集群上执行。
 
