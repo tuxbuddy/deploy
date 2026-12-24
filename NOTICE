@@ -1,0 +1,23 @@
+deploy
+Copyright (C) 2026 The deploy Authors
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License version 2 as
+published by the Free Software Foundation. See the LICENSE file in
+the root of this repository for the full license text.
+
+SPDX-License-Identifier: GPL-2.0-only
+
+This product includes software licensed under other terms:
+
+- Deployment configs, manifests, scripts and documentation for the TuxBuddy
+  Manage suite, which is derived from / reimplemented after OpenCloudOS
+  OCManager (https://gitee.com/OpenCloudOS/ocmanager):
+  Copyright (C) 2024-2026 OpenCloudOS and The OCManager Authors.
+  OCManager is distributed under the GNU General Public License v2.0.
+  See the manage suite repositories (manage-service, manage-agent,
+  manage-frontend, manage-plugins) for their own LICENSE / NOTICE files.
+
+- Third-party container images and components referenced by manifests
+  (MySQL, ClickHouse, Nginx, Alpine, etc.) are not vendored in this
+  repository; each retains its own upstream license.

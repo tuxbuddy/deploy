@@ -108,3 +108,7 @@ deploy/
 │       └── install-agent-e2e.sh  # 多发行版容器内真实安装测试
 └── docs/                    # 上述文档
 ```
+
+## 许可证
+
+本仓（TuxBuddy Manage 套件部署与文档）采用 **GNU General Public License v2.0 only**（SPDX: `GPL-2.0-only`，见 [`LICENSE`](./LICENSE)）。Manage 套件派生自 OpenCloudOS OCManager（GPL-2.0）的归属说明与第三方组件说明见 [`NOTICE`](./NOTICE)。
