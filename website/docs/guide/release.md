@@ -42,11 +42,11 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-23 对照 release.yaml 0.4.2）
+## 当前版本事实来源（2026-12-24 对照 release.yaml 0.4.2）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | 0.4.2（tag v0.4.2） | 修复 MySQL 指标分组、整段重算和过期记录分批清理，避免重复计数并降低历史汇总的传输开销。 |
+| manage-service | control-plane | VERSION 文件 | 0.6.0（tag v0.6.0） | 私有 CA 支持与 HTTPS 验收、面向 Fuxi 的独立 Go SDK 与主机预检（#122/#123）。 |
 | manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
 | manage-plugins | agent | git tag（根 tag） | 0.1.0（tag v0.1.0；模块 tag sdk/v0.1.0 等） | 自 manage-agent/plugins 拆出的独立插件仓：sdk / protocol / bpfevent / policy + 10 个内置插件。 |
 | manage-frontend | frontend | package.json | 0.6.0（tag v0.6.0） | 支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。 |
