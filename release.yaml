@@ -45,9 +45,10 @@ repos:
     version_kind: semver
     version_source: git_tag
     git_tag_prefix: v
-    version: 0.1.0
-    # 2026-12-24 从 manage-agent/plugins 拆出独立仓（模块 tag：sdk/v0.1.0 等；
-    # 整仓打包 tag v0.1.0，manage-agent 的 PLUGINS_VERSION 钉住它）。
+    version: 0.2.0
+    # 2026-12-24 拆出独立仓后发布 v0.2.0：移除未使用的 tms 来源旧协议包（仅保留
+    # protocol/agent，模块 tag protocol/v0.2.0）；整仓 tag v0.2.0，manage-agent 的
+    # PLUGINS_VERSION 钉住它。
     protocol: "Go modules（sdk/protocol/bpfevent/policy）+ 插件清单 YAML"
 
   - repo: manage-frontend
