@@ -1,5 +1,11 @@
 # ai-service 生产参考配置（compose 挂载到 /etc/ai/ai-service.yaml）。
 # 密钥由运行环境直接注入，不在 YAML 文本中做字符串替换。
+#
+# 键面说明（issue #50）：段面与 ai-service internal/conf/config.go 的 fileConfig
+# 对拍（CI ai-config-drift job）；本文件只列生产需要显式覆盖的键，其余键写
+# 零值/空串——oekit loader 的 applyFileDefaults 把零值视为「未提供」，因此
+# 下面显式写出的空值不改变程序内置默认（内置默认见各键注释）。
+# 环境变量始终优先于本文件（12-factor）；${VAR}/${VAR:default} 支持展开。
 
 app:
   name: ai-service
@@ -7,7 +13,7 @@ app:
 server:
   host: 0.0.0.0
   port: 18000
-  mode: release          # release 模式强制要求 AUTH_JWT_SECRET
+  mode: release          # release 模式强制要求 AUTH_JWT_SECRET（内置默认 debug）
   read_timeout: 120
   write_timeout: 0       # 0 = 不限制（SSE 对话流）
 
@@ -21,37 +27,101 @@ database:
   # password: ${DB_PASSWORD}
   # db_name: ai
 
-# redis 可选：ENABLE_REDIS=true 且 REDIS_ADDR 非空才启用
+# redis 可选：本段出现即启用（ENABLE_REDIS=true 且 REDIS_ADDR 非空才真正连通）
 # redis:
 #   addr: redis:6379
 #   password: ${REDIS_PASSWORD}
 #   db: 0
 
 auth:
-  jwt_secret: ""
+  jwt_secret: ""         # release 模式空密钥拒绝启动；生产由 AUTH_JWT_SECRET env 注入
   issuer: ai-service
-  token_ttl_hours: 24
+  # 注：旧模板的 auth.token_ttl_hours 是兼容样例键（fileConfig 只收不发，无
+  # 运行时字段），issue #50 起删除；TTL 当前只有程序内置值。
 
 # OpenAI 兼容推理服务；base_url 为空时对话接口返回未配置错误
 llm:
   base_url: "https://api.openai.com/v1"
-  api_key: ""
+  api_key: ""            # 生产由 LLM_API_KEY env 注入
   model: "gpt-4o-mini"
   system_prompt: ""
   timeout_sec: 120
-  max_tool_hops: 8
+  max_tool_hops: 8       # 内置默认 16，套件口径收窄
+  # 其余键（name/provider/display_name/deep_think/max_tool_calls/
+  # force_final_prompt/temperature/max_tokens/extra_yaml）见 fileConfig。
 
-# 外部集成；base_url 为空 = 该集成关闭
+# 语义检索向量化（OpenAI 兼容 /embeddings）；base_url 空 = 关闭，不注入向量召回
+embedding:
+  base_url: ""           # 例：https://api.openai.com/v1；EMBEDDING_BASE_URL env 优先
+  api_key: ""            # EMBEDDING_API_KEY env 优先
+  model: ""              # EMBEDDING_MODEL env 优先
+  timeout_sec: 0         # 0 = 用内置默认 20s
+
+# 外部集成；base_url 为空 = 该集成关闭，运行时不拨号
 integration:
   # 管控面（manage-service 原生 REST：实例/包/清单/指标查询）
   manager_base_url: ""
   manager_token: ""
-  # 监控诊断（diaglite + diagagent；随本套件一同部署）
+  # 监控诊断（diaglite + diagagent；随本套件一同部署）。该键仍生效：
+  # 非空时作为 diag.diaglite_base_url 的遗留来源（diag 段/env 优先级更高）。
   diaglite_base_url: "http://diaglite:8787"
   diagagent_base_url: ""
-  diag_auth_token: ""
-  # 存量平台旁路集成（不需要则留空）
-  im_gateway_base_url: ""
+  diag_auth_token: ""    # 旧键：等价于 diag_auth_header 的令牌形态，仍被读取
+  # 存量平台旁路集成
   msg_etl_base_url: ""
   permission_provider_url: ""
-  permission_token: ""
+  # 注：旧模板的 im_gateway_base_url / permission_token 是兼容样例键（无运行时
+  # 字段），issue #50 起删除。
+
+# 诊断会话编排（diaglite/diagagent 调用面）；空值沿用 integration 同名键或
+# DIAGLITE_BASE_URL / DIAGAGENT_BASE_URL / DIAG_AUTH_HEADER env
+diag:
+  diaglite_base_url: ""
+  diagagent_base_url: ""
+  auth_header: ""                    # 完整头形如 "Authorization: Bearer <token>"
+  default_session_timeout_sec: 0     # 0 = 内置默认 1800
+  poll_interval_sec: 0               # 0 = 内置默认 5
+  request_timeout_sec: 0             # 0 = 内置默认 15
+
+# 会话运行时（工作目录 / 上下文预算 / 摘要）；空值/0 = 程序内置默认（括号内）
+agent:
+  suggested_questions: []            # AGENT_SUGGESTED_QUESTIONS（CSV env）优先
+  skill_directories: []              # 内置默认空；AGENT_SKILL_DIRECTORIES 优先
+  mcp_config_file: ""                # AGENT_MCP_CONFIG_FILE 优先
+  reload_interval_sec: 0             # 0 = 内置默认 60
+  session_summary: true              # 与内置默认一致；AGENT_SESSION_SUMMARY 优先
+  keepalive_interval_sec: 0          # 0 = 内置默认 15
+  context_window_turns: 0            # 0 = 内置默认（CONTEXT_WINDOW_TURNS 优先）
+  context_budget_tokens: 0           # 0 = 不按 token 裁剪（CONTEXT_BUDGET_TOKENS 优先）
+  session_deadline_sec: 0            # 0 = 内置默认 1800
+  drain_budget_sec: 0                # 0 = 内置默认 10
+  corpus_dir: ""                     # 内置默认 "corpus"（相对 CONFIG_PATH 所在目录）
+  attachment_dir: ""                 # 内置默认 "data/attachments"
+  spill_dir: ""                      # 内置默认 "data/spill"
+  case_retention_days: 0             # 0 = 内置默认 180（案例库 ≥180 天留存）
+  engine: ""                         # 内置默认 runtime；legacy 为回退面
+
+# 对话许可门（guardx/permgate 判据）；mode 空 = 内置默认 default
+# （default / readonly / yolo，词表见 permgate.Mode）；规则集走 YAML
+permgate:
+  mode: ""               # PERMGATE_MODE env 优先
+  allowed_tools: []      # PERMGATE_ALLOWED_TOOLS（CSV env）优先
+  disallowed_tools: []   # PERMGATE_DISALLOWED_TOOLS 优先
+  subject_keys: []       # PERMGATE_SUBJECT_KEYS 优先
+  # rules:
+  #   allow: []            # 每条 {tool, subject?, content?}，见 PermgateRuleConfig
+  #   ask: []
+  #   deny: []
+
+# 优雅停机预算（秒）；SHUTDOWN_TIMEOUT_SEC env 优先（内置默认 10）
+shutdown_timeout_sec: 10
+
+# CORS 白名单（env：CORS_ALLOW_ORIGINS=a,b,c）；空 = ["*"]（仅开发）
+# cors_allow_origins: []
+
+# OpenTelemetry 链路追踪；endpoint 空 = 只装本地 provider 不联网
+tracing:
+  endpoint: ""           # TRACING_ENDPOINT env 优先
+  protocol: grpc         # grpc | http（内置默认 grpc）
+  insecure: true         # 内置默认 true（内网 collector 明文/自签可达）
+  sample_rate: 1.0       # 内置默认 1.0；TRACING_SAMPLE_RATE（百分比数字）优先

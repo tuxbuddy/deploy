@@ -1,7 +1,24 @@
 # Only used by Compose profile diag. Inject credentials at runtime.
+# 键面与 ai-service etc/diagagent.yaml.example 对拍（CI ai-config-drift，issue #50）：
+# 此前缺 agent / server 段，全靠隐式默认值；这里显式写出与 example 相同的默认，
+# 行为不变，便于现场按需调整。
 listen: ":8788"
 llm:
   base_url: "https://api.openai.com/v1"
   model: "gpt-4o-mini"
 diaglite:
   base_url: "http://diaglite:8787"
+# 多轮任务编排（与 etc/diagagent.yaml.example 同源；DIAGAGENT_* env 优先）
+agent:
+  max_rounds: 16
+  task_poll_interval: 2s
+  task_timeout: 15m
+  max_output_chars: 16000
+# HTTP 服务面（-config 指向本文件时默认启动 API 服务）
+server:
+  default_session_timeout: 30m
+# 故障案例沉淀（ai-service#7/#16）：留空 = 关闭；开启方式见
+# etc/diagagent.yaml.example 的 cases 段（主库同源，三驱动统一）。
+# cases:
+#   auto_archive: true
+#   top_k: 3

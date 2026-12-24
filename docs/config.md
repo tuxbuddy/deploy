@@ -23,7 +23,6 @@
 | `AUTH_JWT_SECRET` | JWT 签名密钥；release 下禁止为空/开发默认值 |
 | `ADMIN_INITIAL_PASSWORD` | 首次启动 admin 密码；release 下禁止 admin123 |
 | `AGENT_REGISTER_TOKEN` | Agent 共享注册令牌；release 下禁止为空（可用一次性注册令牌替代） |
-| `AUTH_TOKEN_TTL_HOURS`（yaml `auth.token_ttl_hours`） | JWT TTL，默认 24 |
 
 ### Cookie 会话与 OIDC 统一身份登录（zeus）
 

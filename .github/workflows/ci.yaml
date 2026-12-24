@@ -58,6 +58,22 @@ jobs:
           fi
           echo "service-dist 默认配置与 manage-service etc/config.yaml 一致"
 
+  # AI 配置键面对拍（issue #50）：deploy/ai/configs 与 ai-service fileConfig /
+  # etc/*.example 对照，死键回归 / 缺段 / chart 副本不同步即红。
+  ai-config-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 检出 ai-service（键面权威源）
+        uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/ai-service
+          path: ai-service
+      - name: 键面对拍
+        run: |
+          python3 -m pip install --quiet PyYAML
+          python3 scripts/ci/check-ai-config-keys.py --ai-service ai-service
+
   # install-agent.sh 多发行版真实安装 E2E：rpm 系（rockylinux 代表
   # OpenCloudOS/CentOS）+ deb 系（ubuntu/debian）。容器无 systemd，用 shim 断言。
   install-agent-compat:
