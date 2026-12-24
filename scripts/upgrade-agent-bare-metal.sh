@@ -36,12 +36,10 @@ esac
 
 echo "== 2/7 定位现有安装"
 UNIT=""
-for u in manage-agent.service ocm-agent.service; do
-  if [ -f "/etc/systemd/system/$u" ] || grep -q "^${u}" < <(systemctl list-unit-files 2>/dev/null); then
-    UNIT="$u"; break
-  fi
-done
-[ -n "$UNIT" ] || die "未找到 manage-agent.service / ocm-agent.service"
+if [ -f "/etc/systemd/system/manage-agent.service" ] || grep -q "^manage-agent\.service" < <(systemctl list-unit-files 2>/dev/null); then
+  UNIT="manage-agent.service"
+fi
+[ -n "$UNIT" ] || die "未找到 manage-agent.service"
 UNIT_FILE="/etc/systemd/system/$UNIT"
 [ -f "$UNIT_FILE" ] || UNIT_FILE="$(systemctl show -p FragmentPath --value "$UNIT" 2>/dev/null)"
 if [ -n "$UNIT_FILE" ] && [ -f "$UNIT_FILE" ]; then
@@ -52,7 +50,7 @@ fi
 
 EXEC_LINE="$(awk -F'=' '/^ExecStart[[:space:]]*=/{sub(/^[^=]*=/, ""); print; exit}' "$UNIT_FILE")"
 [ -n "$EXEC_LINE" ] || die "无法解析 $UNIT_FILE 的 ExecStart"
-# ExecStart 形如 "/opt/ocm-agent/ocm-agent -config /opt/ocm-agent/config.yaml"
+# ExecStart 形如 "/opt/manage-agent/manage-agent -config /opt/manage-agent/config.yaml"
 CUR_BIN="$(printf '%s' "$EXEC_LINE" | awk '{print $1}')"
 CFG_ARG="$(printf '%s' "$EXEC_LINE" | sed 's/^[^ ]*//')"
 echo "   unit     : $UNIT"

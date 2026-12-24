@@ -36,7 +36,7 @@ agent 有 `upgrade` 运维动作（`allow_upgrade`）与控制面 artifact 分�
 
 - 19 台的 `allow_upgrade` 默认关闭，逐台打开本身就要落到主机上；
 - 打开后还要上传 artifact、构造 upgrade 任务、逐台核对结果，链路比直接换二进制更长；
-- 换二进制还要顺带迁移 `/opt/ocm-agent` → `/opt/manage-agent` 的布局，控制面任务做不了这件事。
+- 升级脚本只支持 `/opt/manage-agent` 布局（2026-12-24 起移除 `/opt/ocm-agent` 旧布局兼容），旧布局节点需先按 §7 历史步骤迁移完成。
 
 结论：**走 SSH 逐台滚动 + 脚本校验**，控制面只读不要写。
 
@@ -65,10 +65,10 @@ cd manage-deploy-k3s43
 bash scripts/upgrade-agent-fleet.sh inventory --hosts hosts/agent-fleet.txt
 ```
 
-逐台输出：安装布局（new/legacy/both）、二进制路径与版本、systemd 单元状态、数据目录大小、
-`http-agent-state.json` 内容前缀、架构。
+逐台输出：`/opt/manage-agent` 安装目录、二进制路径与版本、systemd 单元状态、数据目录大小、
+`http-agent-state.json` 内容前缀、架构（容器布局另行输出容器/镜像/版本/集群）。
 
-**验收**：19 台都能连上；记录每台的布局（legacy 意味着要做目录搬迁）。
+**验收**：目标主机都能连上；裸机节点应已处于 `/opt/manage-agent` 布局（旧布局节点需先迁移）。
 
 ### 阶段 1：金丝雀（1 台，观察 ≥ 10 分钟）
 
@@ -80,15 +80,13 @@ bash scripts/upgrade-agent-fleet.sh verify  --host <node-ip>
 脚本对单台做的事：
 
 1. scp 二进制到 `/tmp/manage-agent.new`，远端 `sha256sum` 校验；
-2. 备份二进制 / systemd 单元 / `config.yaml` 到 `/root/agent-upgrade-backup-<ts>/`；
+2. 备份 `/opt/manage-agent/manage-agent`、`config.yaml` 与 `manage-agent.service` 到 `/root/agent-upgrade-backup-<ts>/`；
 3. 记录旧 `agent_id`；
-4. 停旧单元（`ocm-agent` 或 `manage-agent`）；
-5. 老布局时 `mv /opt/ocm-agent /opt/manage-agent`，并改写 `config.yaml` 与所有 `*.yml` 里的
-   `/opt/ocm-agent`、`/var/lib/ocm-agent`、`cgroup/ocm-agent`；
-6. 安装新二进制为 `/opt/manage-agent/manage-agent`，删掉旧 `ocm-agent`；
-7. 写/改 `manage-agent.service`（`ExecStart=/opt/manage-agent/manage-agent -config /opt/manage-agent/config.yaml`），
-   `daemon-reload` + `enable --now`；
-8. 校验 `systemctl is-active`、`manage-agent -v`、打印升级前后 `agent_id` 对比。
+4. 停 `manage-agent.service`；
+5. 安装新二进制为 `/opt/manage-agent/manage-agent`；
+6. 若缺 `manage-agent.service` 则生成（`ExecStart=/opt/manage-agent/manage-agent -config /opt/manage-agent/config.yaml`），
+   然后 `daemon-reload` + `enable --now`；
+7. 校验 `systemctl is-active`、`manage-agent -v`、打印升级前后 `agent_id` 对比。
 
 **验收**（三条都要过）：
 
@@ -149,20 +147,18 @@ cp -a /root/agent-upgrade-backup-<ts>/manage-agent.service /etc/systemd/system/ 
 systemctl daemon-reload && systemctl start manage-agent
 ```
 
-老布局机器回滚要注意：脚本是 `mv` 目录，原 `ocm-agent` 二进制在备份目录里，回滚需连目录一起还原
-（`rollback` 子命令已处理 `BK/ocm-agent` 的情况）。
+2026-12-24 起脚本只支持 `/opt/manage-agent` 布局：不再搬迁 `/opt/ocm-agent`、不再改写旧路径、也不再处理 `ocm-agent.service`；旧布局节点须先完成迁移再使用本脚本。
 
 ## 6. 风险与注意
 
-1. **身份必须保留**：`/opt/manage-agent/data/http-agent-state.json` 里是 `agent_id` + 令牌。目录搬迁会一起带走；
+1. **身份必须保留**：`/opt/manage-agent/data/http-agent-state.json` 里是 `agent_id` + 令牌；
    万一丢失，agent 会重新注册，控制台出现同主机名的新节点（需要手工清理旧记录）。
 2. **心跳短暂中断**：单台重启约 5–15 秒，控制台可能闪一次"离线"，不影响已上报数据。
 3. **审计 key 不要动**：`/etc/audit/rules.d/ocm.rules` 里的 `ocm_time_change` / `ocm_file_change` 是宿主机既成事实，
    0.2.0 的内置命令仍按这两个 key 查询，脚本不会改它们。
-4. **插件 socket 路径**：`config.yaml` 与插件 `*.yml` 里的 `/opt/ocm-agent/var/chan.sock` 会被改写到新路径；
-   插件二进制若也放在安装目录下（`plugins/`），随目录一起搬走，无需重装。
-5. **单元改名**：老布局机器的 `ocm-agent.service` 会被移入备份目录并换成 `manage-agent.service`；
-   之后 `systemctl status ocm-agent` 会失败，这是预期。
+4. **插件 socket 路径**：`config.yaml` 与插件 `*.yml` 里的 `plugin_socket` 应为 `/opt/manage-agent/var/chan.sock`（脚本不再改写旧路径）；
+   插件二进制位于 `/opt/manage-agent/plugins/`，升级不触达该目录。
+5. **单元名**：只使用 `manage-agent.service`（旧 `ocm-agent.service` 由迁移流程处理，升级脚本不再识别）。
 6. **不要并发升级 master**：名单已把 master 排最后且串行，保持这个顺序。
 7. 若某台是 Kylin 的最小化安装缺少 `sha256sum`/`find`，脚本会在校验步骤失败并中止（不会装上半成品）。
 
@@ -185,7 +181,8 @@ systemctl daemon-reload && systemctl start manage-agent
 `ocm-agent`，有这条软链才能只换镜像、不改清单；等各集群清单切到 `manage-agent` 后可删。
 
 > 2026-12-24：过渡兼容已移除——`Dockerfile.agent` 不再内置 `ocm-agent` 软链，
-> `k8s/base/manage-agent.yaml` 删除了 `migrate-legacy-state` initContainer 与 `/opt/ocm-agent` 旧路径挂载。
+> `k8s/base/manage-agent.yaml` 删除了 `migrate-legacy-state` initContainer 与 `/opt/ocm-agent` 旧路径挂载；
+> `scripts/upgrade-agent-bare-metal.sh` / `scripts/upgrade-agent-fleet.sh` 同步移除 `/opt/ocm-agent` 旧布局兼容分支（仅支持 `/opt/manage-agent` 布局）。
 
 ### 已完成（6 个集群 + k3s43，共 25 个 agent）
 
