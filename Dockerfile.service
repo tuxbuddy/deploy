@@ -8,7 +8,14 @@
 #   ②本 Dockerfile 只做运行时打包。
 #
 # 编译命令见同目录 README.md。
-FROM alpine:latest
+#
+# 基础镜像钉版（issue #49）：alpine:3.25 的 multi-arch index digest（含
+# linux/arm64，43 节点全 arm64）。不钉 latest：基础层漂移会破坏可复现性，
+# 且 43 离线节点预置的镜像层级会与下次构建不一致。digest 可用
+#   curl -sI -H "Accept: application/vnd.oci.image.index.v1+json" \
+#     https://registry-1.docker.io/v2/library/alpine/manifests/3.25
+# 复核（或 docker image inspect alpine:3.25 --format '{{index .RepoDigests 0}}'）。
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 WORKDIR /app
 
