@@ -16,8 +16,10 @@
 #   首选 docker.io/tuxbuddy/manage-service:k3s43：它被运行中的 service Pod 引用，不会被 GC。
 #
 # 用法：
-#   bash import-images.sh                       # 默认导入四个镜像到三个节点
-#   IMAGES='docker.io/tuxbuddy/manage-frontend:k3s43' bash import-images.sh   # 只导指定镜像
+#   bash import-images.sh                       # 默认导出业务 4 镜像 + 中间件 3 镜像（Redis/PG/ClickHouse），导到三个节点
+#   IMAGES='docker.io/tuxbuddy/manage-frontend:k3s43' bash import-images.sh   # 只导指定镜像（覆盖默认清单）
+#   MIDDLEWARE=0 bash import-images.sh          # 只导业务 4 镜像，不带中间件
+#   IMG_REDIS=... IMG_POSTGRES=... IMG_CLICKHOUSE=... bash import-images.sh   # 覆盖单个中间件镜像
 #   ONLY=worker02 bash import-images.sh         # 只导到指定节点
 #   KEEP=1 bash import-images.sh                # 保留节点上的临时包
 set -euo pipefail
@@ -28,13 +30,22 @@ IMG_SERVICE="${IMG_SERVICE:-docker.io/tuxbuddy/manage-service:k3s43}"
 IMG_FRONTEND="${IMG_FRONTEND:-docker.io/tuxbuddy/manage-frontend:k3s43}"
 IMG_AGENT="${IMG_AGENT:-docker.io/tuxbuddy/manage-agent:k3s43}"
 IMG_AI="${IMG_AI:-docker.io/tuxbuddy/ai-service:k3s43}"
+# 中间件镜像：名称/版本与清单同源（issue #47），CI 由 scripts/ci/check-k3s43.py
+# 校验本文件候选与默认导出和 k8s/base 清单一致；单个镜像可用同名 env 覆盖。
+IMG_REDIS="${IMG_REDIS:-docker.m.daocloud.io/library/redis:8.12.2-alpine}"
+IMG_POSTGRES="${IMG_POSTGRES:-docker.io/library/postgres:16-alpine}"
+IMG_CLICKHOUSE="${IMG_CLICKHOUSE:-tuxbuddy/clickhouse-server:k3s43}"
+# 默认带中间件（这些中间件都是 imagePullPolicy: Never，节点没预置就必然 ErrImageNeverPull）
+MIDDLEWARE="${MIDDLEWARE:-1}"
 ONLY="${ONLY:-}"
 
-# 导入 Pod 基础镜像候选（按优先级，需带 sh + tar）
+# 导入 Pod 基础镜像候选（按优先级，需带 sh + tar）。
+# postgres 与 k8s/base/manage-postgres.yaml 的清单镜像同为 16-alpine（43 线上实际
+# 运行版本）：候选与清单不一致时，节点上只有清单版本，高版本候选必然回退。
 NODE_CANDIDATES=(
   "docker.io/tuxbuddy/manage-service:k3s43"
   "nginx:1.31.11-alpine"
-  "docker.io/library/postgres:19-alpine"
+  "docker.io/library/postgres:16-alpine"
   "busybox:1.36"
   "alpine:3.20"
 )
@@ -56,7 +67,8 @@ export_one() {
   # （踩坑：按镜像名固定包名会复用上一轮的旧包，导致节点上 tag 没更新、Pod 仍跑旧镜像）
   local img_id
   img_id="$(docker image inspect "$img" --format '{{.Id}}' | tr -d ':' | cut -c1-12)"
-  local tgz="/tmp/manage-img/$(echo "$img" | tr '/:' '__')_${img_id}.tar.gz"
+  local tgz
+  tgz="/tmp/manage-img/$(echo "$img" | tr '/:' '__')_${img_id}.tar.gz"
   [ -f "$tgz" ] || { echo "==> 导出 $img (id=${img_id})"; docker save "$img" | gzip -1 > "$tgz"; }
   ls -lh "$tgz"
   TARBALLS+=("$tgz")
@@ -70,6 +82,13 @@ else
   export_one "$IMG_FRONTEND"
   export_one "$IMG_AGENT"
   export_one "$IMG_AI"
+  if [ "${MIDDLEWARE:-1}" = "1" ]; then
+    # 中间件镜像默认随业务镜像一起导出（issue #47）：Redis/PG 都是
+    # imagePullPolicy: Never，中间件升级镜像靠脚本统一灌入，避免人工逐节点 ctr import。
+    export_one "$IMG_REDIS"
+    export_one "$IMG_POSTGRES"
+    export_one "$IMG_CLICKHOUSE"
+  fi
 fi
 
 start_import_pod() {
@@ -132,7 +151,7 @@ for node in "${NODES[@]}"; do
   done
 
   echo "==> [4/4] 核对 ${node} 上的镜像"
-  k exec "$pod" -- /usr/local/bin/k3s ctr images ls -q | grep -E 'tuxbuddy/(manage-(service|frontend|agent)|ai-service)' || true
+  k exec "$pod" -- /usr/local/bin/k3s ctr images ls -q | grep -E 'tuxbuddy/(manage-(service|frontend|agent)|ai-service|clickhouse-server)|library/(redis|postgres)' || true
   [ "${KEEP:-0}" = "1" ] || k exec "$pod" -- sh -c 'rm -f /tmp/imgs/*.tar.gz' >/dev/null 2>&1 || true
   k delete pod "$pod" --wait=false >/dev/null
   echo "完成：${node}"

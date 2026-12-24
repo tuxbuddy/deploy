@@ -21,6 +21,41 @@ def service(objects):
     return dep["spec"]["replicas"], pod, container, env
 
 
+def container_image(objects, workload, container=None):
+    """按名字取 workload（Deployment/StatefulSet）指定容器镜像，kind 变化时仍可用。"""
+    for (kind, name), obj in objects.items():
+        if name == workload and kind in ("Deployment", "StatefulSet"):
+            containers = obj["spec"]["template"]["spec"]["containers"]
+            return next(
+                c["image"]
+                for c in containers
+                if container is None or c["name"] == container
+            )
+    raise AssertionError(f"清单里找不到 workload：{workload}")
+
+
+def check_image_consistency(base):
+    """import-images.sh 的导入 Pod 候选 / 默认导出与清单镜像一致（issue #47）。"""
+    script = (ROOT / "import-images.sh").read_text()
+    postgres = container_image(base, "manage-postgres", "postgres")
+    redis = container_image(base, "manage-redis", "redis")
+    clickhouse = next(
+        c["image"]
+        for obj in yaml.safe_load_all(
+            (ROOT / "k8s/components/clickhouse/clickhouse.yaml").read_text()
+        )
+        if obj and obj.get("kind") == "StatefulSet"
+        for c in obj["spec"]["template"]["spec"]["containers"]
+        if c["name"] == "clickhouse"
+    )
+    # 候选与清单同版本：节点只预置了清单镜像，候选版本更高必然 ErrImageNeverPull 回退
+    assert f'"{postgres}"' in script, "NODE_CANDIDATES 缺清单 postgres 镜像：" + postgres
+    # 中间件默认导出（MIDDLEWARE=1 缺省开）：三个中间件都是 imagePullPolicy: Never，
+    # 节点没预置就起不来，脚本默认清单要跟清单镜像保持一致
+    for var, image in [("IMG_REDIS", redis), ("IMG_POSTGRES", postgres), ("IMG_CLICKHOUSE", clickhouse)]:
+        assert f'{var}="${{{var}:-{image}}}"' in script, f"import-images.sh 默认导出与清单不一致：{var}≠{image}"
+
+
 def check_service_dep(dep, pod, container, env, objects):
     assert dep["spec"]["replicas"] == 2
     strategy = dep["spec"]["strategy"]
@@ -70,6 +105,7 @@ def check():
     nginx = lab["ConfigMap", "manage-nginx"]["data"]["nginx.conf"]
     assert "proxy_set_header X-Forwarded-Proto $upstream_proto;" in nginx
     assert "proxy_set_header Host $http_host;" in nginx
+    check_image_consistency(base)
     print("OK: base/overlay k3s43 PostgreSQL x2 RollingUpdate + Zeus OIDC")
 
 
