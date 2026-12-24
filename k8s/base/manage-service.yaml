@@ -1,6 +1,11 @@
 # manage-service（控制面）+ NodePort Service + 数据 PVC。
 # 43 集群适配：镜像为本地导入的 tuxbuddy/manage-service:k3s43（离线导入，禁止回源拉取）；
 # Service 暴露 NodePort 30897 供 agent / yum / apt 客户端直连控制面 API。
+#
+# 本文件已固化 43 线上实际特化配置（manage#27）：PostgreSQL + Redis + Zeus OIDC +
+# zeus-ca 卷 + hostAliases；多副本使用 RollingUpdate（maxUnavailable=0 / maxSurge=1），
+# 滚动发布期间保持可用副本数不下降。依赖外部对象：Secret manage-secrets、
+# Secret manage-postgres-secret、ConfigMap tuxbuddy-zeus-ca。
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -21,9 +26,12 @@ metadata:
   labels:
     app.kubernetes.io/name: manage-service
 spec:
-  replicas: 1
+  replicas: 2
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: manage-service
@@ -32,11 +40,24 @@ spec:
       labels:
         app.kubernetes.io/name: manage-service
     spec:
+      hostAliases:
+        - ip: "10.60.226.44"
+          hostnames:
+            - zeus.10.60.226.44.nip.io
       containers:
         - name: manage-service
           image: tuxbuddy/manage-service:k3s43
           imagePullPolicy: Never
           env:
+            # Zeus OIDC：client_secret 走 Secret 注入，issuer/client_id/回调地址在
+            # manage-service-config 的 auth.oidc 段；SSL_CERT_FILE 指向 zeus-ca 卷。
+            - name: AUTH_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: manage-secrets
+                  key: AUTH_OIDC_CLIENT_SECRET
+            - name: SSL_CERT_FILE
+              value: /etc/zeus-ca/ca.crt
             - name: SERVER_HOST
               value: 0.0.0.0
             - name: SERVER_PORT
@@ -45,16 +66,29 @@ spec:
               value: release
             - name: CONFIG_PATH
               value: /etc/manage/config.yaml
+            # 关系库：43 环境使用独立 PostgreSQL（StatefulSet manage-postgres，见 manage-postgres.yaml）；
+            # 凭据来自 Secret manage-postgres-secret（POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD）。
             - name: DB_DRIVER
-              value: sqlite
+              value: postgres
+            - name: DB_HOST
+              value: manage-postgres
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_USER
+              value: manage
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: manage-postgres-secret
+                  key: POSTGRES_PASSWORD
             - name: DB_NAME
-              value: /data/app.db
+              value: manage
+            - name: DB_SSL_MODE
+              value: disable
             - name: ARTIFACT_ROOT
               value: /data/artifacts
             - name: REPOSITORY_PUBLISH_ROOT
               value: /data/publish
-            - name: AI_ATTACHMENT_DIR
-              value: /data/ai-attachments
             - name: AUTH_JWT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -74,8 +108,8 @@ spec:
             # 收紧到一次性令牌需为每个 agent 单独铸造 mrt_ 令牌并下发，属后续工作。
             - name: AGENT_ONETIME_TOKEN_ONLY
               value: "false"
-            # issue #26 / d1f6e44：栈内 sqlite 缺省自动迁移（release 模式默认 skip 会让全新空库
-            # 启动时被 VerifySchema 拒绝）；外部库按文档显式 skip。此前 43 线上是手工 env，
+            # issue #26 / d1f6e44：栈内自动迁移（release 模式默认 skip 会让全新空库
+            # 启动时被 VerifySchema 拒绝）；外部库按文档可显式 skip。此前 43 线上是手工 env，
             # 这里落盘固化到清单，避免重建 Deployment 时丢失。
             - name: MIGRATION_MODE
               value: auto
@@ -122,10 +156,15 @@ spec:
               value: "http://ai-service:18000"
             - name: AI_SERVICE_TIMEOUT_SEC
               value: "600"
+            - name: AI_ATTACHMENT_DIR
+              value: /data/ai-attachments
+            # 多副本共享缓存/鉴权失效/心跳节流（manage-redis，纯缓存无持久化）。
+            - name: REDIS_ADDR
+              value: manage-redis:6379
           ports:
             - name: http
               containerPort: 18080
-          # 首次启动迁移/回填可能持续数分钟（大 SQLite 库）；startupProbe 通过前
+          # 首次启动迁移/回填可能持续数分钟（大库）；startupProbe 通过前
           # liveness 不生效，避免启动中被杀导致迁移锁租约残留（2026-12-22 20 环境事故）。
           startupProbe:
             httpGet:
@@ -156,12 +195,22 @@ spec:
               cpu: "1"
               memory: 2Gi
           volumeMounts:
+            - name: zeus-ca
+              mountPath: /etc/zeus-ca
+              readOnly: true
             - name: data
               mountPath: /data
             - name: config
               mountPath: /etc/manage
               readOnly: true
       volumes:
+        # Zeus CA 证书链（公有证书）；ConfigMap tuxbuddy-zeus-ca 为集群既有对象。
+        - name: zeus-ca
+          configMap:
+            name: tuxbuddy-zeus-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
         - name: data
           persistentVolumeClaim:
             claimName: manage-data

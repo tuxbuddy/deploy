@@ -22,10 +22,10 @@
 
 ## k3s43 离线环境的 Kustomize 配置
 
-使用 `k8s/overlays/k3s43` 渲染 43 环境，先运行 `python3 scripts/ci/check-k3s43.py`（需要 kubectl 和 PyYAML）。该检查仅在本地渲染。单独渲染 `k8s/base` 仍是 SQLite 单副本，不能用于更新已切换至 PostgreSQL 的环境。
+43 线上配置已固化到 `k8s/base`：PostgreSQL（`manage-postgres.yaml`）+ Redis + Zeus OIDC + `tuxbuddy-zeus-ca` 卷 + `hostAliases`，`manage-service` 为 2 副本并采用 `RollingUpdate`（`maxUnavailable: 0` / `maxSurge: 1`）。应用前先运行 `python3 scripts/ci/check-k3s43.py`（需要 kubectl 和 PyYAML，仅在本地渲染）；`k8s/overlays/k3s43` 保留为等价渲染入口（仅引用 base）。
 
-- 43 环境的两个 manage-service 副本共用 PostgreSQL 和 `manage-secrets/AUTH_JWT_SECRET`。在 `manage` 命名空间准备 `manage-postgres-secret`，其中 `POSTGRES_USER`、`POSTGRES_DB` 均为 `manage`，`POSTGRES_PASSWORD` 为数据库口令。清单不迁移 SQLite 数据，已有环境应先核对数据库及备份。
-- 在现有 `manage-secrets` 中提供 `AUTH_OIDC_CLIENT_SECRET`。ConfigMap `zeus-ca` 的 `ca.crt` 为 Zeus 的 CA 证书链，只放公有证书。切换前核对现场的对象名、键名、TLS 入口及 DNS。该配置复用现有 HTTPS 入口，不管理 Ingress 或集群路由。
+- 两个 manage-service 副本共用 PostgreSQL 和 `manage-secrets/AUTH_JWT_SECRET`。在 `manage` 命名空间准备 `manage-postgres-secret`，其中 `POSTGRES_USER`、`POSTGRES_DB` 均为 `manage`，`POSTGRES_PASSWORD` 为数据库口令。清单不迁移 SQLite 数据，已有环境应先核对数据库及备份。
+- 在现有 `manage-secrets` 中提供 `AUTH_OIDC_CLIENT_SECRET`。ConfigMap `tuxbuddy-zeus-ca` 的 `ca.crt` 为 Zeus 的 CA 证书链，只放公有证书（卷挂载到 `/etc/zeus-ca`）；`hostAliases` 将 `zeus.10.60.226.44.nip.io` 指向 `10.60.226.44`。切换前核对现场的对象名、键名、TLS 入口及 DNS。该配置复用现有 HTTPS 入口，不管理 Ingress 或集群路由。
 - 前端使用 Cookie 构建。Zeus 客户端 `tuxbuddy-manage` 需登记 `https://manage.10.60.226.44.nip.io` 下的登录和退出回调 `/api/v1/auth/oidc/callback`、`/api/v1/auth/oidc/logout/callback`。仅在 Zeus 可以投递时登记后端通知 `/api/v1/auth/oidc/backchannel-logout`。只有登记的 HTTPS 入口展示 SSO，NodePort 本地口令登录仍可用。
 - `manage-data` 仍为 ReadWriteOnce，两个副本需要在能挂载该卷的同一节点运行。PostgreSQL 也是单副本。跨节点高可用需另行安排共享存储和数据库容灾。
 

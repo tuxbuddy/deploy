@@ -2,9 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: manage
 
+# 43 线上配置已固化进 k8s/base（PostgreSQL + Redis + Zeus OIDC + RollingUpdate，
+# 见 manage#27）；本 overlay 保留为 k3s43 渲染入口，与 base 等价。
 resources:
   - ../../base
-  - manage-postgres.yaml
-
-patches:
-  - path: manage-service.yaml
