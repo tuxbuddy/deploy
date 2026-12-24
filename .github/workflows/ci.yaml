@@ -35,6 +35,29 @@ jobs:
       - name: 发行清单校验
         run: python3 scripts/check-release-consistency.py
 
+  # service-dist 默认配置防漂移（issue #48）：Dockerfile.service 把
+  # service-dist/configs/ COPY 进镜像 /app/etc，未挂载 CONFIG_PATH 的运行
+  # 直接吃这份默认配置。单一事实源 = manage-service etc/config.yaml（上游
+  # 镜像同样 COPY etc），这里逐字节对拍，漂移即红。
+  service-dist-config-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 检出 manage-service（配置单一事实源）
+        uses: actions/checkout@v7
+        with:
+          repository: tuxbuddy/manage-service
+          path: manage-service
+      - name: service-dist/configs/config.yaml 与 manage-service/etc/config.yaml 对拍
+        run: |
+          set -euo pipefail
+          if ! diff -u manage-service/etc/config.yaml service-dist/configs/config.yaml; then
+            echo "::error::service-dist 默认配置与 manage-service/etc/config.yaml 漂移（issue #48 门禁）。" \
+                 "请以 manage-service 为源重新生成：cp ../manage-service/etc/config.yaml service-dist/configs/config.yaml"
+            exit 1
+          fi
+          echo "service-dist 默认配置与 manage-service etc/config.yaml 一致"
+
   # install-agent.sh 多发行版真实安装 E2E：rpm 系（rockylinux 代表
   # OpenCloudOS/CentOS）+ deb 系（ubuntu/debian）。容器无 systemd，用 shim 断言。
   install-agent-compat:

@@ -96,7 +96,7 @@ file /tmp/img-build/*/* | head   # 期望：ELF 64-bit LSB executable, ARM aarch
 2026-12-21 使用的临时运行时 Dockerfile 如下。当前 Ark 按文首流程构建。
 
 - ark（`FROM alpine:3.21`；`WORKDIR /app`；`RUN mkdir data && chown 10001:10001 data`；`COPY ark /app/ark`；`USER 10001:10001`；`ENV ARK_ADDR=0.0.0.0:18086`；`EXPOSE 18086`；`ENTRYPOINT ["/app/ark"]`）
-- manage-service（`FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e`，issue #49 起 Dockerfile.service 钉版；12-21 临时构建时还是 `alpine:latest`；`RUN apk --no-cache add ca-certificates tzdata`；`WORKDIR /app`；`COPY server ./server`；`COPY configs ./etc`（从 `service-dist/configs/` 复制到镜像 `/app/etc`，与 manage-service 默认 `etc/config.yaml` 对齐）；`ENV SERVER_HOST=0.0.0.0 SERVER_PORT=18080 LOG_LEVEL=info APP_NAME=manage-service`；`EXPOSE 18080`；`CMD ["./server"]`）
+- manage-service（`FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e`，issue #49 起 Dockerfile.service 钉版；12-21 临时构建时还是 `alpine:latest`；`RUN apk --no-cache add ca-certificates tzdata`；`WORKDIR /app`；`COPY server ./server`；`COPY configs ./etc`（从 `service-dist/configs/` 复制到镜像 `/app/etc`，与 manage-service 默认 `etc/config.yaml` 对齐——单一事实源为 manage-service 仓，CI `service-dist-config-drift` 门禁逐字节对拍防漂移，issue #48）；`ENV SERVER_HOST=0.0.0.0 SERVER_PORT=18080 LOG_LEVEL=info APP_NAME=manage-service`；`EXPOSE 18080`；`CMD ["./server"]`）
 - ai-service（`FROM alpine:3.25`；`RUN apk --no-cache add ca-certificates tzdata && addgroup -S ai && adduser -S ai -G ai && mkdir -p /var/lib/ai-service && chown ai:ai /var/lib/ai-service`；`COPY ai-service diaglite diagagent /usr/local/bin/`；`USER ai`；`WORKDIR /var/lib/ai-service`；`EXPOSE 18000`；`ENTRYPOINT ["ai-service"]`）
 
 ## 3. 构建、推送与取 digest

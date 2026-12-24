@@ -26,8 +26,12 @@ app:
 agent:
   # 超过该秒数没有心跳即视为离线
   offline_threshold_sec: 180
-  # 非空时 agent 注册/心跳必须携带 X-Agent-Token；为空则放行并告警（仅建议开发环境）
+  # 共享注册令牌（已废弃用于注册）：release 默认只接受一次性注册令牌（见
+  # onetime_token_only），此值仅在显式放开共享路径时用于注册；非空时仍可作为
+  # 存量 agent 心跳等接入端点的共享凭据（X-Agent-Token）
   register_token: ""
+  # 仅一次性注册令牌注册节点：release 缺省开启；显式关闭需同时配置 register_token
+  onetime_token_only: null
 
 auth:
   # 生产必须设置；为空时使用开发密钥并打印告警
@@ -35,3 +39,14 @@ auth:
   token_ttl_hours: 24
   # 首次启动创建 admin 用户时的密码；为空时使用 admin123 并打印告警
   admin_initial_password: ""
+  # Cookie 会话（issue #3 / manage-frontend#3 后端配套，默认关闭）：前端
+  # VITE_AUTH_MODE=cookie 灰度时打开；参数说明见 config.yaml.example 与
+  # docs/AUTH_COOKIE_SESSION.md
+  cookie:
+    enabled: false
+    secure: "auto"
+    same_site: "lax"
+    idle_minutes: 30
+    max_hours: 12
+    csrf_enabled: true
+    csrf_exempt_paths: ["/api/v1/auth/login"]
