@@ -121,13 +121,7 @@ baseline:
   scan_interval_hours: 0
 
 
-# 原生 AI（OpenAI 兼容）；密钥建议走环境变量注入
-ai:
-  base_url: ""
-  api_key: ""
-  model: "gpt-4o-mini"
-  system_prompt: "你是通用 Linux 智能运维助手。回答要简洁、可执行，涉及命令时说明风险；不假设具体发行版，按受管节点的包管理器（dnf/yum/apt）给出对应命令。"
-  timeout_sec: 120
-  # 按用户限流（保护上游 LLM 预算）；rate_qps <=0 关闭
-  rate_qps: 1
-  rate_burst: 10
+# AI 能力已收敛到 ai-service（manage-service docs/AI_CONVERGENCE.md）；本文件
+# 不再承载 AI 段（control 面 fileConfig 不识别 ai.*，严格模式下会被拒载）。
+# 接入参数走 Deployment 注入：AI_SERVICE_BASE_URL / AI_SERVICE_TOKEN /
+# AI_SERVICE_TIMEOUT_SEC / AI_SERVICE_MODEL（模型上游与限流在 ai-service 侧配置）。
