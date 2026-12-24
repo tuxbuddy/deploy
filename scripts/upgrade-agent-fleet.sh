@@ -68,33 +68,27 @@ inventory_one() {
   printf '== %s\n' "$1"
   ssh_run "$1" 'bash -s' <<'REMOTE'
 set -uo pipefail
-LAYOUT="unknown"
-for d in /opt/manage-agent /opt/ocm-agent; do
-  [ -d "$d" ] || continue
+if [ -d /opt/manage-agent ]; then
+  d=/opt/manage-agent
   echo "  dir      : $d  size=$(du -sh "$d" 2>/dev/null | cut -f1)"
-  for b in manage-agent ocm-agent; do
-    [ -x "$d/$b" ] && echo "  binary   : $d/$b  version=$($d/$b -v 2>/dev/null | tail -1)"
-  done
+  [ -x "$d/manage-agent" ] && echo "  binary   : $d/manage-agent  version=$($d/manage-agent -v 2>/dev/null | tail -1)"
   [ -f "$d/data/http-agent-state.json" ] && echo "  identity : $(head -c 60 "$d/data/http-agent-state.json")"
-done
-for u in manage-agent ocm-agent; do
-  if systemctl list-unit-files 2>/dev/null | grep -q "^$u\.service"; then
-    echo "  unit     : $u.service active=$(systemctl is-active $u 2>/dev/null) enabled=$(systemctl is-enabled $u 2>/dev/null)"
-  fi
-done
+fi
+if systemctl list-unit-files 2>/dev/null | grep -q '^manage-agent\.service'; then
+  echo "  unit     : manage-agent.service active=$(systemctl is-active manage-agent 2>/dev/null) enabled=$(systemctl is-enabled manage-agent 2>/dev/null)"
+fi
 
 # ---- 容器形态探测（k8s DaemonSet：containerd/docker 容器里跑 manage-agent）----
 # 名单里的节点多数是 k8s worker/master：节点上没有 systemd 单元与 /opt 二进制，
 # agent 跑在容器里。这里输出容器名 / 镜像 tag+imageID / 容器内版本 / 所在集群。
 C_NAME=""; C_IMAGE=""; C_IMAGE_ID=""; C_VER=""; C_CLUSTER=""
 if command -v crictl >/dev/null 2>&1; then
-  C_ID=$(crictl ps 2>/dev/null | grep -E "manage-agent|ocm-agent" | grep -v CONTAINER | awk '{print $1; exit}')
+  C_ID=$(crictl ps 2>/dev/null | grep -E "manage-agent" | grep -v CONTAINER | awk '{print $1; exit}')
   if [ -n "${C_ID:-}" ]; then
-    C_NAME=$(crictl ps 2>/dev/null | grep -E "manage-agent|ocm-agent" | grep -v CONTAINER | awk '{print $5; exit}')
+    C_NAME=$(crictl ps 2>/dev/null | grep -E "manage-agent" | grep -v CONTAINER | awk '{print $5; exit}')
     C_IMAGE=$(crictl inspect "$C_ID" 2>/dev/null | grep -m1 '"imageRef"' | sed -E 's/.*"imageRef"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')
     C_IMAGE_ID=$(crictl inspect "$C_ID" 2>/dev/null | grep -m1 '"imageId"' | sed -E 's/.*"imageId"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')
     C_VER=$(crictl exec "$C_ID" manage-agent -v 2>/dev/null | tail -1)
-    [ -z "$C_VER" ] && C_VER=$(crictl exec "$C_ID" ocm-agent -v 2>/dev/null | tail -1)
   fi
 elif command -v docker >/dev/null 2>&1; then
   C_ID=$(docker ps --filter name=manage-agent --format '{{.ID}}' 2>/dev/null | head -1)
@@ -103,7 +97,6 @@ elif command -v docker >/dev/null 2>&1; then
     C_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$C_ID" 2>/dev/null)
     C_IMAGE_ID=$(docker inspect --format '{{.Image}}' "$C_ID" 2>/dev/null)
     C_VER=$(docker exec "$C_ID" manage-agent -v 2>/dev/null | tail -1)
-    [ -z "$C_VER" ] && C_VER=$(docker exec "$C_ID" ocm-agent -v 2>/dev/null | tail -1)
   fi
 fi
 if [ -n "${C_ID:-}" ]; then
@@ -125,7 +118,7 @@ REMOTE
 # 命中则返回 crictl / docker，否则返回空。
 is_container_host() {
   local host="$1"
-  ssh_run "$host" 'if command -v crictl >/dev/null 2>&1 && crictl ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; then echo crictl; elif command -v docker >/dev/null 2>&1 && docker ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; then echo docker; fi' 2>/dev/null
+  ssh_run "$host" 'if command -v crictl >/dev/null 2>&1 && crictl ps 2>/dev/null | grep -qE "manage-agent"; then echo crictl; elif command -v docker >/dev/null 2>&1 && docker ps 2>/dev/null | grep -qE "manage-agent"; then echo docker; fi' 2>/dev/null
 }
 
 upgrade_one() {
@@ -148,44 +141,32 @@ fail() { echo "✗ $*"; exit 1; }
 [ "$(sha256sum "$NEW" | cut -d' ' -f1)" = "$SUMFILE" ] || fail "二进制校验失败"
 
 # 容器化布局（k8s DaemonSet）不走本脚本的裸机 systemd 流程；明确拒绝并指路。
-if { command -v crictl >/dev/null 2>&1 && crictl ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; } || \
-   { command -v docker >/dev/null 2>&1 && docker ps 2>/dev/null | grep -qE "manage-agent|ocm-agent"; }; then
+if { command -v crictl >/dev/null 2>&1 && crictl ps 2>/dev/null | grep -qE "manage-agent"; } || \
+   { command -v docker >/dev/null 2>&1 && docker ps 2>/dev/null | grep -qE "manage-agent"; }; then
   fail "检测到容器化 manage-agent（k8s DaemonSet 布局）——请改用 bash scripts/rollout-agent-fleet.sh <image-archive.tgz> auto <master-ip>"
 fi
 
-if [ -d /opt/manage-agent ]; then LAYOUT=new; elif [ -d /opt/ocm-agent ]; then LAYOUT=legacy; else fail "未知布局"; fi
-echo "布局：$LAYOUT"
+[ -d /opt/manage-agent ] || fail "未找到 /opt/manage-agent（仅支持 manage-agent 布局）"
+echo "布局：/opt/manage-agent"
 
 mkdir -p "$BK"
-for d in /opt/manage-agent /opt/ocm-agent; do
-  [ -d "$d" ] || continue
-  cp -a "$d/manage-agent" "$BK/" 2>/dev/null; cp -a "$d/ocm-agent" "$BK/" 2>/dev/null; cp -a "$d/config.yaml" "$BK/config.yaml" 2>/dev/null
-done
-for u in manage-agent ocm-agent; do [ -f "/etc/systemd/system/$u.service" ] && cp -a "/etc/systemd/system/$u.service" "$BK/"; done
+cp -a /opt/manage-agent/manage-agent "$BK/" 2>/dev/null
+cp -a /opt/manage-agent/config.yaml "$BK/config.yaml" 2>/dev/null
+[ -f /etc/systemd/system/manage-agent.service ] && cp -a /etc/systemd/system/manage-agent.service "$BK/"
 echo "备份：$BK"
 
 OLD_ID=""
-for d in /opt/manage-agent /opt/ocm-agent; do [ -f "$d/data/http-agent-state.json" ] && OLD_ID=$(head -c 200 "$d/data/http-agent-state.json"); done
+[ -f /opt/manage-agent/data/http-agent-state.json ] && OLD_ID=$(head -c 200 /opt/manage-agent/data/http-agent-state.json)
 echo "升级前身份：${OLD_ID:-（无）}"
 
-for u in manage-agent ocm-agent; do systemctl list-unit-files 2>/dev/null | grep -q "^$u\.service" && systemctl stop "$u" >/dev/null 2>&1; done
+systemctl list-unit-files 2>/dev/null | grep -q '^manage-agent\.service' && systemctl stop manage-agent >/dev/null 2>&1
 
-if [ "$LAYOUT" = "legacy" ]; then
-  chattr -i /opt/ocm-agent 2>/dev/null
-  mv /opt/ocm-agent /opt/manage-agent || fail "搬迁 /opt/ocm-agent 失败"
-  echo "搬迁：/opt/ocm-agent -> /opt/manage-agent"
-fi
 mkdir -p /opt/manage-agent/data /opt/manage-agent/var /opt/manage-agent/plugin-conf
 
 [ -x /opt/manage-agent/manage-agent ] && cp -a /opt/manage-agent/manage-agent "$BK/manage-agent.pre"
 install -m 0755 "$NEW" /opt/manage-agent/manage-agent || fail "安装二进制失败"
-rm -f /opt/manage-agent/ocm-agent
-
-[ -f /opt/manage-agent/config.yaml ] && sed -i -e 's|/opt/ocm-agent|/opt/manage-agent|g' -e 's|/var/lib/ocm-agent|/var/lib/manage-agent|g' -e 's|cgroup/ocm-agent|cgroup/manage-agent|g' /opt/manage-agent/config.yaml
-find /opt/manage-agent \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null | while read -r y; do sed -i 's|/opt/ocm-agent|/opt/manage-agent|g' "$y" 2>/dev/null; done
 
 UNIT=/etc/systemd/system/manage-agent.service
-[ -f /etc/systemd/system/ocm-agent.service ] && mv /etc/systemd/system/ocm-agent.service "$BK/ocm-agent.service.moved"
 if [ ! -f "$UNIT" ]; then
   cat >"$UNIT" <<'EOF'
 [Unit]
@@ -203,8 +184,6 @@ LimitNOFILE=65536
 [Install]
 WantedBy=multi-user.target
 EOF
-else
-  sed -i -e 's|/opt/ocm-agent|/opt/manage-agent|g' -e 's|ocm-agent|manage-agent|g' "$UNIT"
 fi
 systemctl daemon-reload; systemctl enable manage-agent >/dev/null 2>&1
 systemctl start manage-agent || fail "启动 manage-agent 失败"
@@ -240,13 +219,13 @@ rollback_one() {
 set -uo pipefail
 [ -d "$BK" ] || { echo "备份目录不存在：$BK"; exit 1; }
 systemctl stop manage-agent 2>/dev/null
-for u in manage-agent ocm-agent; do [ -f "$BK/$u.service" ] && cp -a "$BK/$u.service" /etc/systemd/system/; done
+[ -f "$BK/manage-agent.service" ] && cp -a "$BK/manage-agent.service" /etc/systemd/system/
 [ -f "$BK/manage-agent.pre" ] && cp -a "$BK/manage-agent.pre" /opt/manage-agent/manage-agent
 [ -f "$BK/config.yaml" ] && cp -a "$BK/config.yaml" /opt/manage-agent/config.yaml
 systemctl daemon-reload
-systemctl start manage-agent 2>/dev/null || systemctl start ocm-agent 2>/dev/null
+systemctl start manage-agent 2>/dev/null
 sleep 3
-echo "回滚后：manage-agent=$(systemctl is-active manage-agent 2>/dev/null) ocm-agent=$(systemctl is-active ocm-agent 2>/dev/null)"
+echo "回滚后：manage-agent=$(systemctl is-active manage-agent 2>/dev/null)"
 REMOTE
 }
 
