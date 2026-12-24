@@ -15,7 +15,7 @@ CI 校验其结构与声明版本的可解析性。
 
 ```yaml
 schema: release-manifest/v1   # 清单自身格式版本
-release: 0.3.0                # 组织级组合版本，与任一组件版本解耦
+release: 0.4.2                # 组织级组合版本，与任一组件版本解耦
 updated: "2026-12-20"         # 最近一次人工核对各仓版本事实的日期
 repos:                        # 每个纳入组合发行的仓库一条
   - repo: manage-agent
@@ -23,7 +23,7 @@ repos:                        # 每个纳入组合发行的仓库一条
     version_kind: semver      # semver | rolling | none
     version_source: makefile  # 版本事实来自哪里
     version_file: Makefile    # version_source 对应的可机读文件
-    version: 0.5.0            # 当前对外发布的版本
+    version: 0.6.0            # 当前对外发布的版本
     image_tag: k3s43          # 镜像滚动 tag（如有）
     protocol: "HTTP /api/v1"
 compatibility:                # 协议级兼容矩阵
@@ -42,14 +42,15 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-21 对照 release.yaml 0.3.0）
+## 当前版本事实来源（2026-12-23 对照 release.yaml 0.4.2）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | 0.3.0（tag v0.3.0） | 统一 HTTP 接入，提供告警、通知、运维与漏洞管理 |
-| manage-agent | agent | Makefile `VERSION ?=` | 0.5.0（tag v0.5.0） | 经 HTTP 注册、采集与执行。已移除旧 TCP 模式 |
-| manage-frontend | frontend | package.json | 0.5.0（tag v0.5.0） | 主机、告警中心与漏洞管理等控制台入口 |
-| ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.2.0（tag v0.2.0） | 2026-12-18 诊断案例/评测/内核证据/Profile/审批流 + 会话编排 + oekit 原语收敛 |
+| manage-service | control-plane | VERSION 文件 | 0.4.2（tag v0.4.2） | 修复 MySQL 指标分组、整段重算和过期记录分批清理，避免重复计数并降低历史汇总的传输开销。 |
+| manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
+| manage-plugins | agent | git tag（根 tag） | 0.1.0（tag v0.1.0；模块 tag sdk/v0.1.0 等） | 自 manage-agent/plugins 拆出的独立插件仓：sdk / protocol / bpfevent / policy + 10 个内置插件。 |
+| manage-frontend | frontend | package.json | 0.6.0（tag v0.6.0） | 支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。 |
+| ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.3.0（tag v0.3.0） | 支持受授权的资产上下文查询和部门续查，修复 MCP 连接与附件处理。 |
 | ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
 | system-monitor | observability | Cargo.toml workspace version | 0.15.0（tag v0.15.0） | MCP 2025-06-18 / bpf-event/v1 |
 | deploy | docs | k8s/manage/Chart.yaml | 0.8.0（tag chart-v0.8.0） | 镜像版本由 values.image.*Tag 决定 |
@@ -92,7 +93,7 @@ compatibility:                # 协议级兼容矩阵
   ——**不编造**；补录时覆盖的内核档位写在对应组织级 Release 的 PR 描述里，
   列表本身仍只登记版本对。
 - 离线包可选纳入预编译探针：`./scripts/build-offline-bundle.sh --ebpf-sensor <产物目录>`
-  （产物目录即 `plugins/ebpf-sensor` 的 `build.sh` 输出；未传时自动探测兄弟仓
+  （产物目录即插件仓 `manage-plugins/ebpf-sensor` 的 `build.sh` 输出；未传时自动探测兄弟仓
   产物，`--no-ebpf-sensor` 关闭）。BPF ELF 字节码随 Go 二进制一并进 sha256
   清单与签名流程（见「供应链」节），签名覆盖即覆盖探针；插件默认配置
   `enable: false` 随包携带（安全默认值）。

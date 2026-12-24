@@ -33,7 +33,7 @@ control_plane:
   enable_ops: false
   # 控制台「系统管理→中继管理」页面下发走 plugin_action configure 运维任务：
   # 要在该节点启用中继下发，需同时打开 enable_ops 与 allow_plugin_management
-  #（均默认关，高危开关按需显式开，详见 manage-agent/plugins/relay/README.md）。
+  #（均默认关，高危开关按需显式开，详见 manage-plugins/relay/README.md）。
   allow_plugin_management: false
   allow_upgrade: false
   allow_restart: false

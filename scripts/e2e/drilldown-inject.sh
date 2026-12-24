@@ -302,7 +302,7 @@ ok "插件配置就绪（daemon + blockio,tcp,oom,reclaim ×10s）"
 grep -E '^(args|mode|enable|run_on_boot|timeout):' "$WORK/plugin-conf/ebpf_sensor.yml" \
     | sed 's/^/   /'
 
-# 插件本体：base compose 把 ../manage-agent/bin/plugins/ebpf_sensor 挂到同一
+# 插件本体：base compose 把 ../manage-plugins/bin/plugins/ebpf_sensor 挂到同一
 # 挂载点（本机该目录存在但为空——会遮死镜像内置插件，manage-agent#78）。演练
 # overlay 从镜像提取内置插件到临时目录回挂，保证探针可跑且不写兄弟仓。
 mkdir -p "$WORK/plugins"

@@ -1,7 +1,7 @@
 # 中继（relay）部署与配置指南
 
 > 适用版本：r32 及之后的 `manage-service` + `manage-agent` relay 插件（默认关闭）。
-> 实现细节与线协议见 [manage-agent/plugins/relay/README.md](https://github.com/tuxbuddy/manage-agent/blob/main/plugins/relay/README.md)；
+> 实现细节与线协议见 [manage-plugins/relay/README.md](https://github.com/tuxbuddy/manage-plugins/blob/main/relay/README.md)；
 > 控制台页面操作见用户指南「中继管理」。
 
 中继用于解决 **A 无法直达 D** 的场景：在可达的中间节点上建立逐跳 mTLS + yamux 隧道，按层级前缀把 TCP 字节流转发到隔离区内的服务。典型链路是 A（入口）→ B（中继）→ C（中继）→ D（端点）。
@@ -197,7 +197,7 @@ relay:
 - 中继 B/C：保持 `e2e.enabled: false`（不加载内层证书、零额外握手），只透传路由头与密文；
 - 两端条目不一致时端点明确返回 `denied`；内层握手失败返回 `e2e_failed` 并关闭流，绝不降级明文；
 - 默认关闭时清单不渲染 `e2e:` 段、配置校验拒绝条目级 `e2e: true`，行为与旧版逐字节一致；
-- 性能基线见 `manage-agent/plugins/relay/README.md`（本机 1000 并发流开启后 QPS 约 -19%、p99 约 +121%）。
+- 性能基线见 `manage-plugins/relay/README.md`（本机 1000 并发流开启后 QPS 约 -19%、p99 约 +121%）。
 
 ## 5. 控制台操作步骤
 
@@ -229,11 +229,10 @@ relay:
 仓库 `docker/compose.yaml` 的 `observability` profile 包含一台 `manage-agent`，并已把插件配置目录**可写**挂载到 `/opt/manage-agent/plugin-conf`（`plugin_action configure` 需要写回 `relay.yaml`）：
 
 ```bash
-cd manage-agent
-# 构建 relay 插件并按 compose 挂载路径准备种子清单（manage-agent/bin/）
-mkdir -p bin/plugins/relay bin/plugin-conf
-(cd plugins/relay && GOWORK=off go build -trimpath -ldflags="-s -w" -o ../../bin/plugins/relay/relay .)
-cp plugins/relay/relay.yaml bin/plugin-conf/relay.yaml
+# 插件已拆到独立仓 manage-plugins：先构建插件产物（落 ../bin 即 manage-agent/bin/）
+cd manage-agent && make build
+# 或单独在插件仓构建并指到本仓 bin：
+#   cd ../manage-plugins && make build BIN_ROOT=$(cd ../manage-agent && pwd)/../bin
 
 cd ../manage && docker compose --profile observability up -d
 ```
@@ -269,7 +268,7 @@ agent:
 
 ### 6.4 离线安装包检查清单
 
-`scripts/build-offline-bundle.sh` 在兄弟仓 `manage-agent/bin/plugins/relay/relay` 存在时会自动把 relay 插件收入离线包（先用 6.1 的命令把插件构建到 `manage-agent/bin`；默认不阻塞，找不到时打印 note 并可加 `--no-relay` 显式排除）：
+`scripts/build-offline-bundle.sh` 在兄弟仓 `manage-plugins/bin/plugins/relay/relay` 存在时会自动把 relay 插件收入离线包（先用 6.1 的命令把插件构建到 `manage-plugins/bin`；默认不阻塞，找不到时打印 note 并可加 `--no-relay` 显式排除）：
 
 ```bash
 ./scripts/build-offline-bundle.sh --tag v0.2.6
@@ -296,7 +295,7 @@ LAB=/tmp/relay-lab
 rm -rf "$LAB" && mkdir -p "$LAB/tls" "$LAB/www"
 
 # 1) 构建 relay 独立二进制
-(cd manage-agent/plugins/relay && GOWORK=off go build -trimpath -o "$LAB/relay" .)
+(cd manage-plugins/relay && GOWORK=off go build -trimpath -o "$LAB/relay" .)
 
 # 2) 生成 CA 与四份节点证书（SAN 覆盖 127.0.0.1 与 localhost）
 cd "$LAB/tls"
@@ -530,9 +529,9 @@ sed -n '1,80p' /opt/manage-agent/plugin-conf/relay.yaml
 
 ## 11. 参考
 
-- 插件 README（线协议/错误码/遥测）：[manage-agent/plugins/relay/README.md](https://github.com/tuxbuddy/manage-agent/blob/main/plugins/relay/README.md)
-- 独立运行示例配置：[manage-agent/plugins/relay/app.conf.yml](https://github.com/tuxbuddy/manage-agent/blob/main/plugins/relay/app.conf.yml)
-- agent 插件清单种子：[manage-agent/plugins/relay/relay.yaml](https://github.com/tuxbuddy/manage-agent/blob/main/plugins/relay/relay.yaml)
+- 插件 README（线协议/错误码/遥测）：[manage-plugins/relay/README.md](https://github.com/tuxbuddy/manage-plugins/blob/main/relay/README.md)
+- 独立运行示例配置：[manage-plugins/relay/app.conf.yml](https://github.com/tuxbuddy/manage-plugins/blob/main/relay/app.conf.yml)
+- agent 插件清单种子：[manage-plugins/relay/relay.yaml](https://github.com/tuxbuddy/manage-plugins/blob/main/relay/relay.yaml)
 - Docker 部署：[deploy-docker.md](deploy-docker.md)
 - Kubernetes / Helm 部署：[deploy-k8s.md](deploy-k8s.md)
 - 架构与端口：[architecture.md](architecture.md)

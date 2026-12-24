@@ -48,6 +48,7 @@ compatibility:                # 协议级兼容矩阵
 | --- | --- | --- | --- | --- |
 | manage-service | control-plane | VERSION 文件 | 0.4.2（tag v0.4.2） | 修复 MySQL 指标分组、整段重算和过期记录分批清理，避免重复计数并降低历史汇总的传输开销。 |
 | manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
+| manage-plugins | agent | git tag（根 tag） | 0.1.0（tag v0.1.0；模块 tag sdk/v0.1.0 等） | 自 manage-agent/plugins 拆出的独立插件仓：sdk / protocol / bpfevent / policy + 10 个内置插件。 |
 | manage-frontend | frontend | package.json | 0.6.0（tag v0.6.0） | 支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。 |
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.3.0（tag v0.3.0） | 支持受授权的资产上下文查询和部门续查，修复 MCP 连接与附件处理。 |
 | ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
@@ -92,7 +93,7 @@ compatibility:                # 协议级兼容矩阵
   ——**不编造**；补录时覆盖的内核档位写在对应组织级 Release 的 PR 描述里，
   列表本身仍只登记版本对。
 - 离线包可选纳入预编译探针：`./scripts/build-offline-bundle.sh --ebpf-sensor <产物目录>`
-  （产物目录即 `plugins/ebpf-sensor` 的 `build.sh` 输出；未传时自动探测兄弟仓
+  （产物目录即插件仓 `manage-plugins/ebpf-sensor` 的 `build.sh` 输出；未传时自动探测兄弟仓
   产物，`--no-ebpf-sensor` 关闭）。BPF ELF 字节码随 Go 二进制一并进 sha256
   清单与签名流程（见「供应链」节），签名覆盖即覆盖探针；插件默认配置
   `enable: false` 随包携带（安全默认值）。

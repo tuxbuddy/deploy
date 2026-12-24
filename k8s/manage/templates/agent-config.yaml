@@ -55,7 +55,7 @@ metadata:
 {{ include "manage.labels" . | indent 4 }}
     app.kubernetes.io/component: agent
 data:
-  # 与上游 manage-agent plugins/ebpf-sensor/ebpf_sensor.yml 同构；
+  # 与上游 manage-plugins ebpf-sensor/ebpf_sensor.yml 同构；
   # 常驻探针模式（#7 插件生命周期）落地前 enable 只影响插件 cron 周期执行：
   # false = 仅能力探测可手动跑，true = 按下方 cron 周期执行 args。
   ebpf_sensor.yml: |
@@ -67,7 +67,7 @@ data:
     enable: {{ .Values.agent.observability.sensorEnable }}
     run_on_boot: false
     version: v0.2.0
-  # 与上游 manage-agent plugins/relay/relay.yaml 同构；控制台下发时
+  # 与上游 manage-plugins relay/relay.yaml 同构；控制台下发时
   # plugin_action configure 会合并并原子写回本文件（保留 name/exec_path 等）。
   relay.yaml: |
     name: relay

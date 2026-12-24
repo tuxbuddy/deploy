@@ -137,7 +137,7 @@ tar -tzf manage-data-$(date +%F).tgz >/dev/null \
 cp agent-config.example.yaml agent-config.yaml && vim agent-config.yaml
 
 # 2) ebpf-sensor 插件二进制（#78 起镜像已内置；如需自定义版本可用 build.sh 产出后由 compose 挂载覆盖）
-cd ../../manage-agent/plugins/ebpf-sensor && bash build.sh && cd -
+cd ../../manage-plugins/ebpf-sensor && bash build.sh && cd -
 
 # 3) 拉起（默认 compose 完全不受影响）
 docker compose --profile observability up -d

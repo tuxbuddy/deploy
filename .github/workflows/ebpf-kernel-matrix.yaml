@@ -18,7 +18,7 @@
 # 回落），旧档 info 对照；曲线与指标落 evidence（perf-sensor.csv、matrix-report.md
 # 的 perf 章节、summary.json 的 perf 字段），方法论见 docs/PERF_EBPF_MATRIX.md。
 #
-# 传感器来源：从 manage-agent 源码构建（插件 build.sh 为纯 Go 静态编译，
+# 传感器来源：从 manage-plugins 源码构建（插件 build.sh 为纯 Go 静态编译，
 # BPF 对象预编译入库，无需 clang），再经 build-offline-bundle.sh 组装成
 # 离线包目录交给矩阵脚本 —— 同时验证「离线包产出可直接装载预编译探针」。
 name: ebpf-kernel-matrix
@@ -70,32 +70,32 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: deploy
-      - name: 检出 manage-agent（传感器源码）
+      - name: 检出 manage-plugins（传感器源码）
         uses: actions/checkout@v7
         with:
-          repository: tuxbuddy/manage-agent
-          path: manage-agent
+          repository: tuxbuddy/manage-plugins
+          path: manage-plugins
       - uses: actions/setup-go@v7
         with:
-          go-version-file: manage-agent/go.mod
+          go-version-file: manage-plugins/ebpf-sensor/go.mod
       - name: 安装 QEMU / cloud-image-utils / jq
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 cloud-image-utils jq
           qemu-system-x86_64 --version | head -1
       - name: 构建 ebpf-sensor 插件（预编译 BPF 对象，无需 clang）
-        working-directory: manage-agent/plugins/ebpf-sensor
+        working-directory: manage-plugins/ebpf-sensor
         run: bash build.sh
       - name: 组装离线包（--no-images --no-chart，纳入预编译探针与默认关闭配置）
         working-directory: deploy
         run: |
           set -euo pipefail
           # 插件目录直接指向 build.sh 产物（配置发现按 bin/{plugins/ebpf_sensor,plugin-conf} 布局）
-          ls -l ../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor
-          ls -l ../manage-agent/bin/plugin-conf/ebpf_sensor.yml
+          ls -l ../manage-plugins/bin/plugins/ebpf_sensor/ebpf_sensor
+          ls -l ../manage-plugins/bin/plugin-conf/ebpf_sensor.yml
           bash scripts/build-offline-bundle.sh --no-images --no-chart \
             --out dist/offline-bundle-matrix \
-            --ebpf-sensor ../manage-agent/bin/plugins/ebpf_sensor
+            --ebpf-sensor ../manage-plugins/bin/plugins/ebpf_sensor
       - name: "运行内核矩阵（tier: ${{ inputs.tier || 'both' }} / perf: ${{ inputs.perf || false }}）"
         working-directory: deploy
         env:
@@ -107,9 +107,9 @@ jobs:
           BOOT_DIAG: ${{ inputs.boot-diag && '1' || '' }}
         run: |
           set -euo pipefail
-          # 正确性场景脚本来自 manage-agent 默认分支检出（≥35c7487）；缺了在此快速失败，
+          # 正确性场景脚本来自 manage-plugins 默认分支检出（≥35c7487）；缺了在此快速失败，
           # 比矩阵脚本跑到镜像下载后才 die 更早（检出未 pin ref，默认分支即含该脚本）
-          ls -l ../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh
+          ls -l ../manage-plugins/ebpf-sensor/scripts/correctness-scenarios.sh
           args=(--bundle dist/offline-bundle-matrix --out dist/ebpf-kernel-matrix)
           if [ -n "$TIER" ] && [ "$TIER" != "both" ]; then args+=(--tier "$TIER"); fi
           if [ -n "$KEEP_VM" ]; then args+=("$KEEP_VM"); fi
@@ -143,16 +143,16 @@ jobs:
           path: deploy
       # 启动诊断模式（boot-diag）不需要传感器/场景——跳过检出/构建/打包，
       # 让配方迭代只花「apt 装 QEMU + 起盘等 ssh」的时间
-      - name: 检出 manage-agent（传感器源码）
+      - name: 检出 manage-plugins（传感器源码）
         if: inputs.boot-diag != true
         uses: actions/checkout@v7
         with:
-          repository: tuxbuddy/manage-agent
-          path: manage-agent
+          repository: tuxbuddy/manage-plugins
+          path: manage-plugins
       - uses: actions/setup-go@v7
         if: inputs.boot-diag != true
         with:
-          go-version-file: manage-agent/go.mod
+          go-version-file: manage-plugins/ebpf-sensor/go.mod
       - name: 安装 QEMU aarch64 / EFI 固件 / cloud-image-utils / jq
         run: |
           sudo apt-get update -qq
@@ -161,7 +161,7 @@ jobs:
           ls -l /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
       - name: 构建 ebpf-sensor 插件（arm64 交叉编译，纯 Go 无 CGO）
         if: inputs.boot-diag != true
-        working-directory: manage-agent/plugins/ebpf-sensor
+        working-directory: manage-plugins/ebpf-sensor
         env:
           GOARCH: arm64
         run: bash build.sh
@@ -171,11 +171,11 @@ jobs:
         run: |
           set -euo pipefail
           # 交叉编译产物对拍：确认打进离线包的是 aarch64 二进制（防 GOARCH 未生效）
-          ls -l ../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor
-          file ../manage-agent/bin/plugins/ebpf_sensor/ebpf_sensor | grep -E 'aarch64|ARM aarch64'
+          ls -l ../manage-plugins/bin/plugins/ebpf_sensor/ebpf_sensor
+          file ../manage-plugins/bin/plugins/ebpf_sensor/ebpf_sensor | grep -E 'aarch64|ARM aarch64'
           bash scripts/build-offline-bundle.sh --no-images --no-chart \
             --out dist/offline-bundle-matrix-arm64 \
-            --ebpf-sensor ../manage-agent/bin/plugins/ebpf_sensor
+            --ebpf-sensor ../manage-plugins/bin/plugins/ebpf_sensor
       - name: "运行内核矩阵（tier: arm64 / perf: ${{ inputs.perf || false }} / boot-diag: ${{ inputs.boot-diag || false }}）"
         working-directory: deploy
         env:
@@ -184,10 +184,10 @@ jobs:
           BOOT_DIAG: ${{ inputs.boot-diag && '1' || '' }}
         run: |
           set -euo pipefail
-          # 正确性场景脚本来自 manage-agent 默认分支检出（≥35c7487）；
+          # 正确性场景脚本来自 manage-plugins 默认分支检出（≥35c7487）；
           # 启动诊断模式不需要场景脚本（脚本侧也跳过解析），检出被 if 跳过时这里一并跳过
           if [ "${BOOT_DIAG:-0}" != 1 ]; then
-            ls -l ../manage-agent/plugins/ebpf-sensor/scripts/correctness-scenarios.sh
+            ls -l ../manage-plugins/ebpf-sensor/scripts/correctness-scenarios.sh
           fi
           args=(--tier arm64 --out dist/ebpf-kernel-matrix)
           if [ "${BOOT_DIAG:-0}" != 1 ]; then args+=(--bundle dist/offline-bundle-matrix-arm64); fi

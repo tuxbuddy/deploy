@@ -116,11 +116,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: tuxbuddy/manage-agent
-          path: manage-agent
+          repository: tuxbuddy/manage-plugins
+          path: manage-plugins
       - uses: actions/setup-go@v7
         with:
-          go-version-file: manage-agent/go.mod
+          go-version-file: manage-plugins/ebpf-sensor/go.mod
       - name: 安装 clang（BPF 后端）与 llvm-strip
         run: |
           sudo apt-get update -qq
@@ -129,14 +129,14 @@ jobs:
       - name: 断言 clang 具备 BPF 目标（防 bpf-generate 静默跳过导致假绿）
         run: echo 'int main(){}' | clang -target bpf -c -x c -o /dev/null -
       - name: 重新生成 BPF Go 绑定
-        working-directory: manage-agent/plugins/ebpf-sensor
+        working-directory: manage-plugins/ebpf-sensor
         run: go generate ./...
       - name: git diff/status 校验生成代码已提交
-        working-directory: manage-agent
+        working-directory: manage-plugins
         run: |
           set -euo pipefail
           git diff --exit-code \
-            || { echo "::error::检测到 bpf2go 生成代码漂移：修改 .bpf.c 后未重新生成并提交生成产物（*_bpfel/_bpfeb 的 .go 与 .o）。请在 plugins/ebpf-sensor 下运行 go generate ./... 后一并提交"; git diff --stat; exit 1; }
+            || { echo "::error::检测到 bpf2go 生成代码漂移：修改 .bpf.c 后未重新生成并提交生成产物（*_bpfel/_bpfeb 的 .go 与 .o）。请在 manage-plugins/ebpf-sensor 下运行 go generate ./... 后一并提交"; git diff --stat; exit 1; }
           if [ -n "$(git status --porcelain)" ]; then
             echo "::error::生成产物有未跟踪/未提交的新文件（git diff 抓不到新增文件，这里兜底）"
             git status --porcelain
