@@ -8,7 +8,9 @@ llm:
   model: "gpt-4o-mini"
 diaglite:
   base_url: "http://diaglite:8787"
-# 多轮任务编排（与 etc/diagagent.yaml.example 同源；DIAGAGENT_* env 优先）
+# 多轮任务编排（与 etc/diagagent.yaml.example 同源；DIAGAGENT_* env 优先）。
+# 程序内置默认：max_rounds 16 / task_poll_interval 2s / task_timeout 10m /
+# max_output_chars 16000；task_timeout 按 example 模板口径抬高到 15m（其余同默认）。
 agent:
   max_rounds: 16
   task_poll_interval: 2s

@@ -1,4 +1,6 @@
-# Strategic merge patch for the current manage-service Deployment.
+# Strategic merge patch for the manage-service StatefulSet（issue deploy#28，
+# 原 Deployment 版补丁对 spec.template.spec 字段兼容；存量 Deployment 环境
+# 迁移到 StatefulSet 前仍可打 deploy/manage-service，路径相同）。
 spec:
   template:
     spec:

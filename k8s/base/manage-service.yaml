@@ -1,40 +1,76 @@
-# manage-service（控制面）+ NodePort Service + 数据 PVC。
+# manage-service（控制面）+ NodePort Service + 每副本独立数据 PVC。
 # 43 集群适配：镜像为本地导入的 tuxbuddy/manage-service:k3s43（离线导入，禁止回源拉取）；
 # Service 暴露 NodePort 30897 供 agent / yum / apt 客户端直连控制面 API。
 #
 # 本文件已固化 43 线上实际特化配置（manage#27）：PostgreSQL + Redis + Zeus OIDC +
-# zeus-ca 卷 + hostAliases；多副本使用 RollingUpdate（maxUnavailable=0 / maxSurge=1），
-# 滚动发布期间保持可用副本数不下降。依赖外部对象：Secret manage-secrets、
+# zeus-ca 卷 + hostAliases。依赖外部对象：Secret manage-secrets、
 # Secret manage-postgres-secret、ConfigMap tuxbuddy-zeus-ca。
+#
+# 存储拓扑（issue deploy#28）：manage-service 由 Deployment 改为 StatefulSet，
+# /data 从共享 PVC manage-data（local-path RWO，PV nodeAffinity 把全部副本钉在
+# worker02）改为 volumeClaimTemplates 每副本独立 PVC——副本间不再争同一 RWO 卷，
+# 配合 podAntiAffinity 可打散到不同节点，worker02 故障不再同时带走全部 service
+# 副本、PG 与 Redis；另补 PodDisruptionBudget（原清单缺失）。
+#
+# ⚠ 行为取舍：per-replica PVC 后 /data 不跨副本共享，ARTIFACT_ROOT /
+#   REPOSITORY_PUBLISH_ROOT / AI_ATTACHMENT_DIR 的写入仅本副本可见；跨副本
+#   一致读需 RWX 共享存储（NFS/CephFS）或对象存储（issue deploy#28 建议 1）。
+# ⚠ 存量环境切换（43/20 现网）：先备份并停旧 Deployment，将旧 manage-data
+#   内容预灌到 data-manage-service-0/1（StatefulSet 会采纳同名已存在 PVC），
+#   删除旧 Deployment 后再应用本清单；预灌与故障演练在 20 集群做真机验证，
+#   该 issue 保持 open。
 apiVersion: v1
-kind: PersistentVolumeClaim
+kind: Service
 metadata:
-  name: manage-data
+  name: manage-service-headless
   namespace: manage
+  labels:
+    app.kubernetes.io/name: manage-service
 spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 20Gi
+  # StatefulSet 稳定网络身份（pod DNS：manage-service-<i>.manage-service-headless）；
+  # 业务访问入口仍是下方 NodePort Service manage-service。
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: manage-service
+  ports:
+    - name: http
+      port: 18080
+      targetPort: http
 ---
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: policy/v1
+kind: PodDisruptionBudget
 metadata:
   name: manage-service
   namespace: manage
   labels:
     app.kubernetes.io/name: manage-service
 spec:
-  replicas: 2
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
+  # 2 副本至少保 1 个：节点维护/排水不把控制面打空（issue deploy#28 建议 2）。
+  minAvailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: manage-service
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: manage-service
+  namespace: manage
+  labels:
+    app.kubernetes.io/name: manage-service
+spec:
+  serviceName: manage-service-headless
+  replicas: 2
+  # StatefulSet RollingUpdate 按序逐个替换（新副本 Ready 才轮到下一个），
+  # 保持「可用副本数不下降」语义（原 Deployment maxUnavailable=0 / maxSurge=1）。
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: manage-service
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
   template:
     metadata:
       labels:
@@ -44,6 +80,16 @@ spec:
         - ip: "10.60.226.44"
           hostnames:
             - zeus.10.60.226.44.nip.io
+      affinity:
+        podAntiAffinity:
+          # 副本硬打散（issue deploy#28）：43 共 3 个可调度节点、2 副本，required
+          # 保证绝不与另一副本同节点。节点数不足时宁可 Pending 也不回退同节点
+          # 堆积——回退会把节点故障域重新合并（这正是 issue 的事故形态）。
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: manage-service
+              topologyKey: kubernetes.io/hostname
       containers:
         - name: manage-service
           image: tuxbuddy/manage-service:k3s43
@@ -211,12 +257,23 @@ spec:
             items:
               - key: ca.crt
                 path: ca.crt
-        - name: data
-          persistentVolumeClaim:
-            claimName: manage-data
         - name: config
           configMap:
             name: manage-service-config
+  # 每副本独立 PVC（data-manage-service-0/1，local-path 20Gi 与原 manage-data 同
+  # 规格）：local-path 的 PV nodeAffinity 会把每个 PVC 钉在其首挂节点，反亲和把
+  # 两个副本引到不同节点后即各自固定。节点宕机时该副本 PVC 无法跨节点迁移
+  # （local-path 固有限制），其余副本与 PG/Redis 不受影响；恢复该副本需按
+  # issue deploy#28 建议 3 的演练路径走备份恢复/人工重绑。
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 20Gi
 ---
 apiVersion: v1
 kind: Service

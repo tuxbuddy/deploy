@@ -1,8 +1,16 @@
 # manage-redis —— 43 环境共享 Redis（manage-service 鉴权缓存/吊销共享）。
 #
-# 纯缓存用途：关闭 RDB/AOF，emptyDir 不挂 PVC；单副本 ClusterIP，imagePullPolicy: Never。
+# 纯缓存用途：关闭 RDB/AOF；单副本 ClusterIP，imagePullPolicy: Never。
 # 镜像 docker.m.daocloud.io/library/redis:8.12.2-alpine 需先在三个节点预置（imagePullPolicy: Never）；
 # 升级前先备份 redis-data 卷（本部署无持久化需求，回退可直接清空重建缓存）。
+#
+# issue deploy#28：Deployment → StatefulSet（稳定网络身份 + 副本序号；1 副本
+# 下 RollingUpdate 逐个替换等价于原 Recreate），并加 podAntiAffinity 优先与
+# PG / manage-service 副本异节点，避免整套控制面挤在同一节点。
+# 存储：保留 emptyDir（评估结论）——local-path RWO PVC 会经 PV nodeAffinity
+# 把缓存 Pod 钉死在单节点，节点故障时反而卡 Pending；纯缓存无持久化收益，
+# emptyDir 允许 Pod 在节点故障后自由重排。未来开启持久化时再换
+# volumeClaimTemplates（届时同时评估故障转移语义）。
 apiVersion: v1
 kind: Service
 metadata:
@@ -22,7 +30,7 @@ spec:
       targetPort: 6379
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: manage-redis
   namespace: manage
@@ -31,9 +39,8 @@ metadata:
     app.kubernetes.io/name: manage-redis
     app.kubernetes.io/part-of: manage
 spec:
+  serviceName: manage-redis
   replicas: 1
-  strategy:
-    type: Recreate
   selector:
     matchLabels:
       app: manage-redis
@@ -43,6 +50,23 @@ spec:
         app: manage-redis
         app.kubernetes.io/name: manage-redis
     spec:
+      affinity:
+        podAntiAffinity:
+          # 软约束：与数据面（PG）和业务副本不同节点优先（issue deploy#28）；
+          # 43 只有 3 个可调度节点，用 preferred 避免节点不足时互斥卡 Pending。
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: manage-postgres
+                topologyKey: kubernetes.io/hostname
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: manage-service
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: redis
           image: docker.m.daocloud.io/library/redis:8.12.2-alpine

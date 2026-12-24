@@ -119,17 +119,17 @@ Zeus 自签证书续期后，重新同步两个 `zeus-trust` 并重启两个后�
 
 ### 按顺序发布
 
-- 发布前记录 Deployment 的版本、镜像摘要、ConfigMap、Ingress 和数据备份。两份补丁只用于已有 Deployment，保留 PVC、探针、同步配置和镜像。若已有相同 IP 的 `hostAliases`，先合并主机名，避免替换同一 IP 下的其他记录。
+- 发布前记录工作负载（StatefulSet）的版本、镜像摘要、ConfigMap、Ingress 和数据备份。两份补丁只用于已有 StatefulSet（存量 Deployment 环境迁移前打 deploy 路径），保留 PVC、探针、同步配置和镜像。若已有相同 IP 的 `hostAliases`，先合并主机名，避免替换同一 IP 下的其他记录。
 - Manage 开启 Cookie 会话，保持 `AUTH_OIDC_REDIRECT_URL` 为空，由 `AUTH_OIDC_PUBLIC_ORIGINS` 只允许表中的 HTTPS 源。Nginx 在 `/api/` 用 `proxy_set_header Host $http_host` 保留 `30743`，透传可信入口的 `X-Forwarded-Proto`。访问日志省略查询参数与来源页。挂载配置与镜像分开升级时，核对实际 ConfigMap 并验证 `nginx -t`。
 - 用 Node.js 22.24 在 manage-frontend 仓执行 `npm ci` 后运行 `VITE_AUTH_MODE=cookie VITE_ARK_CONSOLE_ORIGIN=https://ark.10.10.10.20.nip.io:30743 npm run build`。用 [20 环境镜像构建流程](20-env-image-build.md) 将 `dist` 与同版本 Nginx 配置打包。`gzip_static` 需要镜像支持，ConfigMap 以 `subPath` 挂载时需创建新 Pod 才能加载更新。该入口在构建时写入，单独改 Pod 环境变量无效。
-- [Manage 补丁](../k8s/examples/zeus-20/manage-service.patch.yaml) 和 [Ark 补丁](../k8s/examples/zeus-20/ark.patch.yaml) 指向同一 issuer。Ark 通过 `ARK_MANAGE_CONSOLE_ORIGIN` 返回控制台。`ARK_OIDC_TRANSPORT_ORIGIN` 在此环境留空。
+- [Manage 补丁](../k8s/examples/zeus-20/manage-service.patch.yaml) 和 [Ark 补丁](../k8s/examples/zeus-20/ark.patch.yaml) 指向同一 issuer。Ark 通过 `ARK_MANAGE_CONSOLE_ORIGIN` 返回控制台。`ARK_OIDC_TRANSPORT_ORIGIN` 在此环境留空。Manage 补丁打在 manage-service 的 StatefulSet 上（issue deploy#28：清单由 Deployment 改为 StatefulSet，存量 Deployment 环境迁移完成前仍打 `deploy/manage-service`，路径相同）。
 
 ```bash
-k20 -n manage patch deploy/manage-service --type=strategic --patch-file "$dir/manage-service.patch.yaml" --dry-run=server
+k20 -n manage patch sts/manage-service --type=strategic --patch-file "$dir/manage-service.patch.yaml" --dry-run=server
 k20 -n ark patch deploy/ark --type=strategic --patch-file "$dir/ark.patch.yaml" --dry-run=server
 # 核对引用、证书与现网差异后，逐个发布
-k20 -n manage patch deploy/manage-service --type=strategic --patch-file "$dir/manage-service.patch.yaml"
-k20 -n manage rollout status deploy/manage-service --timeout=6m
+k20 -n manage patch sts/manage-service --type=strategic --patch-file "$dir/manage-service.patch.yaml"
+k20 -n manage rollout status sts/manage-service --timeout=6m
 k20 -n ark patch deploy/ark --type=strategic --patch-file "$dir/ark.patch.yaml"
 k20 -n ark rollout status deploy/ark --timeout=6m
 ```

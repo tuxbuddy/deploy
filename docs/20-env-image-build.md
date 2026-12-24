@@ -134,8 +134,8 @@ kubectl --context prod-home get pod -n manage -o wide >> "$D/pods-before.txt"
 只执行本次有变更的服务，先把 `<digest>` 替换为各自校验过的值。首次接入部门授权的顺序见[单点登录手册](20-zeus-sso.md)。每个服务就绪并通过检查后再继续。
 
 ```sh
-kubectl --context prod-home set image deploy/manage-service manage-service=$REG/manage-service@sha256:<digest> -n manage
-kubectl --context prod-home rollout status deploy/manage-service -n manage --timeout=360s
+kubectl --context prod-home set image sts/manage-service manage-service=$REG/manage-service@sha256:<digest> -n manage
+kubectl --context prod-home rollout status sts/manage-service -n manage --timeout=360s
 kubectl --context prod-home set image deploy/ark ark=$REG/ark@sha256:<digest> -n ark
 kubectl --context prod-home rollout status deploy/ark -n ark --timeout=360s
 kubectl --context prod-home set image deploy/manage-frontend manage-frontend=$REG/manage-frontend@sha256:<digest> -n manage
@@ -162,7 +162,7 @@ kubectl --context prod-home logs -n ark deploy/ark --tail=50  # host sync comple
 ### 常用开关
 
 - Ark 上下文白名单：`kubectl set env deploy/ark -n ark ARK_CONTEXT_PROJECTS=1`（临时多放一个部门可 `1,2`，用完改回）。
-- 关闭归属摘要：`kubectl set env deploy/manage-service -n manage ARK_CONTEXT_URL-`（返回 `disabled`）；恢复：`kubectl set env deploy/manage-service -n manage ARK_CONTEXT_URL=http://ark.ark.svc.cluster.local`。
+- 关闭归属摘要：`kubectl set env sts/manage-service -n manage ARK_CONTEXT_URL-`（返回 `disabled`）；恢复：`kubectl set env sts/manage-service -n manage ARK_CONTEXT_URL=http://ark.ark.svc.cluster.local`。
 - 临时停 Ark：`kubectl scale deploy/ark -n ark --replicas=0`（保留 PVC、Secret、Zeus 客户端）；恢复 `--replicas=1`。
 
 ## 6. 回滚

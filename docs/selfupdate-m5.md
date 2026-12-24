@@ -28,7 +28,7 @@ docker run --rm --platform linux/arm64 \
 ```bash
 cd deploy
 scripts/release-service.sh                       # 交叉编译 → arm64 镜像 → 三节点导入 → 重启 → 登录校验
-kubectl -n manage rollout status deploy/manage-service
+kubectl -n manage rollout status sts/manage-service
 
 # 端点上线判据：返回「没有清单」的业务 404，而不是鉴权 401 或路由 404
 curl -s http://<控制面地址>:18080/api/v1/agent-releases/manifest?channel=stable

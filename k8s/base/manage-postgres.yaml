@@ -7,6 +7,11 @@
 # 凭据来自 Secret manage-postgres-secret
 # （POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD），不在清单中明文。
 # 注意：local-path 为单节点存储，DB 为单副本；PVC 删除保护保留。
+#
+# issue deploy#28：PG 已是独立 StatefulSet + 独立 PVC（与 service 副本存储
+# 解耦），补 podAntiAffinity 软约束——优先与 manage-service 副本 / manage-redis
+# 异节点，降低 worker02 单节点故障同时带走控制面全件的半径；软约束在 3 节点
+# 集群不足以调度时不卡 Pending。单副本下自斥项无效果，扩容/重建时生效。
 apiVersion: v1
 kind: Service
 metadata:
@@ -52,6 +57,27 @@ spec:
       securityContext:
         fsGroup: 70
         fsGroupChangePolicy: OnRootMismatch
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: manage-service
+                topologyKey: kubernetes.io/hostname
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: manage-redis
+                topologyKey: kubernetes.io/hostname
+            - weight: 50
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: manage-postgres
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: postgres
           image: docker.io/library/postgres:16-alpine

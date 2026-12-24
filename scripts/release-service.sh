@@ -90,8 +90,8 @@ IMAGES="$IMAGE" bash import-images.sh >/tmp/release-service-import.log 2>&1 || {
 }
 
 echo "== 4/6 重启并等待就绪（${NAMESPACE}）"
-kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout restart deploy/manage-service
-kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status deploy/manage-service --timeout=300s
+kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout restart sts/manage-service
+kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status sts/manage-service --timeout=300s
 
 echo "== 5/6 登录校验"
 HOST="${HOST:-http://10.60.226.43:30896}"

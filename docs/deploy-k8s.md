@@ -18,16 +18,16 @@
 
 ## prod-home 的 HTTPS 入口
 
-[20 环境的 Manage 与 Ark 单点登录](20-zeus-sso.md)提供已有 Deployment 的补丁、证书与客户端配置。该环境保留 NodePort 本地登录，使用两个独立的 Zeus 客户端，尚未登记后端登出通知。
+[20 环境的 Manage 与 Ark 单点登录](20-zeus-sso.md)提供已有 StatefulSet 的补丁、证书与客户端配置（issue deploy#28 起 manage-service 清单为 StatefulSet）。该环境保留 NodePort 本地登录，使用两个独立的 Zeus 客户端，尚未登记后端登出通知。
 
 ## k3s43 离线环境的 Kustomize 配置
 
-43 线上配置已固化到 `k8s/base`：PostgreSQL（`manage-postgres.yaml`）+ Redis + Zeus OIDC + `tuxbuddy-zeus-ca` 卷 + `hostAliases`，`manage-service` 为 2 副本并采用 `RollingUpdate`（`maxUnavailable: 0` / `maxSurge: 1`）。应用前先运行 `python3 scripts/ci/check-k3s43.py`（需要 kubectl 和 PyYAML，仅在本地渲染）；`k8s/overlays/k3s43` 保留为等价渲染入口（仅引用 base）。
+43 线上配置已固化到 `k8s/base`：PostgreSQL（`manage-postgres.yaml`）+ Redis + Zeus OIDC + `tuxbuddy-zeus-ca` 卷 + `hostAliases`；`manage-service` 为 2 副本 StatefulSet（issue deploy#28：每副本独立 local-path PVC + 副本 required 反亲和 + PDB，滚动按序替换保持可用数不下降），PG/Redis 均为独立 StatefulSet 且与 service 副本反亲和打散。应用前先运行 `python3 scripts/ci/check-k3s43.py`（需要 kubectl 和 PyYAML，仅在本地渲染）；`k8s/overlays/k3s43` 保留为等价渲染入口（仅引用 base）。
 
 - 两个 manage-service 副本共用 PostgreSQL 和 `manage-secrets/AUTH_JWT_SECRET`。在 `manage` 命名空间准备 `manage-postgres-secret`，其中 `POSTGRES_USER`、`POSTGRES_DB` 均为 `manage`，`POSTGRES_PASSWORD` 为数据库口令。清单不迁移 SQLite 数据，已有环境应先核对数据库及备份。
 - 在现有 `manage-secrets` 中提供 `AUTH_OIDC_CLIENT_SECRET`。ConfigMap `tuxbuddy-zeus-ca` 的 `ca.crt` 为 Zeus 的 CA 证书链，只放公有证书（卷挂载到 `/etc/zeus-ca`）；`hostAliases` 将 `zeus.10.60.226.44.nip.io` 指向 `10.60.226.44`。切换前核对现场的对象名、键名、TLS 入口及 DNS。该配置复用现有 HTTPS 入口，不管理 Ingress 或集群路由。
 - 前端使用 Cookie 构建。Zeus 客户端 `tuxbuddy-manage` 需登记 `https://manage.10.60.226.44.nip.io` 下的登录和退出回调 `/api/v1/auth/oidc/callback`、`/api/v1/auth/oidc/logout/callback`。仅在 Zeus 可以投递时登记后端通知 `/api/v1/auth/oidc/backchannel-logout`。只有登记的 HTTPS 入口展示 SSO，NodePort 本地口令登录仍可用。
-- `manage-data` 仍为 ReadWriteOnce，两个副本需要在能挂载该卷的同一节点运行。PostgreSQL 也是单副本。跨节点高可用需另行安排共享存储和数据库容灾。
+- `manage-service` 为 StatefulSet，每副本独立 PVC（`data-manage-service-0/1`，local-path 20Gi），副本被 required 反亲和拆到不同节点；`/data`（物料/发布树/AI 附件）不再跨副本共享，跨副本一致读需 RWX 共享存储或对象存储（issue deploy#28 建议 1，真机验证待 20 集群演练）。local-path 的 PV 钉在首挂节点，节点故障后对应副本 PVC 无法跨节点迁移，恢复走备份/人工重绑。PostgreSQL 也是单副本。跨节点高可用需另行安排共享存储和数据库容灾。
 
 ## 前置要求
 

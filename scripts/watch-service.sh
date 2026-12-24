@@ -92,7 +92,7 @@ fi
 
 log "DRIFT live=${LIVE_ID#sha256:} expected=${EXPECT_ID#sha256:} commit=$EXPECT_COMMIT"
 if [ "$DRY_RUN" -eq 1 ]; then
-  log "dry-run: would reload backup image and restart deploy/manage-service"
+  log "dry-run: would reload backup image and restart sts/manage-service"
   exit 1
 fi
 
@@ -129,8 +129,8 @@ fi
 
 cd "$ROOT" || exit 2
 IMAGES="$IMAGE" bash import-images.sh >>"$LOG" 2>&1 || { log "ROLLBACK failed: import"; exit 2; }
-kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout restart deploy/manage-service >>"$LOG" 2>&1
-kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status deploy/manage-service --timeout=300s >>"$LOG" 2>&1
+kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout restart sts/manage-service >>"$LOG" 2>&1
+kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status sts/manage-service --timeout=300s >>"$LOG" 2>&1
 sleep 3
 
 verify; RC=$?

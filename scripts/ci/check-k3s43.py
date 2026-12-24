@@ -13,12 +13,12 @@ def render(path):
 
 
 def service(objects):
-    dep = objects["Deployment", "manage-service"]
-    pod = dep["spec"]["template"]["spec"]
+    sts = objects["StatefulSet", "manage-service"]
+    pod = sts["spec"]["template"]["spec"]
     container = next(c for c in pod["containers"] if c["name"] == "manage-service")
     env = {item["name"]: item for item in container["env"]}
     assert len(env) == len(container["env"]), "重复的环境变量"
-    return dep["spec"]["replicas"], pod, container, env
+    return sts["spec"]["replicas"], pod, container, env
 
 
 def container_image(objects, workload, container=None):
@@ -56,11 +56,40 @@ def check_image_consistency(base):
         assert f'{var}="${{{var}:-{image}}}"' in script, f"import-images.sh 默认导出与清单不一致：{var}≠{image}"
 
 
-def check_service_dep(dep, pod, container, env, objects):
-    assert dep["spec"]["replicas"] == 2
-    strategy = dep["spec"]["strategy"]
-    assert strategy["type"] == "RollingUpdate", strategy
-    assert strategy["rollingUpdate"] == {"maxUnavailable": 0, "maxSurge": 1}, strategy
+def anti_affinity_targets(spec):
+    """取 preferred 反亲和指向的组件名集合（matchLabels 单标签，键可为 app.*）。"""
+    terms = (spec.get("affinity", {}).get("podAntiAffinity", {})
+             .get("preferredDuringSchedulingIgnoredDuringExecution") or [])
+    return {
+        next(iter(t["podAffinityTerm"]["labelSelector"]["matchLabels"].values()))
+        for t in terms
+    }
+
+
+def check_service_dep(sts, pod, container, env, objects):
+    assert sts["spec"]["replicas"] == 2
+    assert sts["spec"]["serviceName"] == "manage-service-headless"
+    # StatefulSet 滚动按序替换，等价原 Deployment maxUnavailable=0 的「可用数不下降」
+    assert sts["spec"]["updateStrategy"] == {"type": "RollingUpdate"}, sts["spec"]["updateStrategy"]
+    # issue deploy#28：每副本独立 PVC（local-path 20Gi），与其它副本/中间件解耦
+    vct = sts["spec"]["volumeClaimTemplates"]
+    assert len(vct) == 1 and vct[0]["metadata"]["name"] == "data"
+    vct_spec = vct[0]["spec"]
+    assert vct_spec["accessModes"] == ["ReadWriteOnce"]
+    assert vct_spec["storageClassName"] == "local-path"
+    assert vct_spec["resources"]["requests"]["storage"] == "20Gi"
+    # issue deploy#28：副本硬打散（43 共 3 可调度节点 / 2 副本），不回退同节点
+    required = (pod["affinity"]["podAntiAffinity"]
+                ["requiredDuringSchedulingIgnoredDuringExecution"])
+    assert any(
+        t["labelSelector"]["matchLabels"] == {"app.kubernetes.io/name": "manage-service"}
+        and t["topologyKey"] == "kubernetes.io/hostname"
+        for t in required
+    ), required
+    # issue deploy#28 建议 2：PDB 兜住自愿驱逐（排水不打空控制面）
+    pdb = objects["PodDisruptionBudget", "manage-service"]
+    assert pdb["spec"]["minAvailable"] == 1
+    assert ("Service", "manage-service-headless") in objects
     assert ("StatefulSet", "manage-postgres") in objects
     assert objects["Service", "manage-postgres"]["spec"]["ports"][0]["port"] == 5432
     for name, value in {
@@ -85,28 +114,41 @@ def check_service_dep(dep, pod, container, env, objects):
                for a in aliases), aliases
 
 
+def check_workload_spread(base):
+    """issue deploy#28：PG/Redis 独立 StatefulSet + 反亲和打散断言。"""
+    assert ("StatefulSet", "manage-redis") in base, "manage-redis 应为 StatefulSet"
+    redis_pod = base["StatefulSet", "manage-redis"]["spec"]["template"]["spec"]
+    assert anti_affinity_targets(redis_pod) == {"manage-postgres", "manage-service"}
+    pg_pod = base["StatefulSet", "manage-postgres"]["spec"]["template"]["spec"]
+    targets = anti_affinity_targets(pg_pod)
+    assert {"manage-service", "manage-redis"} <= targets, targets
+    # 旧共享 PVC manage-data 已由 per-replica volumeClaimTemplates 取代
+    assert ("PersistentVolumeClaim", "manage-data") not in base, "共享 PVC manage-data 应已移除"
+
+
 def check():
     base = render("k8s/base")
-    dep = base["Deployment", "manage-service"]
+    sts = base["StatefulSet", "manage-service"]
     replicas, pod, container, env = service(base)
     assert replicas == 2
-    check_service_dep(dep, pod, container, env, base)
+    check_service_dep(sts, pod, container, env, base)
+    check_workload_spread(base)
     cfg = base["ConfigMap", "manage-service-config"]["data"]["config.yaml"]
     assert "enabled: true" in cfg and "issuer_url: https://zeus.10.60.226.44.nip.io" in cfg
     assert "redirect_url: https://manage.10.60.226.44.nip.io/api/v1/auth/oidc/callback" in cfg
 
     lab = render("k8s/overlays/k3s43")
-    dep = lab["Deployment", "manage-service"]
+    sts = lab["StatefulSet", "manage-service"]
     replicas, pod, container, env = service(lab)
     assert replicas == 2
-    check_service_dep(dep, pod, container, env, lab)
-    assert dep["spec"]["template"] == base["Deployment", "manage-service"]["spec"]["template"]
+    check_service_dep(sts, pod, container, env, lab)
+    assert sts["spec"]["template"] == base["StatefulSet", "manage-service"]["spec"]["template"]
 
     nginx = lab["ConfigMap", "manage-nginx"]["data"]["nginx.conf"]
     assert "proxy_set_header X-Forwarded-Proto $upstream_proto;" in nginx
     assert "proxy_set_header Host $http_host;" in nginx
     check_image_consistency(base)
-    print("OK: base/overlay k3s43 PostgreSQL x2 RollingUpdate + Zeus OIDC")
+    print("OK: base/overlay k3s43 StatefulSet x2 (per-replica PVC + 反亲和 + PDB) + PostgreSQL/Redis 打散 + Zeus OIDC")
 
 
 if __name__ == "__main__":
