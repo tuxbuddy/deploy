@@ -45,7 +45,7 @@ app:
 建议通过环境变量覆盖敏感配置：
 
 ```bash
-export CONFIG_PATH=configs/config.yaml
+export CONFIG_PATH=/app/etc/config.yaml   # 镜像内路径（Dockerfile.service 将本目录复制为 /app/etc）；本机直接运行可为 configs/config.yaml
 export DB_PASSWORD=secret
 export REDIS_PASSWORD=secret
 ```
