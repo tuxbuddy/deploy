@@ -2188,4 +2188,11 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 发布：备份 `.deploy-state/service-release-before-c19af1c.json` / `service-image-before-c19af1c.tgz`；`release-service.sh` 发布 `c19af1c`（镜像 config `sha256:17fee5a2…`，Pod imageID `sha256:df288c8f…`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
 - 验收：`/version=c19af1c`；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；`/api/v1/auth/oidc/status` enabled=true、issuer 已归一化为 `https://zeus.10.60.226.44.nip.io`；非法 logout state 回调返回 400；`/api/v2/ai/health` status=ok、commit=85f1157；滚动期间前端出现旧 Pod 连接拒绝的瞬时错误，新 Pod 就绪后 1 分钟日志四组件 ERROR/FATAL/panic 均为 0。
 
+## 2026-12-24 拉取最新 main 并发布 manage-service v0.6.0（deca7b5）
+
+- 同步：manage-service 快进到 `deca7b5`（v0.6.0，含独立 Go SDK/Fuxi 主机预检、`agents:observe` 服务账号、OIDC 去兼容与热路径优化等 18 个提交）；部署仓/根仓库快进到 `0998411`；manage-agent `740eb31`、ai-service `85f1157`、manage-frontend `49b5504` 已与远端 main 一致且线上最新。
+- 验证：manage-service `go test -count=1 ./...` 与 `sdk` 模块 `go test -count=1 ./...`（GOTOOLCHAIN=auto）全部通过。
+- 发布：备份 `.deploy-state/service-release-before-deca7b5.json` / `service-image-before-deca7b5.tgz`；`release-service.sh` 完成 `deca7b5` 发布（镜像 config `sha256:e2edcef5…`，Pod imageID `sha256:81833ead…`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
+- 验收：`/version=deca7b5`，2/2 Pod Running；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；`/api/v2/ai/health` status=ok、commit=85f1157；前端入口 `assets/index-f18ca444.js`；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0。
+
 
