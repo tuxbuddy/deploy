@@ -16,7 +16,7 @@
 
 [![ci](https://github.com/tuxbuddy/deploy/actions/workflows/ci.yaml/badge.svg)](https://github.com/tuxbuddy/deploy/actions/workflows/ci.yaml)
 
-TuxBuddy Manage 套件的**部署与说明文档**仓库：Docker Compose / systemd / Kubernetes 三种部署方式、Nginx 配置、Agent 安装脚本，以及架构、配置、迁移、旧系统兼容等全套文档。
+TuxBuddy Manage 套件的**部署与说明文档**仓库：Docker Compose / systemd / Kubernetes 三种部署方式、Nginx 配置、Agent 安装脚本，以及架构、配置、升级与运维等全套文档。
 
 在线文档站（VuePress）：**<https://tuxbuddy.github.io/deploy/>**（源码在本仓库 `website/`，推送 main 自动发布）。
 
@@ -79,7 +79,7 @@ helm install manage ./k8s/manage -n manage --create-namespace -f my-values.yaml
 | [docs/deploy-panel.md](docs/deploy-panel.md) | 单机面板一键部署（systemd / Docker，自动接入本机 agent） |
 | [docs/agent-install.md](docs/agent-install.md) | 受管节点 Agent 安装与 HTTP 控制面注册 |
 | [docs/config.md](docs/config.md) | service / frontend / agent 配置参考（YAML 与环境变量） |
-| [docs/migration.md](docs/migration.md) | 旧版迁移记录。当前版本已移除 `cmd/migrate-legacy` |
+| [docs/migration.md](docs/migration.md) | 从早期部署环境迁移的核对清单与验收步骤 |
 | [docs/release.md](docs/release.md) | 组合发行、组件版本和 HTTP 接入契约 |
 | [docs/faq.md](docs/faq.md) | 常见问题 |
 
