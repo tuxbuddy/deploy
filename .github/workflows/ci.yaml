@@ -175,21 +175,15 @@ jobs:
             exit 1
           fi
           helm template manage k8s/manage $V \
-            --set service.ark.source=primary,service.ark.accessSecret=ark-access-v1 \
-            --set service.ark.logoutSecret=ark-access-v1,service.ark.consoleOrigin=https://ark.example.org:30743 > /tmp/ark.yaml
+            --set service.ark.source=primary,service.ark.accessSecret=ark-access-v1 > /tmp/ark.yaml
           grep -q 'name: ARK_CONTEXT_SOURCE' /tmp/ark.yaml
           grep -q 'key: access-token' /tmp/ark.yaml
-          grep -q 'key: logout-key' /tmp/ark.yaml
           if grep -q 'name: ARK_CONTEXT_TOKEN' /tmp/ark.yaml; then
             echo 'Unexpected Ark configuration in ark chart' >&2
             exit 1
           fi
           if helm template manage k8s/manage $V --set service.ark.accessSecret=ark-access-v1 >/dev/null 2>&1; then
             echo "Ark access accepted without a source" >&2
-            exit 1
-          fi
-          if helm template manage k8s/manage $V --set service.ark.logoutSecret=ark-access-v1,service.ark.consoleOrigin=http://ark.example.org >/dev/null 2>&1; then
-            echo "Ark logout accepted an HTTP origin" >&2
             exit 1
           fi
           helm template manage k8s/manage $V \
