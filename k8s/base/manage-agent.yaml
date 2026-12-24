@@ -47,29 +47,6 @@ spec:
       priorityClassName: system-node-critical
       terminationGracePeriodSeconds: 20
       initContainers:
-        # 存量节点身份迁移：旧版把 agent 状态放在宿主 /opt/ocm-agent，
-        # 新版改用 /opt/manage-agent。若不搬运，agent 会当成首次启动重新注册，
-        # 控制面上就会多出一个"幽灵节点"。这里做一次性、幂等的复制。
-        - name: migrate-legacy-state
-          image: tuxbuddy/manage-agent:k3s43
-          imagePullPolicy: Never
-          command:
-            - sh
-            - -c
-            - |
-              set -e
-              if [ -f /legacy/data/http-agent-state.json ] && [ ! -f /opt/manage-agent/data/http-agent-state.json ]; then
-                echo "migrating legacy agent state: /legacy -> /opt/manage-agent"
-                cp -a /legacy/. /opt/manage-agent/
-              else
-                echo "no legacy state to migrate (already migrated or fresh node)"
-              fi
-          volumeMounts:
-            - name: agent-root
-              mountPath: /opt/manage-agent
-            - name: agent-legacy
-              mountPath: /legacy
-              readOnly: true
         - name: prepare
           image: tuxbuddy/manage-agent:k3s43
           imagePullPolicy: Never
@@ -161,11 +138,6 @@ spec:
         - name: agent-root
           hostPath:
             path: /opt/manage-agent
-            type: DirectoryOrCreate
-        # 旧版宿主目录，仅用于一次性身份迁移；迁移完成后可移除该卷
-        - name: agent-legacy
-          hostPath:
-            path: /opt/ocm-agent
             type: DirectoryOrCreate
         - name: agent-config
           secret:

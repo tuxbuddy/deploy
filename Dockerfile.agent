@@ -34,10 +34,6 @@ COPY plugins /usr/local/share/manage-agent/plugins
 COPY plugin-conf /usr/local/share/manage-agent/plugin-conf
 # 诊断/观测插件二进制：resolveSensor 会从 PATH 命中 /usr/local/bin/ebpf_sensor。
 COPY plugins/ebpf_sensor/ebpf_sensor /usr/local/bin/ebpf_sensor
-# 过渡兼容：存量集群（43 以外）的 DaemonSet 仍 exec /usr/local/bin/ocm-agent。
-# 保留同名软链，使镜像内容可以原地替换而不必同步改各集群清单；
-# 待所有集群清单切到 manage-agent 后可删除这一行。
-RUN ln -sf /usr/local/bin/manage-agent /usr/local/bin/ocm-agent
 
 # busybox 自带 unshare/hostname：容器内新建 UTS 命名空间并把 hostname 设成节点名，
 # 这样 agent 上报的资产名是真实节点名，而不是 Pod 名（Pod 名会带 hash 后缀）。
