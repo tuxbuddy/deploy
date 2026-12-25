@@ -137,7 +137,7 @@ for item in "${shift_args[@]}"; do
                 --output-signature "$item.sig" \
                 --output-certificate "$item.cert" \
                 "$item" >/dev/null; then
-                echo "ok: 文件签名 $item（$item.sig + $item.cert）"
+                echo "ok: 文件签名 ${item}（$item.sig + $item.cert）"
             else
                 echo "FAIL: 文件签名 $item" >&2
                 FAILURES=$((FAILURES + 1))

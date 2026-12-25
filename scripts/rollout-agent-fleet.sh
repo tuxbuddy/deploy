@@ -107,7 +107,7 @@ rollout_cluster() {
       rt_one="$(detect_runtime "$n")"
     fi
     if [ "$rt_one" != "containerd" ] && [ "$rt_one" != "docker" ]; then
-      echo "  ✗ 未识别运行时 $n（无 containerd/docker socket）" >&2
+      echo "  ✗ 未识别运行时 ${n}（无 containerd/docker socket）" >&2
       fail_list="$fail_list $n"
       FAILED_NODES="$FAILED_NODES $n"
       continue
@@ -186,7 +186,7 @@ rollout_cluster() {
   if [ "$pre_ids" = "$post_ids" ]; then
     # 同镜像重跑（内容 digest 相同）也会走到这里——保留幂等；但若是刚换的新镜像，
     # 说明 imageID 没切换（旧 runtime 导入假成功一类），必须把原因打出来。
-    echo "  ⚠ Pod imageID 未变化（与 rollout 前相同：$post_ids）——若本次是新镜像请检查导入是否生效"
+    echo "  ⚠ Pod imageID 未变化（与 rollout 前相同：${post_ids}）——若本次是新镜像请检查导入是否生效"
   else
     echo "  imageID 已切换：${pre_ids:-?} -> $post_ids"
   fi

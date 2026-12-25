@@ -132,7 +132,7 @@ if ! docker pull "$OLD_IMAGE" >/dev/null 2>&1; then
     if ! docker image inspect "$OLD_IMAGE" >/dev/null 2>&1; then
         die "基线镜像 $OLD_IMAGE 拉取失败且本地不存在（可设 E2E_OLD_SERVICE_IMAGE 指向可用镜像）"
     fi
-    echo "   ! 无法拉取 $OLD_IMAGE（私有包/网络），改用本地镜像作为升级基线（非真实 N-1）"
+    echo "   ! 无法拉取 ${OLD_IMAGE}（私有包/网络），改用本地镜像作为升级基线（非真实 N-1）"
 fi
 docker tag "$OLD_IMAGE" ghcr.io/tuxbuddy/manage-service:latest
 # shellcheck disable=SC2086

@@ -100,5 +100,5 @@ curl -sf "$BASE_URL/api/v1/agent-releases/manifest?channel=$CHANNEL" \
   || die "回读校验失败"
 
 echo ""
-echo "完成：$VERSION ($OS/$ARCH) → $BASE_URL（channel=$CHANNEL）"
+echo "完成：$VERSION ($OS/$ARCH) → ${BASE_URL}（channel=${CHANNEL}）"
 echo "agent 侧启用：self_update.enabled=true + manifest_url=$BASE_URL/api/v1/agent-releases/manifest?channel=$CHANNEL + keys_file=<公钥文件>"

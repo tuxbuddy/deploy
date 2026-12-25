@@ -378,7 +378,7 @@ do_uninstall() {
             rm -rf "$dir"
             log "docker 面板已卸载并清理数据"
         else
-            log "docker 面板已卸载（数据保留在 $dir）"
+            log "docker 面板已卸载（数据保留在 ${dir}）"
         fi
         return 0
     fi
@@ -395,7 +395,7 @@ do_uninstall() {
         rm -rf "$SERVICE_ETC_DIR" "$SERVICE_DATA_DIR" "$SERVICE_LOG_DIR" "$CONSOLE_ROOT" "$AGENT_DIR"
         log "systemd 面板已卸载并清理数据"
     else
-        log "systemd 面板已卸载（数据保留在 $SERVICE_DATA_DIR 与 $AGENT_DIR）"
+        log "systemd 面板已卸载（数据保留在 $SERVICE_DATA_DIR 与 ${AGENT_DIR}）"
     fi
 }
 
@@ -457,7 +457,7 @@ install_systemd() {
     cp -R "$FRONTEND_DIR"/. "$CONSOLE_ROOT"/
     render_panel_nginx "$CONSOLE_PORT" "127.0.0.1:${SERVICE_PORT}" "$CONSOLE_ROOT" \
         | write_file_mode "$NGINX_SITE_CONF" 0644
-    nginx -t >/dev/null || die "nginx 配置校验失败（$NGINX_SITE_CONF）"
+    nginx -t >/dev/null || die "nginx 配置校验失败（${NGINX_SITE_CONF}）"
     systemctl enable nginx
     systemctl reload-or-restart nginx
 

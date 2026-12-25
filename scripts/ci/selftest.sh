@@ -52,6 +52,21 @@ else
     echo "skip: 无 shellcheck"
 fi
 
+echo "== bash 3.2 多字节变量名（静态门禁：\$name 紧跟多字节字符时变量名被吃掉首字节）=="
+# CI 的 bash ≥ 4 跑不出这个错，只能静态拦；本机 macOS bash 3.2 + UTF-8 才会现场炸
+#（first-diagnosis 归属守卫的 die 文案实跑实证）。
+expect_ok "bash 3.2 多字节变量名：scripts 无命中" python3 scripts/ci/check-bash32-multibyte.py
+MB_TMP="$(mktemp -d)"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nv=x\necho "值是 $v，尾"\n' > "$MB_TMP/bad.sh"
+expect_fail "bash 3.2 多字节变量名门禁拦截裸 \$name" "紧跟多字节字符" \
+    python3 scripts/ci/check-bash32-multibyte.py "$MB_TMP"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nv=x\necho "值是 ${v}，尾"\n' > "$MB_TMP/bad.sh"
+expect_ok "bash 3.2 多字节变量名门禁放行 \${name}" \
+    python3 scripts/ci/check-bash32-multibyte.py "$MB_TMP"
+rm -rf "$MB_TMP"
+
 echo "== nginx 六份配置 /api/ 漂移闸（check-nginx-consistency.sh，deploy#26）=="
 # 必须在 sync 之前跑：sync 会 cp 覆盖 chart 副本，先跑才能拦下已提交的「源改了、
 # 副本忘了同步」漂移；正路径断言六份配置（含渲染出的面板容器 conf）关键指令一致。

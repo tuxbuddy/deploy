@@ -31,7 +31,7 @@ NEW_VER="$("$NEW_BIN" --version 2>&1 | head -1 || true)"
 echo "   新二进制: $NEW_VER"
 case "$NEW_VER" in
   *"$EXPECT_COMMIT"*) echo "   ✓ 版本含 $EXPECT_COMMIT" ;;
-  *) die "新二进制版本不符（期望含 $EXPECT_COMMIT），拒绝继续" ;;
+  *) die "新二进制版本不符（期望含 ${EXPECT_COMMIT}），拒绝继续" ;;
 esac
 
 echo "== 2/7 定位现有安装"

@@ -201,7 +201,7 @@ else
 fi
 [ -f "$DOCKER_DIR/.env" ] && ok "docker .env 已生成" || fail "docker .env 缺失"
 PERM="$(stat -c %a "$DOCKER_DIR/.env" 2>/dev/null || stat -f %Lp "$DOCKER_DIR/.env" 2>/dev/null || echo unknown)"
-[ "$PERM" = "600" ] && ok "docker .env 权限 600" || fail "docker .env 权限不是 600（$PERM）"
+[ "$PERM" = "600" ] && ok "docker .env 权限 600" || fail "docker .env 权限不是 600（${PERM}）"
 grep -q '^CONSOLE_PORT=8080$' "$DOCKER_DIR/.env" && ok ".env CONSOLE_PORT" || fail ".env CONSOLE_PORT"
 grep -q '^SERVICE_PORT=18081$' "$DOCKER_DIR/.env" && ok ".env SERVICE_PORT" || fail ".env SERVICE_PORT"
 grep -q '^PANEL_HOSTNAME=panel-test-host$' "$DOCKER_DIR/.env" && ok ".env PANEL_HOSTNAME" || fail ".env PANEL_HOSTNAME"

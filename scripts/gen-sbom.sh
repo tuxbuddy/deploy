@@ -67,7 +67,7 @@ if command -v syft >/dev/null 2>&1; then
     if syft "$(syft_target)" -o "$FORMAT" > "$TMP_OUT"; then
         :
     else
-        echo "syft 扫描失败（目标 $SOURCE）" >&2
+        echo "syft 扫描失败（目标 ${SOURCE}）" >&2
         exit 1
     fi
 elif command -v trivy >/dev/null 2>&1; then
@@ -89,7 +89,7 @@ elif command -v trivy >/dev/null 2>&1; then
     if trivy --quiet "$TRIVY_MODE" --format "$TRIVY_FORMAT" --output "$TMP_OUT" "$SOURCE"; then
         :
     else
-        echo "trivy 扫描失败（目标 $SOURCE）" >&2
+        echo "trivy 扫描失败（目标 ${SOURCE}）" >&2
         exit 1
     fi
 else
@@ -99,7 +99,7 @@ else
     exit 2
 fi
 
-[ -s "$TMP_OUT" ] || { echo "SBOM 产出为空（目标 $SOURCE）" >&2; exit 1; }
+[ -s "$TMP_OUT" ] || { echo "SBOM 产出为空（目标 ${SOURCE}）" >&2; exit 1; }
 mv "$TMP_OUT" "$OUTPUT"
 trap - EXIT
-echo "SBOM 已生成: $OUTPUT（格式 $FORMAT）"
+echo "SBOM 已生成: ${OUTPUT}（格式 ${FORMAT}）"

@@ -62,7 +62,7 @@ esac
 # 环境变量登录（可选）：给 CI/本地省一次手工 helm registry login。
 if [ -n "${HELM_USER:-}" ] && [ -n "${HELM_PASSWORD:-}" ]; then
     host="${REGISTRY#oci://}"
-    echo "helm registry login $host（来自 HELM_USER/HELM_PASSWORD）"
+    echo "helm registry login ${host}（来自 HELM_USER/HELM_PASSWORD）"
     if ! helm registry login "$host" -u "$HELM_USER" --password-stdin < \
         <(printf '%s' "$HELM_PASSWORD"); then
         echo "helm registry login 失败" >&2
@@ -112,4 +112,4 @@ if command -v sha256sum >/dev/null 2>&1; then
 elif command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$TGZ"
 fi
-echo "推送完成: $REGISTRY（chart $TGZ）"
+echo "推送完成: ${REGISTRY}（chart ${TGZ}）"

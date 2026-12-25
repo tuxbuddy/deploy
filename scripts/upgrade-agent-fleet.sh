@@ -126,7 +126,7 @@ upgrade_one() {
   local ctype
   ctype="$(is_container_host "$host")"
   if [ -n "$ctype" ]; then
-    log "[$host] ✗ 检测到容器化 manage-agent（$ctype，k8s DaemonSet 布局）——本脚本只处理裸机 systemd 布局，拒绝按裸机流程升级"
+    log "[$host] ✗ 检测到容器化 manage-agent（${ctype}，k8s DaemonSet 布局）——本脚本只处理裸机 systemd 布局，拒绝按裸机流程升级"
     log "[$host]   请改用：bash scripts/rollout-agent-fleet.sh <image-archive.tgz> auto <master-ip>"
     return 1
   fi
