@@ -138,6 +138,16 @@ helm -n manage test manage          # 冒烟：控制面 /health + 控制台首�
 ```
 
 - 只改配置不动镜像时同样 `helm upgrade`；ConfigMap 更新后 service 容器需重启才重载，`helm upgrade` 不自动重启挂载 ConfigMap 的 Pod，可 `kubectl -n manage rollout restart deploy`。
+- **跨「配置严格解码」版本升级前先自检现网 YAML**（manage-service 自 #147、ai-service 自 #29 起，未知键直接拒绝启动）。各环境早先落盘的配置可能还带着旧版静默忽略的历史死键——20 环境实测：manage-service 的 `agent_tcp:` 段、ai-service 的 `auth.token_ttl_hours`，不先删掉新版起不来。把实际挂载的文件过一遍新版加载器：
+
+  ```bash
+  kubectl -n manage get cm manage-service-config -o jsonpath='{.data.config\.yaml}' > /tmp/live-service.yaml
+  (cd ../manage-service && LIVE_YAML_PATH=/tmp/live-service.yaml GOWORK=off go test ./internal/conf -run TestLiveYAMLStrict)
+  kubectl -n manage get cm ai-service-config -o jsonpath='{.data.config\.yaml}' > /tmp/live-ai.yaml
+  (cd ../ai-service && LIVE_YAML_PATH=/tmp/live-ai.yaml GOWORK=off go test ./internal/conf -run TestLiveYAMLStrict)
+  ```
+
+  报「未知配置键」就按提示删掉对应键段，再 `helm upgrade`；只改 ConfigMap 不影响运行中的旧 Pod。回滚到不认识新键段的旧版本前，同样反向检查一遍。
 - 回滚：`helm -n manage history manage` → `helm -n manage rollback manage <版本号>`（数据库 schema 迁移不可自动回退，回滚只回滚程序版本）。
 - 卸载：`helm -n manage uninstall manage`（数据 PVC 按 `resource-policy: keep` 保留，需手动删除）。
 

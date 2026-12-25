@@ -14,7 +14,7 @@
 | Ark 入口 | `https://ark.10.10.10.20.nip.io:30743/`（Traefik NodePort 30743，自签证书由 cert-manager 签发） |
 | Zeus issuer | `https://zeus.10.10.10.20.nip.io:30743`，两应用都使用 `hostAliases` 和 `SSL_CERT_FILE`。配置见[单点登录手册](20-zeus-sso.md) |
 | 镜像仓库 | Harbor `10.10.10.253:50080/tuxbuddy/*`（HTTP；daemon 已配 insecure-registries） |
-| 数据 | manage: SQLite `/data/app.db`（PVC `manage-data`）；Ark: SQLite `/app/data/ark.db`（PVC `ark-data` 2Gi，单副本 Recreate） |
+| 数据 | manage: SQLite `/data/app.db`（PVC `manage-data-64gi`，2026-12-25 时库 8.4 GB；旧 `manage-data` 20Gi 仍在但未挂载）；Ark: SQLite `/app/data/ark.db`（PVC `ark-data` 2Gi，单副本 Recreate） |
 | 部门 / 环境 / 主机 | 平台运维部（id 1）下的 `k3s20`（id 1）有 7 台实机。应用研发部（id 3）下的研发联调（id 4）无主机 |
 | 节点 Agent | 7 台 `0.5.0`。宿主机使用 `/opt/manage-agent-20`，指标只监听 `127.0.0.1:19720`。见[隔离配置与复查](../k8s/examples/agent-20/README.md) |
 | Ark 同步 | `ARK_MANAGE_SOURCE=prod-home`、`ARK_SYNC_INTERVAL=5m`、`ARK_CONTEXT_PROJECTS=1` |
@@ -198,6 +198,32 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   3. 新会话统一退出：返回 200 自动提交 POST 表单（`id_token_hint`/`post_logout_redirect_uri`/`state`，无 `client_id`），浏览器 POST Zeus endsession → 302 回 `/api/v1/auth/oidc/logout/callback` → 302 回 `/#/manage/login`，`/me` 401；随后再点统一身份登录出现 Zeus 密码页（endsession 已销毁 SSO 会话）。
 - 验证中发现并修复：自动提交表单页的 CSP `form-action` 只写了 Zeus endsession 源，Chrome 按 CSP 规范会校验表单提交重定向链的每一跳，endsession 302 回本站 callback 时被拦截（POST 已到 Zeus 并销毁会话，但浏览器停在表单页）。修复为 `form-action 'self' <IdP origin>`（含回归测试），manage-service `c863e20` 已推送并上线。
 - 修复镜像：`tuxbuddy/manage-service:release-c863e20` → `sha256:084030681c934be76838fc52b10b455ce4f2854d1064d123fe234d4d43515c44`；20 环境 manage-service 1/1 就绪，`/version=c863e20`。
+
+## 2026-12-25 manage 套件升级最新 main + 严格配置解码前置整理
+
+- 升级内容：manage-service `b199e12`（配置严格解码 #147、YAML 键面对齐 #148、告警行为开关入配置面 #149、验证窗锚定 #117）、ai-service `de160c9`、manage-frontend `c3ec964`（Element Plus 迁移批次）。manage-agent 保持 `release-740eb31`：其后只有 CI / 文档 / 插件仓拆分提交，无运行时变更。
+- **升级前实测到两处阻断**。新版对配置文件严格解码，未知键直接拒绝启动（旧版静默忽略，所以一直没暴露）：
+  - `manage-service-config` 的 `config.yaml` 仍带历史死键段 `agent_tcp:` → `config: 未知配置键 "agent_tcp"`；
+  - `ai-service-config` 的 `config.yaml` 仍带 `auth.token_ttl_hours`。
+
+  处理：两个 ConfigMap 只删除对应键段（其余内容逐字节不变），对运行中的旧 Pod 无影响，然后再滚动镜像。预检命令已入库：`LIVE_YAML_PATH=<现网 yaml> GOWORK=off go test ./internal/conf -run TestLiveYAMLStrict`（manage-service 与 ai-service 同名，默认跳过）。
+- 镜像（linux/arm64，Harbor tag → digest）。本机当日 Docker 与 HTTP Harbor 不通、Docker Hub 不可达、ghcr 只有发版 tag，没有走 Docker 构建推送：纯 Go 服务本机交叉编译后经 Registry v2 API 在现网镜像上追加「二进制层」；前端用 `git archive` 导出后隔离构建 dist，追加覆盖层。上线前均在本地容器冒烟（新二进制 + 去死键后的现网配置）。
+  - `tuxbuddy/manage-service:release-b199e12` → `sha256:e7cde2c308acaa989aed71108094d0befd761810b3369c648b5acbc4237a161c`（`/version=v0.6.0-19-gb199e12`）
+  - `tuxbuddy/ai-service:release-de160c9` → `sha256:bccf905c54b5505083b373a04e84c5510a574af8981a64bc42802c247c89a463`
+  - `tuxbuddy/manage-frontend:release-c3ec964` → `sha256:fc238189e82a0fc48424a27cf8f81120bcfdc3eea7b1401957e70c4902ac5634`（入口 `assets/index-d9fea9ee.js`）
+- 升级前快照：本机 `deploy/.deploy-state/20-upgrade-20261225/`（Deployment / DaemonSet / ConfigMap / Service / PVC / Secret 的 JSON 与 Pod 列表）。旧 digest：manage-service `c9bb2ee1…`（`v0.6.0-dev.1af722d`）、ai-service `a8b74291…`、manage-frontend `6f967883…`。
+- SQLite 在线备份：`VACUUM INTO /data/backups/app-pre-b199e12-20261225.db`（源库 8.4 GB + 0.5 GB WAL；写入 6 分 10 秒，7 807 213 568 字节）。在独立临时 Pod 里只读挂载 PVC 校验，`integrity_check=ok`（15 分钟）。文件留在 PVC 上，确认不需要回退后删除以释放 7.8 GB。本次升级没有 schema 迁移。
+- 过程：`manage-service`（Recreate，17 秒就绪，启动迁移不足 1 秒）→ `ai-service`（16 秒）→ `manage-frontend`（14 秒）。前端第一个镜像用 `.wh.<dir>` 目录 whiteout，containerd 不识别，旧哈希资源残留在 Pod 里；改为不透明 whiteout（新目录内 `.wh..wh..opq`）重做层并重滚。`manage-nginx` ConfigMap 与仓库 `nginx/manage-console.conf` 一致，未改动。
+- 验证：
+  - `/version`、`/health`、登录、`/api/v1/auth/me`、部门列表正常；7 台 Agent（`740eb31`）全部在线、心跳更新。manage-service 日志 0 条 ERROR，6 条 WARN 均为既有配置提示（CORS_ALLOW_ORIGINS / METRICS_TOKEN / AGENT_ONETIME_TOKEN_ONLY / REPOSITORY_SIGNING_KEY_FILE / AGENT_HTTP_LISTEN_ADDR 各 1 条，slow SQL 1 条）。
+  - 控制台交付：首页 200；HTML 不缓存；哈希资源 `immutable` 长缓存且 gzip_static 生效（215 KB → 73 KB）；旧哈希资源 404；SPA 路由回退 200；`https://manage.10.10.10.20.nip.io:30743/` 200。
+  - 浏览器（Chrome headless，admin 本地登录）遍历 22 个页面：无 console 错误、页面异常、失败请求或业务错误码。
+  - 默认关的开关以 YAML 打开实测：临时在 `config.yaml` 追加 `alert.auto_resolve: true`（严格解码接受该键），deploy#33 演示里 D 组「告警自行恢复」成立；演示结束后已移除并重启还原。
+  - deploy#33「第一次诊断」演示在该环境全流程通过（A `succeeded` / B `failed` / C `inconclusive` / D 非 `succeeded`，ID 关联核对全过），记录见 tuxbuddy/deploy#33；由此发现 manage-service#150（自动恢复把缺测当作恢复）。
+- 踩坑记录：
+  - manage-service 是 Recreate：在其 Pod 里跑的长任务会随滚动被杀（本轮 8 GB 库的 `integrity_check` 被杀了两次）。长任务改用独立临时 Pod：`nodeName: rpi4-011`、只读挂载 `manage-data-64gi`、带 `imagePullSecrets: [regcred]`（Harbor 项目私有，漏了会 ImagePullBackOff）。
+  - 注入版本串时 `git describe --tags` 会抓到 `sdk/v…` 这类非主版本 tag，要加 `--match 'v[0-9]*'`。
+  - first-diagnosis 演示的默认状态目录全机共享，同机并行跑要给 `FIRST_DIAG_STATE_DIR` 私有目录（脚本修复跟踪在 deploy#33）。
 
 ## 回滚与排查
 
