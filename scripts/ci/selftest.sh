@@ -343,7 +343,7 @@ fd_tag() { printf '%s' "$1" | python3 -c 'import hashlib,sys;print(hashlib.sha25
 fd_run_fails() { # <描述> <server> [额外env 形如 K=V]：rc!=0 且 stderr 含「控制面不可达」
     local _desc="$1" _srv="$2" _extra="${3:-}" _out _rc=0
     if [ -n "$_extra" ]; then
-        _out="$(env TMPDIR="$FD_TMP" FIRST_DIAG_ADMIN_PASSWORD=x $_extra \
+        _out="$(env TMPDIR="$FD_TMP" FIRST_DIAG_ADMIN_PASSWORD=x "$_extra" \
             bash scripts/e2e/first-diagnosis.sh --server "$_srv" up 2>&1 1>/dev/null)" || _rc=$?
     else
         _out="$(env TMPDIR="$FD_TMP" bash scripts/e2e/first-diagnosis.sh --server "$_srv" up 2>&1 1>/dev/null)" || _rc=$?
