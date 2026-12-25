@@ -205,11 +205,12 @@ PY
     [ -n "$OLD_AGENT_ID" ] && [ "$OLD_AGENT_ID" != "0" ] && break
     sleep 2
   done
-  [ -n "$OLD_AGENT_ID" ] && [ "$OLD_AGENT_ID" != "0" ] || {
+  # 用 if 而非 `A && B || { … }`：后者被 CI 的 shellcheck 判为 SC2015（C 可能在 A 为真时执行）
+  if [ -z "$OLD_AGENT_ID" ] || [ "$OLD_AGENT_ID" = "0" ]; then
     echo "--- agent log tail ---" >&2; docker logs drill-agent 2>&1 | tail -4 >&2 || true
     echo "--- service log tail ---" >&2; docker logs drill-service 2>&1 | grep -i "register" | tail -4 >&2 || true
     die "old agent did not register within 60s"
-  }
+  fi
   seed "ops-history" "/api/v1/projects/$PID/ops-tasks" \
     "{\"action\":\"restart\",\"agent_ids\":[$OLD_AGENT_ID],\"payload\":{\"note\":\"pre-upgrade\"}}"
   docker image inspect "$AGENT_IMAGE" --format '{{.Id}}' >> image-digests.txt
