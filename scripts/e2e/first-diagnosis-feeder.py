@@ -259,10 +259,10 @@ def main():
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 log("push %s error: %s" % (role, exc))
         if tick % CFG["heartbeat_every"] == 0:
+            # 心跳覆盖全部演示节点（含已停报的 C）：缺测 = 数据缺失而节点存活，
+            # 控制台观感是「在线但无新样本」，与「节点失联」区分开。
             for role in plan:
-                if plan[role] is None:
-                    continue  # C 缺测：节点存活心跳继续（数据缺口更真实）
-                agent = state["agents"][role]
+                agent = dict(state["agents"][role], role=role)
                 try:
                     push_heartbeat(server, agent)
                 except (urllib.error.URLError, OSError, ValueError) as exc:
