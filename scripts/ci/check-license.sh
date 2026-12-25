@@ -65,14 +65,16 @@ for rm in "${READMES[@]}"; do
         err "$rm 缺少「## 许可证 / ## 许可 / ## License」章节"
         continue
     fi
-    printf '%s\n' "$sec" | grep -q "GPL-2.0-only" || err "$rm 许可证章节未声明 GPL-2.0-only"
-    printf '%s\n' "$sec" | grep -qF '](./LICENSE)' || err "$rm 许可证章节未以相对链接指向 ./LICENSE"
-    printf '%s\n' "$sec" | grep -qF '](./NOTICE)' || err "$rm 许可证章节未以相对链接指向 ./NOTICE"
-    if printf '%s\n' "$sec" | grep -Eq 'Apache-2\.0|Apache License'; then
+    # here-string 而非 `printf | grep -q`：pipefail 下 grep 命中即退出，上游 printf 可能
+    # 吃到 SIGPIPE 让整条管道非零而误报（SC2337）。
+    grep -q "GPL-2.0-only" <<< "$sec" || err "$rm 许可证章节未声明 GPL-2.0-only"
+    grep -qF '](./LICENSE)' <<< "$sec" || err "$rm 许可证章节未以相对链接指向 ./LICENSE"
+    grep -qF '](./NOTICE)' <<< "$sec" || err "$rm 许可证章节未以相对链接指向 ./NOTICE"
+    if grep -Eq 'Apache-2\.0|Apache License' <<< "$sec"; then
         err "$rm 许可证章节仍残留 Apache 许可声明"
     fi
     if [ -f THIRD-PARTY-NOTICES.md ]; then
-        printf '%s\n' "$sec" | grep -qF '](./THIRD-PARTY-NOTICES.md)' || err "$rm 许可证章节未以相对链接指向 ./THIRD-PARTY-NOTICES.md"
+        grep -qF '](./THIRD-PARTY-NOTICES.md)' <<< "$sec" || err "$rm 许可证章节未以相对链接指向 ./THIRD-PARTY-NOTICES.md"
     fi
     # 章节内所有相对链接必须指向真实存在的文件
     links="$(printf '%s\n' "$sec" | grep -oE '\]\(\.\.?/[^)#]+\)' | sed -E 's/^\]\(//; s/\)$//' || true)"
