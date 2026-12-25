@@ -139,10 +139,17 @@ def c_should_stop(state, state_dir, now):
 
 def push_samples(server, agent, throttle_value, ts):
     tags = dict(CFG["tags"], node=agent["role"])
+    # 回放指标 = 演示三元组（节流/主机CPU/runqlat）+ 真实 agent 的标准主机
+    # 指标子集（cpu_usage/load1/mem_usage/disk_usage）：标准集喂给控制台
+    # 「整机监控」的概览卡与整机指标视图（缺它们整机监控页恒空态）。
     samples = [
         {"metric": CFG["metric_throttle"], "value": throttle_value, "tags": tags, "ts": ts},
         {"metric": CFG["metric_host_cpu"], "value": CFG["host_cpu"], "tags": tags, "ts": ts},
         {"metric": CFG["metric_runqlat"], "value": CFG["runqlat_ms"], "tags": tags, "ts": ts},
+        {"metric": "cpu_usage", "value": CFG["host_cpu"], "tags": tags, "ts": ts},
+        {"metric": "load1", "value": 0.8, "tags": tags, "ts": ts},
+        {"metric": "mem_usage", "value": 42.0, "tags": tags, "ts": ts},
+        {"metric": "disk_usage", "value": 37.0, "tags": tags, "ts": ts},
     ]
     url = "%s/api/v1/agents/%s/metrics" % (server, agent["id"])
     http_json("POST", url, agent["token"], {"samples": samples})
