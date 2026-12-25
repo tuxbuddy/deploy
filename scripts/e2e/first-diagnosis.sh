@@ -848,6 +848,10 @@ write_summary() {
 import json, os, sys, datetime
 out_path, state_path, out_dir, failures = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 state = json.load(open(state_path))
+# 摘要留档脱敏：agent 接入令牌与管理员凭据不入 summary（state.json 已 0700）。
+for agent in (state.get("agents") or {}).values():
+    agent.pop("token", None)
+state.pop("admin_token", None)
 timeline = []
 tp = os.path.join(out_dir, "timeline.log")
 if os.path.isfile(tp):
