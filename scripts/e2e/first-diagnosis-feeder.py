@@ -235,6 +235,13 @@ def main():
         else:
             d_value = CFG["throttled"]
             d_phase = "back"
+            # 进入 phase3（回到限流）只写一次旗标：verify 以此为锚创建 D 的
+            # 验证任务——否则窗口会落进回落期（基线限流/验证窗回落 →
+            # succeeded 假象，2026-12-25 复跑实证）。
+            if not flag_set(state_dir, "d_back"):
+                with open(flag_path(state_dir, "d_back"), "w") as f:
+                    f.write(str(ts))
+                log("D entered phase-3 (throttled again) -> d_back flag set")
         plan = {
             "A": 0.0 if lifted else CFG["throttled"],
             "B": CFG["throttled"],

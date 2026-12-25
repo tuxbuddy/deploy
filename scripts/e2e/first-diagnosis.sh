@@ -273,7 +273,7 @@ start_feeder() {
     fi
     # 清掉上次会话的残留旗标（lifted/c_stop 生命周期随一轮演示）；
     # feeder-start.json 一并重置（D 时间线锚点随本轮 feeder 会话重新起算）。
-    flag_clear lifted; flag_clear c_stop; flag_clear stop; flag_clear no_diag
+    flag_clear lifted; flag_clear c_stop; flag_clear stop; flag_clear no_diag; flag_clear d_back
     rm -f "$STATE_DIR/feeder-start.json"
     : >"$STATE_DIR/feeder.log"
     nohup python3 "$FEEDER_PY" --state "$STATE_DIR" \
@@ -701,12 +701,15 @@ cmd_verify() {
     fi
 
     echo "== 4. D 组：等告警自行恢复且回到限流（feeder 时间线 ${D_THROTTLE0_SEC}+${D_DIP_SEC}s）=="
+    # 创建时机必须等 feeder 进入 phase3（flags/d_back，feeder 写）：若在回落窗
+    # 内创建，D 的基线（限流）与验证窗（回落）会给出 succeeded 假象——正是
+    # 本组要证伪的「告警恢复=已修复」（复跑实证）。
     local _d_deadline=$(( $(now_s) + VERIFY_DEADLINE )) _d_back=0
     while [ "$(now_s)" -lt "$_d_deadline" ]; do
         local _d_alerts
         _d_alerts="$(alerts_for_agent "$(state_get agents.D.id)" resolved)"
-        if [ -n "$(printf '%s' "$_d_alerts" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))')" ] && [ "$(printf '%s' "$_d_alerts" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))')" -gt 0 ]; then
-            # 告警已恢复；再确认 D 的指标已回到限流态（feeder D 时间线回到 phase3）。
+        if [ -n "$(printf '%s' "$_d_alerts" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))')" ] && [ "$(printf '%s' "$_d_alerts" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))')" -gt 0 ] && flag_has d_back; then
+            # 告警已恢复 + feeder 已回到限流态；再以最近样本佐证（30s 窗 max）。
             local _d_latest
             _d_latest="$(api GET "/api/v1/projects/$PROJECT_ID/metrics?agent_id=$(state_get agents.D.id)&metric=$METRIC_THROTTLE&from=$(( $(now_s) - 30 ))&to=$(now_s)&limit=100" | python3 -c '
 import json, sys
@@ -716,7 +719,7 @@ vals = [r.get("value", 0) for r in rows]
 print(max(vals) if vals else "")' || true)"
             if [ -n "$_d_latest" ] && python3 -c "import sys; sys.exit(0 if float('${_d_latest:-0}') >= $ALERT_THRESHOLD else 1)"; then
                 _d_back=1
-                ok "D 告警已恢复且指标回到限流态（最新 ${_d_latest}%）——现在创建 D 的验证"
+                ok "D 告警已恢复且回到限流态（最新 ${_d_latest}%，d_back 旗标在场）——现在创建 D 的验证"
                 break
             fi
         fi
@@ -830,7 +833,7 @@ print(json.dumps({"agent_id": t.get("agent_id"), "resource_id": t.get("resource_
             C) [ "$_v" = "inconclusive" ] && ok "C（缺测组）结论 inconclusive ✓" || fail "C（缺测组）应为 inconclusive，实际 ${_v:-无}" ;;
             D)
                 [ -n "$_v" ] && [ "$_v" != "succeeded" ] && ok "D（反例组）结论非 succeeded（${_v}）✓" \
-                    || fail "D（反例组）不应为 succeeded，实际 ${_v:-无}"
+                    || fail "D（反例组）不应为 succeeded，实际 ${_v:-无}（若该任务的验证窗落在回落期之内，属创建时机错误——先 down 清理再 up 重跑；verify 只在 feeder 进入 phase3（d_back 旗标）后才创建 D 的验证）"
                 # D 额外断言：告警已恢复 且 验证不是 succeeded。
                 local _resolved_n
                 _resolved_n="$(alerts_for_agent "$_aid" resolved | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))')"
@@ -975,7 +978,7 @@ print(" ".join(str(a["id"]) for a in (d.get("data") or {}).get("list") or [] if 
         fail "示例项目删除失败（仍有节点/仓库未清空；可手动检查项目 ${PROJECT_ID}）"
     fi
     rm -f "$STATE_FILE"
-    flag_clear lifted; flag_clear c_stop; flag_clear stop; flag_clear no_diag
+    flag_clear lifted; flag_clear c_stop; flag_clear stop; flag_clear no_diag; flag_clear d_back
     tl "down_done" "project=$PROJECT_ID"
     echo "== 清理完成；复跑：bash $0 up =="
 }
