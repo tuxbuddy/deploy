@@ -72,12 +72,17 @@ def log(msg):
     sys.stdout.flush()
 
 
-def http_json(method, url, token, body=None):
+def http_json(method, url, token, body=None, admin=False):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
-        req.add_header("X-Agent-Token", token)
+        if admin:
+            # 控制台面（管理员 Bearer JWT）。
+            req.add_header("Authorization", "Bearer " + token)
+        else:
+            # agent 接入面令牌。
+            req.add_header("X-Agent-Token", token)
     with urllib.request.urlopen(req, timeout=15) as resp:
         raw = resp.read().decode()
     return json.loads(raw) if raw else {}
@@ -118,7 +123,7 @@ def c_should_stop(state, state_dir, now):
     url = "%s/api/v1/projects/%s/verification-tasks?page=1&page_size=100" % (
         server, state["project_id"])
     try:
-        payload = http_json("GET", url, state["admin_token"])
+        payload = http_json("GET", url, state["admin_token"], admin=True)
     except (urllib.error.URLError, OSError, ValueError) as exc:
         log("verify-poll error: %s" % exc)
         return False
@@ -199,6 +204,13 @@ def main():
             log("stop flag -> exit")
             return 0
         ts = int(time.time())
+        # 每 tick 重读 state：up 重跑可能轮换接入令牌（注册即作废旧令牌），
+        # feeder 必须取到新令牌（首跑实证：旧令牌 401 导致数据断流）。
+        try:
+            state = load_state(state_dir)
+            server = state["server"].rstrip("/")
+        except (OSError, ValueError) as exc:
+            log("state reload error: %s" % exc)
         # C 停报检测（验证任务 running = 基线已采）
         if not c_stopped and tick % CFG["verify_poll_every"] == 0:
             if c_should_stop(state, state_dir, ts):
