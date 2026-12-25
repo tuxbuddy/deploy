@@ -2210,3 +2210,13 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
   - manage-agent `d99c183`（0.6.0）：image config `sha256:0f051220…`，三节点 Pod 同 imageID `sha256:23ae34bd…`，`manage-agent -version` = 0.6.0 (commit: d99c183)。
 - 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；`:30897/version=644bea6`；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 `agent_version=0.6.0`（status=allowed）；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；前端入口 `assets/index-229abcff.js`；守卫日志三组件均 ok、failures=0；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0。
 - 边界：未应用仓库里 manage-service/manage-redis 改 StatefulSet + per-replica PVC（issue deploy#28 存量切换需预灌旧 `manage-data` 与真机演练，43 保持现有 Deployment 拓扑）及 manage-agent 清单清理（线上 DS 保留 migrate-legacy-state init 与 OCM_HOST_ROOT 等现场配置），本次仅做镜像滚动。
+
+## 2026-12-25 晚复测与修复：ClickHouse 部署指标告警不触发（service f016a2c）+ 前端 ETA 用例时间炸弹（frontend 650ac3a）
+
+- 同步：各组件与部署仓均已与远端 main 一致，本轮无新上游提交；以现网功能/端到端测试为主。
+- 测试（43 e2e，deploy#33 first-diagnosis）：首次 up 在「等告警触发」300s 超时——四个演示节点持续 45% 超阈，ClickHouse `msg_etl.manage_metrics` 有样本，但 PG `metric_samples` 为 0 行、`alert_instances` 为 0。根因：#94 聚合下推后 `evalMetricRule`、growth 边界与命中证据回查直连关系库 repo，而 ClickHouse 部署指标只写 CH 镜像面，指标规则恒无样本、告警永不触发。
+- 修复（manage-service `f016a2c`，已推送 main）：`metric.Service` 新增存储感知的 `AgentMetricAggregates` / `AgentMetricBoundaries`（CH 启用时走 GROUP BY / argMin/argMax 下推，否则保持关系库聚合下推）；告警判定、growth 边界与证据回查统一走 metric 服务内部面；新增回归用例 `TestMetricRuleUsesClickHouseStoreWhenEnabled`，并补 `bpftelemetry.ResetClickHouseMirrorForTest` 消除测试间 CH 单例串扰。全量 `go test -count=1 ./...` 通过。
+- 发布：备份 `.deploy-state/service-release-before-f016a2c.json` / `service-image-before-f016a2c.tgz`；image config `sha256:8ae2bd1d…`、Pod imageID `sha256:ec524848…`、`:30897/version=f016a2c`；`service-release.json` 保留 `database=postgres` / `db_service=manage-postgres`。
+- 复测：为覆盖 D 组临时在现网 ConfigMap 追加 `alert.auto_resolve: true`（严格解码通过，测后已从备份逐字节恢复并重启，现网 `auto_resolve` 仍为关闭）。e2e `up` 成功（四节点告警 4 条 firing，约 2 个评估周期内触发）→ `verify` 全过：A succeeded、B failed、C inconclusive、D failed（非 succeeded），A/B/C/D 告警↔节点↔验证↔诊断任务 ID 关联核对全过；summary：`scripts/e2e/out/first-diagnosis-20261225T143813Z/first-diagnosis-summary.json`；`down` 已清理演示项目。
+- 前端用例修复（manage-frontend `650ac3a`，已推送 main，仅测试文件）：`AlertVerification.test.ts` 的 ETA 断言依赖真实 `Date.now()`，滑过硬编码 `verify_at` 窗口后误报「即将出结果」；钉住 `Date.now()` 后全量 `npm run test` 818/818 通过、`npm run typecheck` 通过。无产品代码变更，前端镜像未重新发布（线上仍为 `c3ec964`，入口 `assets/index-229abcff.js`）。
+- 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；projects total=1、agents total=35、三节点 `agent_version=0.6.0`；OIDC enabled=true；ai health ok、commit=`2fe0e92`；四组件近 5 分钟日志 ERROR/FATAL/panic 均为 0；守卫 ok、failures=0。
