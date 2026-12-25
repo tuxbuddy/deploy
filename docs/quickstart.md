@@ -69,6 +69,26 @@ sudo CONTROL_PLANE_URL=http://<控制台主机> \
 
 ![命令助手](./images/commands.png)
 
+## 第一次诊断（可选演示，约 10 分钟）
+
+部署完成后可以在隔离示例里走完第一条完整诊断链路：告警 → 同一资源的证据 →
+显式创建验证 → 撤除示例限制 → 前后对比。场景是 **容器 CPU 配额限流而主机整体
+空闲**（稳定故障编号 `cgroup-cpu-throttling`），解释的正是「服务很慢，CPU 使用率
+却不高」。
+
+```bash
+FIRST_DIAG_ADMIN_PASSWORD=<你的 ADMIN_INITIAL_PASSWORD> \
+  bash scripts/e2e/first-diagnosis.sh up        # 创建示例项目与 4 个演示节点
+bash scripts/e2e/first-diagnosis.sh status      # 查看阶段与控制台入口
+```
+
+- 演示数据为**标明来源的脱敏回放**（未启用 AI、非现场实测），只写入独立示例
+  项目 `first-diagnosis-demo`，不修改已有规则或纳管节点。
+- `first-diagnosis.sh lift` 撤除示例限制（A 节点切到健康回放）；
+  `first-diagnosis.sh verify` 自动核对四组结论（改善 / 不变 / 缺测 / 告警恢复但
+  验证不成立）；`first-diagnosis.sh down` 停止并清理全部示例资源。
+- 分步操作、判读方法与清理见 [用户指南 → 第一次诊断](../website/docs/user-guide/first-diagnosis.md)。
+
 ## 之后
 
 - 可选组件（MySQL / ClickHouse）：`docker compose --profile mysql up -d`
