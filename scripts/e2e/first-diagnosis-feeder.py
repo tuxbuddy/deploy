@@ -96,7 +96,9 @@ def flag_set(state_dir, name):
     return os.path.exists(flag_path(state_dir, name))
 
 
-def feeder_start_epoch(state_dir):
+def feeder_start_epoch(state_dir, server):
+    """记录本进程会话的起点与钉死的 server（归属判定由脚本读它，不读会被
+    up 覆盖的 state.json——deploy#33 复测实证）。"""
     path = os.path.join(state_dir, "feeder-start.json")
     if os.path.exists(path):
         try:
@@ -107,7 +109,7 @@ def feeder_start_epoch(state_dir):
     started = int(time.time())
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"started_at": started}, f)
+        json.dump({"started_at": started, "server": server}, f)
     os.replace(tmp, path)
     return started
 
@@ -193,7 +195,7 @@ def main():
     state = load_state(state_dir)
     apply_replay_params(state)
     server = state["server"].rstrip("/")
-    started = feeder_start_epoch(state_dir)
+    started = feeder_start_epoch(state_dir, server)
     log("feeder start: server=%s project=%s started_at=%d tick=%ss" % (
         server, state["project_id"], started, CFG["tick_sec"]))
     tick = 0

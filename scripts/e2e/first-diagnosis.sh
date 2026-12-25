@@ -118,15 +118,6 @@ ADMIN_USER="${FIRST_DIAG_ADMIN_USER:-admin}"
 ADMIN_PASSWORD="${FIRST_DIAG_ADMIN_PASSWORD:-}"
 ADMIN_TOKEN="${FIRST_DIAG_ADMIN_TOKEN:-}"
 
-# 状态目录按 --server 派生（sha256 前 8 位）：同一台机器对不同服务端并行跑
-# 各自隔离，杜绝共享固定目录被另一轮 up 覆盖 state/劫持 feeder（实跑教训，
-# deploy#33）。FIRST_DIAG_STATE_DIR 显式指定时原样使用。
-SERVER_TAG="$(printf '%s' "$SERVER" | python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:8])')"
-STATE_DIR="${FIRST_DIAG_STATE_DIR:-${TMPDIR:-/tmp}/manage-first-diagnosis-$SERVER_TAG}"
-STATE_FILE="$STATE_DIR/state.json"
-FLAGS_DIR="$STATE_DIR/flags"
-FEEDER_PID_FILE="$STATE_DIR/feeder.pid"
-
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$OUT_ROOT/first-diagnosis-$TS"
 
@@ -160,6 +151,16 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$CMD" ] || { echo "缺少子命令：up|status|lift|verify|down" >&2; exit 1; }
+
+# 状态目录按 --server 派生（sha256 前 8 位）：同一台机器对不同服务端并行跑
+# 各自隔离，杜绝共享固定目录被另一轮 up 覆盖 state/劫持 feeder（实跑教训，
+# deploy#33）。必须在参数解析【之后】计算——否则 --server 不生效，所有运行
+# 都落进默认服务端的目录（复测实证）。FIRST_DIAG_STATE_DIR 显式指定时原样使用。
+SERVER_TAG="$(printf '%s' "$SERVER" | python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:8])')"
+STATE_DIR="${FIRST_DIAG_STATE_DIR:-${TMPDIR:-/tmp}/manage-first-diagnosis-$SERVER_TAG}"
+STATE_FILE="$STATE_DIR/state.json"
+FLAGS_DIR="$STATE_DIR/flags"
+FEEDER_PID_FILE="$STATE_DIR/feeder.pid"
 
 command -v curl >/dev/null || die "需要 curl"
 command -v python3 >/dev/null || die "需要 python3（JSON 取数）"
@@ -216,6 +217,9 @@ print("" if d is None else d)
 }
 
 require_auth() {
+    # /health 不带鉴权，先探活（可达性错误优先于凭据错误——对不可达服务端
+    # 不该先报凭据缺失；selftest 并行隔离探针也依赖这个顺序）。
+    curl -fsS "$SERVER/health" >/dev/null 2>&1 || die "控制面不可达：$SERVER/health"
     if [ -n "$ADMIN_TOKEN" ]; then
         AUTH="Authorization: Bearer $ADMIN_TOKEN"
         tl "auth" "token from env"
@@ -229,8 +233,6 @@ require_auth() {
         AUTH="Authorization: Bearer $ADMIN_TOKEN"
         tl "auth" "login as $ADMIN_USER"
     fi
-    # /health 不带鉴权，先探活。
-    curl -fsS "$SERVER/health" >/dev/null 2>&1 || die "控制面不可达：$SERVER/health"
 }
 
 # ---- 状态文件（shell 侧唯一写者；feeder 只读它 + 读写 flags/*）----
@@ -260,14 +262,31 @@ feeder_alive() {
     _pid="$(cat "$FEEDER_PID_FILE" 2>/dev/null || true)"
     [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null
 }
+# feeder_pinned_server：feeder 启动时自己写进 feeder-start.json 的钉死 server。
+# 归属判定只信这个文件——state.json 会被 up 覆盖，不能作为归属依据（复测实证）。
+feeder_pinned_server() {
+    [ -f "$STATE_DIR/feeder-start.json" ] || return 0
+    python3 -c '
+import json, sys
+try:
+    print(json.load(open(sys.argv[1])).get("server", ""))
+except (ValueError, OSError):
+    print("")
+' "$STATE_DIR/feeder-start.json"
+}
+check_feeder_ownership() {
+    feeder_alive || return 0
+    local _pinned
+    _pinned="$(feeder_pinned_server)"
+    if [ -n "$_pinned" ] && [ "$_pinned" != "$SERVER" ]; then
+        die "回放 feeder（pid $(cat "$FEEDER_PID_FILE")）钉死在另一服务端 $_pinned，与本次 --server $SERVER 不一致；请改用 FIRST_DIAG_STATE_DIR 私有状态目录或先 down 清理"
+    fi
+}
 start_feeder() {
     if feeder_alive; then
         # 必须校验该 feeder 属于同一服务端：共享/误用状态目录时，另一个演示的
         # feeder 在这里被静默复用会导致数据喂错目标（实跑教训，deploy#33）。
-        local _state_server
-        _state_server="$(state_get server)"
-        [ -n "$_state_server" ] && [ "$_state_server" != "$SERVER" ] \
-            && die "回放 feeder（pid $(cat "$FEEDER_PID_FILE")）属于另一服务端 $_state_server，与本次 --server $SERVER 不一致；请改用 FIRST_DIAG_STATE_DIR 私有状态目录或先 down 清理"
+        check_feeder_ownership
         ok "回放 feeder 已在运行（pid $(cat "$FEEDER_PID_FILE")），跳过重复启动"
         return
     fi
@@ -540,6 +559,9 @@ print(",".join(k + ":" + v for k, v in sorted(agents.items())))' || true)"
 # ---- 子命令主体 ----
 
 cmd_up() {
+    # 归属预检在写 state.json 之前：存活的 feeder 必须钉死在同一服务端，
+    # 否则本轮 up 会覆盖它的 state 并把它劫持到别的目标（复测实证）。
+    check_feeder_ownership
     require_auth
     echo "== 1. 示例项目（隔离：独立项目，不动已有规则与节点）=="
     ensure_project

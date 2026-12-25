@@ -332,6 +332,45 @@ expect_fail "relay-fc 未知参数被拒"     "未知参数"   bash scripts/e2e/
 expect_fail "relay-fc 非法 mode 被拒"   "只支持"     bash scripts/e2e/relay-fullchain.sh --mode bogus
 expect_fail "relay-fc streams 非正整数"  "需要正整数" bash scripts/e2e/relay-fullchain.sh --mode perf --streams 0
 
+echo "== first-diagnosis.sh 并行隔离（deploy#33：状态目录按 --server 派生）=="
+# up 对不可达服务端会在 /health 探活处失败退出，但状态目录在此之前已创建——
+# 以此断言：不同 --server 的状态目录互不相同（tag 在参数解析之后计算），
+# 显式 FIRST_DIAG_STATE_DIR 原样生效。无 docker 依赖、无网络副作用。
+# 探针不用 expect_fail（脚本头横幅先于可达性检查打印到 stdout，错误纪律
+# 由 die 走 stderr 保证；这里只断言 rc!=0、stderr 子串与目录派生）。
+FD_TMP="$(mktemp -d)"
+fd_tag() { printf '%s' "$1" | python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:8])'; }
+fd_run_fails() { # <描述> <server> [额外env 形如 K=V]：rc!=0 且 stderr 含「控制面不可达」
+    local _desc="$1" _srv="$2" _extra="${3:-}" _out _rc=0
+    if [ -n "$_extra" ]; then
+        _out="$(env TMPDIR="$FD_TMP" FIRST_DIAG_ADMIN_PASSWORD=x $_extra \
+            bash scripts/e2e/first-diagnosis.sh --server "$_srv" up 2>&1 1>/dev/null)" || _rc=$?
+    else
+        _out="$(env TMPDIR="$FD_TMP" bash scripts/e2e/first-diagnosis.sh --server "$_srv" up 2>&1 1>/dev/null)" || _rc=$?
+    fi
+    case "$_out" in *"控制面不可达"*) ;; *) fail "${_desc}（stderr 缺「控制面不可达」）：$_out"; return;; esac
+    if [ "$_rc" -ne 0 ]; then ok "${_desc}"; else fail "${_desc}（应失败但退出 0）"; fi
+}
+fd_run_fails "fd up 对不可达服务端失败退出" "http://127.0.0.1:19991"
+fd_run_fails "fd up 对第二个不可达服务端失败退出" "http://127.0.0.1:19992"
+FD_TAG1="$(fd_tag 'http://127.0.0.1:19991')"
+FD_TAG2="$(fd_tag 'http://127.0.0.1:19992')"
+if [ "$FD_TAG1" != "$FD_TAG2" ] \
+    && [ -d "$FD_TMP/manage-first-diagnosis-$FD_TAG1/flags" ] \
+    && [ -d "$FD_TMP/manage-first-diagnosis-$FD_TAG2/flags" ]; then
+    ok "fd 状态目录按 --server 隔离（$FD_TAG1 / ${FD_TAG2}）"
+else
+    fail "fd 状态目录未按 --server 隔离（$FD_TAG1 / ${FD_TAG2}）"
+fi
+FD_EXPLICIT="$FD_TMP/fd-explicit"
+fd_run_fails "fd up 显式状态目录原样使用" "http://127.0.0.1:19993" "FIRST_DIAG_STATE_DIR=$FD_EXPLICIT"
+if [ -d "$FD_EXPLICIT/flags" ]; then
+    ok "fd 显式 FIRST_DIAG_STATE_DIR 生效"
+else
+    fail "fd 显式 FIRST_DIAG_STATE_DIR 未生效"
+fi
+rm -rf "$FD_TMP"
+
 echo "== panel 自测（scripts/ci/panel-selftest.sh）=="
 if bash scripts/ci/panel-selftest.sh; then ok "panel 自测"; else fail "panel 自测"; fi
 
