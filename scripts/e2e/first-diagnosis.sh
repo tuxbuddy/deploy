@@ -626,12 +626,16 @@ print(" ".join("%s=%s" % (k, v) for k, v in sorted(v.items())) or "未创建")')
 cmd_lift() {
     [ -f "$STATE_FILE" ] || die "先运行 up"
     require_auth
+    # 从状态文件恢复 API 所需标识（单独执行 lift 时 shell 里没有这些变量；
+    # set -u 下引用未赋值变量直接崩溃——实跑教训，deploy#33）。
+    PROJECT_ID="$(state_get project_id)"
+    RULE_ID="$(state_get rule_id)"
+    [ -n "$PROJECT_ID" ] && [ -n "$RULE_ID" ] || die "状态文件缺 project/rule 标识（重跑 up）"
     if flag_has lifted; then
         ok "A 的限制已撤除（健康回放进行中），无需重复"
         return
     fi
     echo "== 撤除示例限制（A → 健康回放）=="
-    if [ ! -f "$STATE_FILE" ]; then die "缺少状态文件"; fi
     # A 的验证任务不存在时自动创建（等价于在告警详情里显式创建）；
     # 存在但未采基线则等 running —— 基线必须在限流态采到，否则验证无改善。
     ensure_verification A
