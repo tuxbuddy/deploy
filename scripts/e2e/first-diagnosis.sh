@@ -279,7 +279,7 @@ check_feeder_ownership() {
     local _pinned
     _pinned="$(feeder_pinned_server)"
     if [ -n "$_pinned" ] && [ "$_pinned" != "$SERVER" ]; then
-        die "回放 feeder（pid $(cat "$FEEDER_PID_FILE")）钉死在另一服务端 $_pinned，与本次 --server $SERVER 不一致；请改用 FIRST_DIAG_STATE_DIR 私有状态目录或先 down 清理"
+        die "回放 feeder（pid $(cat "$FEEDER_PID_FILE")）钉死在另一服务端 ${_pinned}，与本次 --server $SERVER 不一致；请改用 FIRST_DIAG_STATE_DIR 私有状态目录或先 down 清理"
     fi
 }
 start_feeder() {
