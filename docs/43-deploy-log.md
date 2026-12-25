@@ -2196,3 +2196,17 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 验收：`/version=deca7b5`，2/2 Pod Running；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；`/api/v2/ai/health` status=ok、commit=85f1157；前端入口 `assets/index-f18ca444.js`；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0。
 
 
+
+## 2026-12-25 拉取最新 main 并发布全组件（service 644bea6 / agent d99c183 / frontend c3ec964 / ai 2fe0e92）
+
+- 同步：manage-service `deca7b5` → `644bea6`（23 提交：配置严格解码 #147、YAML 键面对齐 #148、告警行为开关入配置面 #149、验证窗锚定 #117 等）；ai-service `85f1157` → `2fe0e92`（11 提交：配置严格解码与 fail-fast、死键清理、SSE Last-Event-ID 续传、评测夹具扩至 30 类等）；manage-frontend `49b5504` → `c3ec964`（13 提交：告警详情处理效果验证 #29、只读下钻关联诊断、诊断任务已取消标签修复等）；manage-agent `59d0e7f` → `d99c183`（12 提交：插件仓升至 v0.2.0、gofmt 格式化、CI 证照/漂移门禁与文档清理，无运行时功能变更）；部署仓 `734ed01` → `23dc8a3`；新增构建依赖 manage-plugins `v0.2.0`（`../manage-plugins`）。
+- 升级前预检：现网 YAML 过不了新版严格解码——`ai-service-config` 的 `auth.token_ttl_hours`、`manage-service-config` 的 `agent_tcp:`。先快照到 `.deploy-state/43-upgrade-20261225/`（ConfigMap/Deployment/DaemonSet/StatefulSet/Pod 列表），再只删除该死键，两仓 `TestLiveYAMLStrict` 均通过。踩坑：`release-ai-service.sh` Step 4 的 `kubectl apply -f k8s/base/ai-service.yaml` 会连带把仓库基线 ConfigMap 覆盖回现网，重新带回 `auth.token_ttl_hours`，导致首个新 Pod CrashLoop；已立即重新删键并删除该 Pod 重新拉起。比对 apply 前后 Deployment 环境变量零差异。
+- 验证：manage-service、ai-service、manage-agent 全量 `go test -count=1 ./...`（GOTOOLCHAIN=auto）通过；前端 `npm ci` 后 `npm run typecheck` 通过，`npm run test` 817/818 通过，唯一失败为新增 `AlertVerification.test.ts` 的时间炸弹用例（硬编码 `verify_at=2026-12-25T10:10:00Z`，当前时刻已过验证窗，组件按逻辑渲染「即将出结果」而非「分钟后出结果」），非功能回归。
+- 构建网络受限：本机容器访问 Docker Hub 与 `cdn.alpinelinux.org/dl-cdn` 超时，`release-service.sh` 直接 docker build 失败在 `apk add`。处理：基础镜像改由 `docker.m.daocloud.io` 拉取（alpine:3.25 digest `deacde40…` 与 Dockerfile.service 钉版一致；nginx:1.31.11-alpine digest `25a0ee12…` 与 Dockerfile.frontend 钉版一致），构建 layer 临时把 apk 源切到 `mirrors.aliyun.com` 并在装完后恢复 `/etc/apk/repositories`；agent 用 `tuxbuddy/agent-builder:1.27` 派生镜像（从 bash:5 拷入 bash + libncursesw 以便执行插件 build.sh）在干净 `git archive` 树编译主程序（0.6.0 / d99c183）与 manage-plugins v0.2.0 全部 10 插件，复用 Lynis 3.1.7。
+- 发布：备份 `.deploy-state/*-before-{644bea6,2fe0e92,c3ec964,d99c183}.json` 与四份镜像 `*-image-before-*.tgz`。
+  - manage-service `644bea6`：image config `sha256:5b776f58…`、Pod imageID `sha256:5faaea5d…`；`service-release.json` 手工补回 `database=postgres` / `db_service=manage-postgres`。
+  - ai-service `0.3.0+2fe0e92`：image config `sha256:ab53bbf6…`，`/api/v2/ai/health` status=ok、commit=2fe0e92。
+  - manage-frontend `c3ec964`：image config `sha256:d324c80c…`，线上入口 `assets/index-229abcff.js`、标记 chunk `ChatToastHost-f30f28cb.js`。
+  - manage-agent `d99c183`（0.6.0）：image config `sha256:0f051220…`，三节点 Pod 同 imageID `sha256:23ae34bd…`，`manage-agent -version` = 0.6.0 (commit: d99c183)。
+- 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；`:30897/version=644bea6`；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 `agent_version=0.6.0`（status=allowed）；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；前端入口 `assets/index-229abcff.js`；守卫日志三组件均 ok、failures=0；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0。
+- 边界：未应用仓库里 manage-service/manage-redis 改 StatefulSet + per-replica PVC（issue deploy#28 存量切换需预灌旧 `manage-data` 与真机演练，43 保持现有 Deployment 拓扑）及 manage-agent 清单清理（线上 DS 保留 migrate-legacy-state init 与 OCM_HOST_ROOT 等现场配置），本次仅做镜像滚动。
