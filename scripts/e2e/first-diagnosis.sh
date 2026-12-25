@@ -424,11 +424,14 @@ ensure_verification() {
             return
         fi
     fi
-    # 按 case_ref 兜底找（上次会话建过但状态文件丢失）。
+    # 按 case_ref 兜底找（上次会话建过但状态文件丢失）。_want 先在 shell 里
+    # 拼好再进 python（"'"$_want"'" 展开段；此前把 $_role 留在重开的单引号
+    # 段里不展开，case_ref 永不命中 → 重跑重复建任务，复跑实证）。
+    local _want="${CASE_REF_PREFIX}${_role}"
     _task_id="$(api GET "/api/v1/projects/$PROJECT_ID/verification-tasks?page=1&page_size=100" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-want = "'"$CASE_REF_PREFIX"'$_role"
+want = "'"$_want"'"
 hit = [t["id"] for t in (d.get("data") or {}).get("list") or [] if t.get("case_ref") == want]
 print(hit[0] if hit else "")')"
     if [ -n "$_task_id" ]; then
