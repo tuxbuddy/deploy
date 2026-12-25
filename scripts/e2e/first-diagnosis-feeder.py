@@ -206,9 +206,16 @@ def main():
         ts = int(time.time())
         # 每 tick 重读 state：up 重跑可能轮换接入令牌（注册即作废旧令牌），
         # feeder 必须取到新令牌（首跑实证：旧令牌 401 导致数据断流）。
+        # server 在启动时钉死：重载发现 server 变化 = 状态目录被另一轮演示
+        # 复用/覆盖，立即报错退出，绝不把回放数据喂给别的服务端（可被劫持）。
         try:
             state = load_state(state_dir)
-            server = state["server"].rstrip("/")
+            reloaded = str(state.get("server", "")).rstrip("/")
+            if reloaded and reloaded != server:
+                log("FATAL: state server changed %s -> %s; state dir was "
+                    "overwritten by another run, refusing to feed the wrong "
+                    "server, exiting" % (server, reloaded))
+                return 3
         except (OSError, ValueError) as exc:
             log("state reload error: %s" % exc)
         # C 停报检测（验证任务 running = 基线已采）

@@ -118,7 +118,11 @@ ADMIN_USER="${FIRST_DIAG_ADMIN_USER:-admin}"
 ADMIN_PASSWORD="${FIRST_DIAG_ADMIN_PASSWORD:-}"
 ADMIN_TOKEN="${FIRST_DIAG_ADMIN_TOKEN:-}"
 
-STATE_DIR="${FIRST_DIAG_STATE_DIR:-/tmp/manage-first-diagnosis}"
+# 状态目录按 --server 派生（sha256 前 8 位）：同一台机器对不同服务端并行跑
+# 各自隔离，杜绝共享固定目录被另一轮 up 覆盖 state/劫持 feeder（实跑教训，
+# deploy#33）。FIRST_DIAG_STATE_DIR 显式指定时原样使用。
+SERVER_TAG="$(printf '%s' "$SERVER" | python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:8])')"
+STATE_DIR="${FIRST_DIAG_STATE_DIR:-${TMPDIR:-/tmp}/manage-first-diagnosis-$SERVER_TAG}"
 STATE_FILE="$STATE_DIR/state.json"
 FLAGS_DIR="$STATE_DIR/flags"
 FEEDER_PID_FILE="$STATE_DIR/feeder.pid"
@@ -258,6 +262,12 @@ feeder_alive() {
 }
 start_feeder() {
     if feeder_alive; then
+        # 必须校验该 feeder 属于同一服务端：共享/误用状态目录时，另一个演示的
+        # feeder 在这里被静默复用会导致数据喂错目标（实跑教训，deploy#33）。
+        local _state_server
+        _state_server="$(state_get server)"
+        [ -n "$_state_server" ] && [ "$_state_server" != "$SERVER" ] \
+            && die "回放 feeder（pid $(cat "$FEEDER_PID_FILE")）属于另一服务端 $_state_server，与本次 --server $SERVER 不一致；请改用 FIRST_DIAG_STATE_DIR 私有状态目录或先 down 清理"
         ok "回放 feeder 已在运行（pid $(cat "$FEEDER_PID_FILE")），跳过重复启动"
         return
     fi
@@ -277,20 +287,30 @@ start_feeder() {
 stop_feeder() {
     if feeder_alive; then
         flag_set stop
-        local _pid
+        local _pid _cmd
         _pid="$(cat "$FEEDER_PID_FILE")"
-        for _ in $(seq 1 10); do
-            kill -0 "$_pid" 2>/dev/null || break
-            sleep 1
-        done
-        kill "$_pid" 2>/dev/null || true
-        ok "回放 feeder 已停止（pid ${_pid}）"
+        # 只杀自己记录的 pid，且核对 cmdline 确实带本状态目录（防 pid 复用
+        # 或跨演示误杀——pkill 按脚本名匹配会杀掉其他服务端的 feeder）。
+        _cmd="$(ps -p "$_pid" -o command= 2>/dev/null || true)"
+        case "$_cmd" in
+            *"$STATE_DIR"*)
+                for _ in $(seq 1 10); do
+                    kill -0 "$_pid" 2>/dev/null || break
+                    sleep 1
+                done
+                kill "$_pid" 2>/dev/null || true
+                ok "回放 feeder 已停止（pid ${_pid}）"
+                ;;
+            *)
+                ok "回放 feeder pid ${_pid} 的命令行不含本状态目录（${STATE_DIR}），跳过 kill：${_cmd:-进程已不存在}"
+                ;;
+        esac
     else
         ok "回放 feeder 未在运行"
     fi
     rm -f "$FEEDER_PID_FILE"
-    # 兜底：状态目录之外可能有上次会话残留的 feeder（按脚本名清理）。
-    pkill -f "first-diagnosis-feeder.py" 2>/dev/null || true
+    # 兜底只按「脚本 + 本状态目录」精确匹配（不含其他演示的状态目录）。
+    pkill -f "first-diagnosis-feeder.py --state ${STATE_DIR}" 2>/dev/null || true
 }
 
 # ---- 资源幂等创建 ----
@@ -538,7 +558,19 @@ d['replay'] = {'tick_sec': $TICK_SEC, 'heartbeat_every': $(( HEARTBEAT_SEC / TIC
   'tags': {'source': 'first-diagnosis-replay', 'dataset': '$FAULT_CLASS'}}"
     echo "== 4. 启动回放 feeder（回放声明：数据为标明来源的脱敏回放，非现场实测）=="
     start_feeder
-    wait_alerts_firing || true
+    # 等告警触发是 up 的完成里程碑：超时 = up 未达成目标，按失败退出（非零），
+    # 不静默带着「0 条告警」的状态把后续步骤当成功——排查线索：feeder 日志
+    # （$STATE_DIR/feeder.log）、规则评估周期（ALERT_EVAL_INTERVAL_SEC）与
+    # 节点准入状态（instances 列表 installed/allowed）。
+    if ! wait_alerts_firing; then
+        cat >&2 <<EOF
+
+告警触发超时——up 以失败退出（资源已创建，保留现场以便排查）。排查线索：
+  feeder 日志 $STATE_DIR/feeder.log；评估周期 ALERT_EVAL_INTERVAL_SEC；
+  确认服务端时间与样本 ts 无大幅漂移。清理：bash $0 down
+EOF
+        exit 1
+    fi
     cat <<EOF
 
 示例已就绪。下一步（约 10 分钟内看到结论）：
