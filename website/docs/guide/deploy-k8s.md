@@ -24,8 +24,8 @@
 
 43 线上配置已固化到 `k8s/base`：PostgreSQL（`manage-postgres.yaml`）+ Redis + Zeus OIDC + `tuxbuddy-zeus-ca` 卷 + `hostAliases`；`manage-service` 为 2 副本 StatefulSet（issue deploy#28：每副本独立 local-path PVC + 副本 required 反亲和 + PDB，滚动按序替换保持可用数不下降），PG/Redis 均为独立 StatefulSet 且与 service 副本反亲和打散。应用前先运行 `python3 scripts/ci/check-k3s43.py`（需要 kubectl 和 PyYAML，仅在本地渲染）；`k8s/overlays/k3s43` 保留为等价渲染入口（仅引用 base）。
 
-- 43 环境的两个 manage-service 副本共用 PostgreSQL 和 `manage-secrets/AUTH_JWT_SECRET`。在 `manage` 命名空间准备 `manage-postgres-secret`，其中 `POSTGRES_USER`、`POSTGRES_DB` 均为 `manage`，`POSTGRES_PASSWORD` 为数据库口令。清单不迁移 SQLite 数据，已有环境应先核对数据库及备份。
-- 在现有 `manage-secrets` 中提供 `AUTH_OIDC_CLIENT_SECRET`。ConfigMap `zeus-ca` 的 `ca.crt` 为 Zeus 的 CA 证书链，只放公有证书。切换前核对现场的对象名、键名、TLS 入口及 DNS。该配置复用现有 HTTPS 入口，不管理 Ingress 或集群路由。
+- 两个 manage-service 副本共用 PostgreSQL 和 `manage-secrets/AUTH_JWT_SECRET`。在 `manage` 命名空间准备 `manage-postgres-secret`，其中 `POSTGRES_USER`、`POSTGRES_DB` 均为 `manage`，`POSTGRES_PASSWORD` 为数据库口令。清单不迁移 SQLite 数据，已有环境应先核对数据库及备份。
+- 在现有 `manage-secrets` 中提供 `AUTH_OIDC_CLIENT_SECRET`。ConfigMap `tuxbuddy-zeus-ca` 的 `ca.crt` 为 Zeus 的 CA 证书链，只放公有证书（卷挂载到 `/etc/zeus-ca`）；`hostAliases` 将 `zeus.10.60.226.44.nip.io` 指向 `10.60.226.44`。切换前核对现场的对象名、键名、TLS 入口及 DNS。该配置复用现有 HTTPS 入口，不管理 Ingress 或集群路由。
 - 前端使用 Cookie 构建。Zeus 客户端 `tuxbuddy-manage` 需登记 `https://manage.10.60.226.44.nip.io` 下的登录和退出回调 `/api/v1/auth/oidc/callback`、`/api/v1/auth/oidc/logout/callback`。仅在 Zeus 可以投递时登记后端通知 `/api/v1/auth/oidc/backchannel-logout`。只有登记的 HTTPS 入口展示 SSO，NodePort 本地口令登录仍可用。
 - `manage-service` 为 StatefulSet，每副本独立 PVC（`data-manage-service-0/1`，local-path 20Gi），副本被 required 反亲和拆到不同节点；`/data`（物料/发布树/AI 附件）不再跨副本共享，跨副本一致读需 RWX 共享存储或对象存储（issue deploy#28 建议 1，真机验证待 20 集群演练）。local-path 的 PV 钉在首挂节点，节点故障后对应副本 PVC 无法跨节点迁移，恢复走备份/人工重绑。PostgreSQL 也是单副本。跨节点高可用需另行安排共享存储和数据库容灾。
 
@@ -138,6 +138,16 @@ helm -n manage test manage          # 冒烟：控制面 /health + 控制台首�
 ```
 
 - 只改配置不动镜像时同样 `helm upgrade`；ConfigMap 更新后 service 容器需重启才重载，`helm upgrade` 不自动重启挂载 ConfigMap 的 Pod，可 `kubectl -n manage rollout restart deploy`。
+- **跨「配置严格解码」版本升级前先自检现网 YAML**（manage-service 自 #147、ai-service 自 #29 起，未知键直接拒绝启动）。各环境早先落盘的配置可能还带着旧版静默忽略的历史死键——20 环境实测：manage-service 的 `agent_tcp:` 段、ai-service 的 `auth.token_ttl_hours`，不先删掉新版起不来。把实际挂载的文件过一遍新版加载器：
+
+  ```bash
+  kubectl -n manage get cm manage-service-config -o jsonpath='{.data.config\.yaml}' > /tmp/live-service.yaml
+  (cd ../manage-service && LIVE_YAML_PATH=/tmp/live-service.yaml GOWORK=off go test ./internal/conf -run TestLiveYAMLStrict)
+  kubectl -n manage get cm ai-service-config -o jsonpath='{.data.config\.yaml}' > /tmp/live-ai.yaml
+  (cd ../ai-service && LIVE_YAML_PATH=/tmp/live-ai.yaml GOWORK=off go test ./internal/conf -run TestLiveYAMLStrict)
+  ```
+
+  报「未知配置键」就按提示删掉对应键段，再 `helm upgrade`；只改 ConfigMap 不影响运行中的旧 Pod。回滚到不认识新键段的旧版本前，同样反向检查一遍。
 - 回滚：`helm -n manage history manage` → `helm -n manage rollback manage <版本号>`（数据库 schema 迁移不可自动回退，回滚只回滚程序版本）。
 - 卸载：`helm -n manage uninstall manage`（数据 PVC 按 `resource-policy: keep` 保留，需手动删除）。
 

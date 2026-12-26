@@ -14,8 +14,9 @@
 | Ark 入口 | `https://ark.10.10.10.20.nip.io:30743/`（Traefik NodePort 30743，自签证书由 cert-manager 签发） |
 | Zeus issuer | `https://zeus.10.10.10.20.nip.io:30743`，两应用都使用 `hostAliases` 和 `SSL_CERT_FILE`。配置见[单点登录手册](20-zeus-sso.md) |
 | 镜像仓库 | Harbor `10.10.10.253:50080/tuxbuddy/*`（HTTP；daemon 已配 insecure-registries） |
-| 数据 | manage: SQLite `/data/app.db`（PVC `manage-data`）；Ark: SQLite `/app/data/ark.db`（PVC `ark-data` 2Gi，单副本 Recreate） |
+| 数据 | manage: SQLite `/data/app.db`（PVC `manage-data-64gi`，2026-12-25 时库 8.4 GB；旧 `manage-data` 20Gi 仍在但未挂载）；Ark: SQLite `/app/data/ark.db`（PVC `ark-data` 2Gi，单副本 Recreate） |
 | 部门 / 环境 / 主机 | 平台运维部（id 1）下的 `k3s20`（id 1）有 7 台实机。应用研发部（id 3）下的研发联调（id 4）无主机 |
+| 节点 Agent | 7 台 `0.5.0`。宿主机使用 `/opt/manage-agent-20`，指标只监听 `127.0.0.1:19720`。见[隔离配置与复查](https://github.com/tuxbuddy/deploy/blob/main/k8s/examples/agent-20/README.md) |
 | Ark 同步 | `ARK_MANAGE_SOURCE=prod-home`、`ARK_SYNC_INTERVAL=5m`、`ARK_CONTEXT_PROJECTS=1` |
 | 归属摘要开关 | manage-service `ARK_CONTEXT_URL=http://ark.ark.svc.cluster.local`、`ARK_CONTEXT_SOURCE=prod-home`；两端 `ARK_CONTEXT_TOKEN` 分别引用各自命名空间的 Secret `ark-context-v1`（键 `token`） |
 | Ark 部门授权与退出 | `ARK_AUTHORIZATION=manage`，两侧分别引用所在命名空间的 `ark-access-v1`，键为 `access-token` 和 `logout-key` |
@@ -124,7 +125,109 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
 - 从两站分别发起统一退出，另一标签页刷新身份后退出，旧 Cookie 均返回 401，重新进入需在 Zeus 登录。四个演示账号保留供试用，口令仅在本机受限文件中交付。
 - 从真实主机进入「带入 AI 诊断」，登录后读取 `/api/v2/ai/models` 返回 200，模型列表为空。用浏览器拦截模型请求并在本机返回模拟流，确认发送前重新读取 Ark 归属，摘要包含环境和应用名，不含联系人。切换到应用研发部后，新消息不携带原主机、告警或会话标识。未调用外部推理服务。
 
+## 2026-12-23 逐台隔离 20 的 Agent
+
+本次保留 Agent `0.5.0`（`639e9c2`）和原有镜像摘要，只调整 20 的工作目录与指标监听。原先 6 台节点同时运行另一套 systemd Agent，写入同一个宿主目录。其中一台已由宿主服务占用 `127.0.0.1:19714`。
+
+- 将各节点自己的身份、插件、清单和运行配置放入 `/opt/manage-agent-20`。每台校验 31 个文件，未复用数据库、队列、缓存和套接字。保留原目录、原配置 Secret 与宿主服务。
+- 在 `manage-agent-config-env20` 增加 `metrics.listen`。主容器和 `prepare` 内仍使用 `/opt/manage-agent`，去掉旧目录迁移步骤。部署参数和只读检查见[20 专用示例](https://github.com/tuxbuddy/deploy/blob/main/k8s/examples/agent-20/README.md)。
+- 使用 `OnDelete` 依次替换 7 个 Pod。每台核对新心跳、核心指标、插件上报、主机身份、归属和原服务后再继续。最后恢复 `RollingUpdate`，`maxUnavailable` 为 1。7 台全部就绪，无新容器重启。
+- Manage 的 Agent ID、UUID、注册时间和 Ark 的 CI 主键、应用归属全部保留。Ark 自动同步后，使用只读账号从 Manage 进入 Ark 再返回，确认同一主机、一次登录与统一退出。
+- 6 个宿主服务均保留原 PID 和启动时间。原先误连 20 的 4 条插件连接随旧 Pod 退出而断开。旧目录下的套接字路径此前已被 20 占用，宿主服务如需恢复新插件接入，应另行安排维护并先核对该环境身份。未重启宿主服务。
+
+## 2026-12-23 全组件升级最新 main + 标准 OIDC/Back-Channel 退出
+
+- 升级内容：TuxBuddy 五个组件全部升至最新 main（manage-service `705a90a`、manage-frontend `49b5504`、ai-service `85f1157`、ark `18df447`、manage-agent `740eb31`），zeus `sso` 升至 auth-edge `286a968`（`v0.58.0-id-286a968`）以启用标准 RP-Initiated Logout 与内网 back-channel 投递。
+- 镜像（linux/arm64，Harbor tag → digest）：
+  - `tuxbuddy/manage-service:release-705a90a` → `sha256:9a81c88d47c1e4607a72fe78c60e5eb6c7314ca86aaf127c1d69f02db33ae94c`（config `sha256:e045ff68…`）
+  - `tuxbuddy/manage-frontend:release-49b5504` → `sha256:6f967883b384cbe19a5bb5ec27098e5d7b14ed6c6c5d6222b8d1f428235e65e3`（入口 `assets/index-5f5078a5.js`）
+  - `tuxbuddy/ai-service:release-85f1157` → `sha256:a8b74291b3c4fcc0141499234991ce246d83a29e3d2ff499d4c4a0418067667c`
+  - `tuxbuddy/ark:release-18df447` → `sha256:7c9328aeabd87c621f69cb3189f5f7e0d63be36274cde70645dfab2e984a7c2d`（config `sha256:1f632adc…`）
+  - `tuxbuddy/manage-agent:release-740eb31` → `sha256:0713e4838cc3fb87c6785e7c92e0d9e6a260727cd15a75882e7b473ca83dabfe`（config `sha256:f5c37f3c…`，主容器与 prepare 同一摘要）
+  - `enjoydream-dev/sso:v0.58.0-id-286a968` → `sha256:5a80b560484422e26687c4e2bb059c0362fab3d80570e217668c901238948e43`
+- 配置变更：
+  - `zeus/sso-bootstrap`（config-prod.yaml）：`sso.oidc.backchannel_allow_private: true`；`tuxbuddy-manage` / `tuxbuddy-ark` 各增加 `backchannel_logout_uris` → `https://<app>.10.10.10.20.nip.io:30743/api/v1/auth/oidc/backchannel-logout`。
+  - 新建 `zeus/apps-trust` ConfigMap（`manage-tls` + `ark-tls` 的 `tls.crt` 合并为 `apps.crt`）；`zeus/sso` Deployment 增加 hostAliases（`manage.10.10.10.20.nip.io`、`ark.10.10.10.20.nip.io` → `10.10.10.20`）、挂载 `/app/apps-trust/apps.crt` 与 `SSL_CERT_FILE`。
+  - `manage-service` 移除 `ARK_LOGOUT_KEY`、`ARK_CONSOLE_ORIGIN`；`ark` 移除 `ARK_LOGOUT_KEY`（自研 peer 退出票据已从代码移除，改走标准 back-channel）。
+- 升级前快照：本机 `.deploy-20/upgrade-20261223/`（各 Deployment/CM JSON、`ark-before.db` 184320 字节，`PRAGMA integrity_check`=ok）；旧镜像摘要见各 JSON（manage-service `6c1c131e…`、manage-frontend `6e6e4702…`、ai-service `38223795…`、ark `a0e4db33…`、manage-agent `ed1d1ac2…`、sso `eba1a98a…`）。
+- 过程：先更新 `sso-bootstrap`/`apps-trust` 并滚动 `zeus/sso`（2/2 就绪）；再依次 `manage-service`（Recreate，约 18s）、`ark`（1/1，`host sync complete unchanged=7`）、`manage-frontend`、`ai-service`、`manage-agent` DaemonSet（7/7）。
+  - 注意：`rpi5-021` 上 kubelet 拉取新 agent 镜像卡在 containerd 传输层（节点到 Harbor 的 curl/直连正常、其他 6 节点 5s 内拉取成功）。处理：在故障节点 `docker save` 镜像经 `ctr -n k8s.io images import` 导入后强制删除卡住 Pod，Pod 从本地镜像启动成功，DaemonSet 随后完成其余节点滚动；节点本身健康（Ready，etcd voter），未重启 k3s。后续若该节点再遇拉取卡顿优先按此方式预热镜像。
+- 验证：
+  - `manage-service /version` = `705a90a`；`/health` ok；`manage-agent -v` = `740eb31`（7 Pod 同 imageID）；前端入口 `assets/index-5f5078a5.js`；`/api/v1/auth/oidc/status` enabled=true。
+  - 浏览器 E2E（Chrome，账号 `tux20-ops`）：Manage 统一身份登录成功（新服务端严格 discovery 校验 + UserInfo sub 核对）；Ark 经 SSO 复用免二次口令；Manage 发起统一退出 → 自动提交 POST 表单（`id_token_hint` 不进 URL）→ Zeus endsession → back-channel 投递 → 两站 `/api/v1/auth/me` 均 401；重新登录后从 Ark 发起退出 → `/api/v1/auth/oidc/logout/start` 表单页 → 两站均 401。
+  - `zeus/sso` 日志无 back-channel 投递失败；`manage-service` 仅有既有 slow SQL WARN（DB 体积），无 ERROR/panic。
+
+## 2026-12-23 zeus 其余六服务升级最新 + manage-service 跟进 c19af1c
+
+- zeus 栈补齐到各子仓最新 main：user/iam `f1a1895`、passport `286a968`、media `45aae22`、task `710763a`、fe `0b5cc40`（此前 20 现网分别为 `b090c467` / `2c5b7337` / `514c2328` / `be32bb1c` / `6e5b0f8e`）。镜像（linux/arm64，Harbor tag → digest）：
+  - `enjoydream-dev/user:v0.59.0-id-f1a1895` → `sha256:8a19dbd1b737bd6d26bb239027988526c3107df805d3dc339c1223ec27a3abc7`
+  - `enjoydream-dev/iam:v0.59.0-id-f1a1895` → `sha256:c604d760cbda4b4446788144b06da5818a4c2acdf7642cc9887c0524c9606f37`
+  - `enjoydream-dev/passport:v0.59.0-id-286a968` → `sha256:ec075bce3b03be33b8f5846a2f700810d762184079f99e0c3414282d4e383266`
+  - `enjoydream-dev/media:v0.59.0-id-45aae22` → `sha256:34adbdbe3e5011c76ed0d04915e9bd3622d0b029d9306290cb7e96f3d5627073`
+  - `enjoydream-dev/task:v0.59.0-id-710763a` → `sha256:10a5c55e0654fad5fff89416f5e6b44dfad27cb0efafc2a3987810dbc0132cd7`
+  - `enjoydream-dev/fe:v0.59.0-id-0b5cc40` → `sha256:d4e4558f2fe483bed239c0606fc807c64994fc26dc673e229fc90d592416bf06`
+- 配置：新 user 版本把身份功能从 env 迁到 YAML（不再读取 `ZEUS_IDENTITY_EVENTS`）。`zeus/user-bootstrap` 的 `config-prod.yaml` 追加 `identity: { events: true }`，user Deployment 移除 `ZEUS_IDENTITY_EVENTS`；其余服务配置兼容（新版配置校验放行现网 config-prod.yaml，冒烟至 DB 连接阶段；各仓无新增迁移文件）。
+- 顺序：user → iam → passport → media → task → fe，均按 digest 滚动；media 首次 `rollout status` 超时后补查已 1/1 就绪，全部 Pod READY、0 重启。
+- manage-service（并行会话提交的 `c19af1c` upstream 超限修复）：20 环境同步升级 `release-c19af1c` → `sha256:542cf354aabbcd9f7f27290080b5233c076aa34f8c8132f35bccaeaebb3e82de`，`/version=c19af1c`。
+- 验收：浏览器 E2E（`tux20-ops`）复跑通过：Manage OIDC 登录（UserInfo 核对）、Ark SSO 复用、Manage/Ark 两方向统一退出后两站均 401；`GET /api/v1/user/info` 返回 `identity.events=true`（其余身份功能保持关闭）；各服务近 5 分钟无 ERROR/panic（task 启动首拨 DB refused 为既有瞬时重试）；升级前 Deployment/CM 快照在 `.deploy-20/upgrade-20261223/zeus/`。
+
+## 2026-12-23 移除 OIDC/SSO 兼容回退 + 五轮深度优化上线
+
+- 代码（均已推送远端 main）：manage-service `1eb4930`、ark `a74ecbc`、auth-edge `e0dbce1`（zeus sso）、TuxBuddy 文档 `d8307b1`。
+- 移除的兼容逻辑：登录/登出 state Cookie 的旧固定名读取与清理；state 缺少 redirect_uri 回落静态配置；OIDC 会话无 id_token 时向 Zeus 回退提交 `client_id`（改为仅本地登出回登录页，Manage/Ark 一致）；back-channel 裸 body 回退（只收 RFC 表单字段）；`Service.OIDCCallback` 旧包装（测试改调 `OIDCCallbackResult`）。
+- 优化轮次：
+  1. state Cookie / 会话 id_token 的 AES-256-GCM 在 NewService 构造期派生一次并缓存（不再每次 SHA-256+AES 初始化），AAD 预计算。
+  2. `oidcStack` discovery 单飞合并（并发首次登录只拉一次，等待方可按 ctx 取消，单方取消不毒化其他等待者）+ 独立超时上下文。
+  3. 统一 OIDC HTTP 客户端连接池（HTTP/2、MaxIdleConnsPerHost=8）；discovery 端点校验改有序切片确定性报错。
+  4. UserInfo 响应硬上限（1MiB+1 判超限）；`OIDCEnabled` 的 openid scope 检查零分配；back-channel 过期 jti 清理按分钟节流。
+  5. back-channel token 的 `typ` 改为验签后从 header 读取（去掉验签前重复 base64/JSON 解析）；OIDC JIT 建户改用非 bcrypt 哨兵占位哈希（省去每次建户 bcrypt 成本，且本地口令登录快速拒绝该账号）。
+  6. ark：登出会话吊销由 SELECT+IN DELETE 合并为单条 DELETE；OIDC HTTP 客户端连接池调优。
+  7. zeus：`fanoutBackchannelLogout` 整段准备（RPC 查询 client）移出请求协程到后台，并行查询（限并发 4）、顺序签名（避免并发 RSA 私钥惰性预计算竞争），显著降低登出响应延迟。
+- 验证：manage-service `go test ./...`、`go vet ./...`、auth/parity `-race` 通过；新增 discovery 单飞并发测试、无兼容回归测试（旧固定 Cookie 拒绝 / 裸 body 400）；基准：OIDC state seal+open 1597 ns/op（10 allocs）、会话 id_token seal+open 590 ns/op（10 allocs）。ark/zeus 相关包 `go test`、`-race`、`go vet` 通过。
+- 镜像（linux/arm64，Harbor → digest）：
+  - `tuxbuddy/manage-service:release-1eb4930` → `sha256:fb85fa58e766244a4dd3a09f4485d2e157fc41e53d2ac3393c68a0656035cd89`（`/version=1eb4930`）
+  - `tuxbuddy/ark:release-a74ecbc` → `sha256:860918d629fe8e096eec156ba6dc22254802d73d3502c73d5373d241451e8f5f`
+  - `enjoydream-dev/sso:v0.59.0-id-e0dbce1` → `sha256:769b88fa19641f643e37ef8ccfd7624fa49c502e7e1ebad1610516d6d98cd1c5`
+- 部署与验收：三个 Deployment 按 digest 滚动升级并全部就绪（manage-service 1/1、ark 1/1、sso 2/2）；浏览器 E2E（`tux20-ops`）通过：Manage OIDC 登录、Ark SSO 复用、Manage 发起统一退出与 Ark 发起统一退出后两站均 401；升级前快照 `.deploy-20/optimize-20261223/`。
+
+## 2026-12-24 旧 OIDC 会话统一退出验证 + 登出表单 CSP 修复
+
+- 验证场景：Chrome 以 `tux20-ops` 登录后，在 manage-service Pod 内用临时 sqlite 探测工具清空该会话的 `oidc_id_token`（模拟升级前旧 OIDC 会话，source=oidc / id_token 空），随后逐项验证。
+  1. 旧会话访问 `/api/v1/auth/oidc/logout`：返回 302 `Location: /#/manage/login`，全程未请求 Zeus endsession，会话行删除，`/api/v1/auth/me` 401。
+  2. 再点统一身份登录：不经 Zeus 密码页直接回控制台（Zeus SSO 会话保留），新会话重新写入加密 id_token。
+  3. 新会话统一退出：返回 200 自动提交 POST 表单（`id_token_hint`/`post_logout_redirect_uri`/`state`，无 `client_id`），浏览器 POST Zeus endsession → 302 回 `/api/v1/auth/oidc/logout/callback` → 302 回 `/#/manage/login`，`/me` 401；随后再点统一身份登录出现 Zeus 密码页（endsession 已销毁 SSO 会话）。
+- 验证中发现并修复：自动提交表单页的 CSP `form-action` 只写了 Zeus endsession 源，Chrome 按 CSP 规范会校验表单提交重定向链的每一跳，endsession 302 回本站 callback 时被拦截（POST 已到 Zeus 并销毁会话，但浏览器停在表单页）。修复为 `form-action 'self' <IdP origin>`（含回归测试），manage-service `c863e20` 已推送并上线。
+- 修复镜像：`tuxbuddy/manage-service:release-c863e20` → `sha256:084030681c934be76838fc52b10b455ce4f2854d1064d123fe234d4d43515c44`；20 环境 manage-service 1/1 就绪，`/version=c863e20`。
+
+## 2026-12-25 manage 套件升级最新 main + 严格配置解码前置整理
+
+- 升级内容：manage-service `b199e12`（配置严格解码 #147、YAML 键面对齐 #148、告警行为开关入配置面 #149、验证窗锚定 #117）、ai-service `de160c9`、manage-frontend `c3ec964`（Element Plus 迁移批次）。manage-agent 保持 `release-740eb31`：其后只有 CI / 文档 / 插件仓拆分提交，无运行时变更。
+- **升级前实测到两处阻断**。新版对配置文件严格解码，未知键直接拒绝启动（旧版静默忽略，所以一直没暴露）：
+  - `manage-service-config` 的 `config.yaml` 仍带历史死键段 `agent_tcp:` → `config: 未知配置键 "agent_tcp"`；
+  - `ai-service-config` 的 `config.yaml` 仍带 `auth.token_ttl_hours`。
+
+  处理：两个 ConfigMap 只删除对应键段（其余内容逐字节不变），对运行中的旧 Pod 无影响，然后再滚动镜像。预检命令已入库：`LIVE_YAML_PATH=<现网 yaml> GOWORK=off go test ./internal/conf -run TestLiveYAMLStrict`（manage-service 与 ai-service 同名，默认跳过）。
+- 镜像（linux/arm64，Harbor tag → digest）。本机当日 Docker 与 HTTP Harbor 不通、Docker Hub 不可达、ghcr 只有发版 tag，没有走 Docker 构建推送：纯 Go 服务本机交叉编译后经 Registry v2 API 在现网镜像上追加「二进制层」；前端用 `git archive` 导出后隔离构建 dist，追加覆盖层。上线前均在本地容器冒烟（新二进制 + 去死键后的现网配置）。
+  - `tuxbuddy/manage-service:release-b199e12` → `sha256:e7cde2c308acaa989aed71108094d0befd761810b3369c648b5acbc4237a161c`（`/version=v0.6.0-19-gb199e12`）
+  - `tuxbuddy/ai-service:release-de160c9` → `sha256:bccf905c54b5505083b373a04e84c5510a574af8981a64bc42802c247c89a463`
+  - `tuxbuddy/manage-frontend:release-c3ec964` → `sha256:fc238189e82a0fc48424a27cf8f81120bcfdc3eea7b1401957e70c4902ac5634`（入口 `assets/index-d9fea9ee.js`）
+- 升级前快照：本机 `deploy/.deploy-state/20-upgrade-20261225/`（Deployment / DaemonSet / ConfigMap / Service / PVC / Secret 的 JSON 与 Pod 列表）。旧 digest：manage-service `c9bb2ee1…`（`v0.6.0-dev.1af722d`）、ai-service `a8b74291…`、manage-frontend `6f967883…`。
+- SQLite 在线备份：`VACUUM INTO /data/backups/app-pre-b199e12-20261225.db`（源库 8.4 GB + 0.5 GB WAL；写入 6 分 10 秒，7 807 213 568 字节）。在独立临时 Pod 里只读挂载 PVC 校验，`integrity_check=ok`（15 分钟）。文件留在 PVC 上，确认不需要回退后删除以释放 7.8 GB。本次升级没有 schema 迁移。
+- 过程：`manage-service`（Recreate，17 秒就绪，启动迁移不足 1 秒）→ `ai-service`（16 秒）→ `manage-frontend`（14 秒）。前端第一个镜像用 `.wh.<dir>` 目录 whiteout，containerd 不识别，旧哈希资源残留在 Pod 里；改为不透明 whiteout（新目录内 `.wh..wh..opq`）重做层并重滚。`manage-nginx` ConfigMap 与仓库 `nginx/manage-console.conf` 一致，未改动。
+- 验证：
+  - `/version`、`/health`、登录、`/api/v1/auth/me`、部门列表正常；7 台 Agent（`740eb31`）全部在线、心跳更新。manage-service 日志 0 条 ERROR，6 条 WARN 均为既有配置提示（CORS_ALLOW_ORIGINS / METRICS_TOKEN / AGENT_ONETIME_TOKEN_ONLY / REPOSITORY_SIGNING_KEY_FILE / AGENT_HTTP_LISTEN_ADDR 各 1 条，slow SQL 1 条）。
+  - 控制台交付：首页 200；HTML 不缓存；哈希资源 `immutable` 长缓存且 gzip_static 生效（215 KB → 73 KB）；旧哈希资源 404；SPA 路由回退 200；`https://manage.10.10.10.20.nip.io:30743/` 200。
+  - 浏览器（Chrome headless，admin 本地登录）遍历 22 个页面：无 console 错误、页面异常、失败请求或业务错误码。
+  - 默认关的开关以 YAML 打开实测：临时在 `config.yaml` 追加 `alert.auto_resolve: true`（严格解码接受该键），deploy#33 演示里 D 组「告警自行恢复」成立；演示结束后已移除并重启还原。
+  - deploy#33「第一次诊断」演示在该环境全流程通过（A `succeeded` / B `failed` / C `inconclusive` / D 非 `succeeded`，ID 关联核对全过），记录见 tuxbuddy/deploy#33；由此发现 manage-service#150（自动恢复把缺测当作恢复）。
+- 踩坑记录：
+  - manage-service 是 Recreate：在其 Pod 里跑的长任务会随滚动被杀（本轮 8 GB 库的 `integrity_check` 被杀了两次）。长任务改用独立临时 Pod：`nodeName: rpi4-011`、只读挂载 `manage-data-64gi`、带 `imagePullSecrets: [regcred]`（Harbor 项目私有，漏了会 ImagePullBackOff）。
+  - 注入版本串时 `git describe --tags` 会抓到 `sdk/v…` 这类非主版本 tag，要加 `--match 'v[0-9]*'`。
+  - first-diagnosis 演示的默认状态目录全机共享，同机并行跑要给 `FIRST_DIAG_STATE_DIR` 私有目录（脚本修复跟踪在 deploy#33）。
+
 ## 回滚与排查
+
+回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。
 
 回退控制台时同时核对对应的 `manage-nginx` 配置，`subPath` 挂载需重建 Pod。回退到独立授权旧镜像前，先收紧 Zeus 客户端准入或暂停 Ark 对外入口，避免开放全库访问。
 

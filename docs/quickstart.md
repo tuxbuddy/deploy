@@ -69,25 +69,37 @@ sudo CONTROL_PLANE_URL=http://<控制台主机> \
 
 ![命令助手](./images/commands.png)
 
-## 第一次诊断（可选演示，约 10 分钟）
+## 第一次诊断（可选演示）
 
 部署完成后可以在隔离示例里走完第一条完整诊断链路：告警 → 同一资源的证据 →
 显式创建验证 → 撤除示例限制 → 前后对比。场景是 **容器 CPU 配额限流而主机整体
 空闲**（稳定故障编号 `cgroup-cpu-throttling`），解释的正是「服务很慢，CPU 使用率
-却不高」。
+却不高」。演示数据为**标明来源的脱敏回放**（未启用 AI、非现场实测），只写入
+独立示例项目 `first-diagnosis-demo`，不修改已有规则或纳管节点。
 
 ```bash
 FIRST_DIAG_ADMIN_PASSWORD=<你的 ADMIN_INITIAL_PASSWORD> \
-  bash scripts/e2e/first-diagnosis.sh up        # 创建示例项目与 4 个演示节点
-bash scripts/e2e/first-diagnosis.sh status      # 查看阶段与控制台入口
+  bash scripts/e2e/first-diagnosis.sh up        # 建 4 个演示节点 + 告警规则，等告警触发
+bash scripts/e2e/first-diagnosis.sh lift        # 撤除示例限制（A 节点切健康回放）
+bash scripts/e2e/first-diagnosis.sh verify      # 自动核对四组结论 + 出 summary
+bash scripts/e2e/first-diagnosis.sh down        # 停止并清理（含中断残留）
 ```
 
-- 演示数据为**标明来源的脱敏回放**（未启用 AI、非现场实测），只写入独立示例
-  项目 `first-diagnosis-demo`，不修改已有规则或纳管节点。
-- `first-diagnosis.sh lift` 撤除示例限制（A 节点切到健康回放）；
-  `first-diagnosis.sh verify` 自动核对四组结论（改善 / 不变 / 缺测 / 告警恢复但
-  验证不成立）；`first-diagnosis.sh down` 停止并清理全部示例资源。
-- 分步操作、判读方法与清理见 [用户指南 → 第一次诊断](../website/docs/user-guide/first-diagnosis.md)。
+- 控制台操作路径：告警中心（项目 `first-diagnosis-demo`）→ 打开任一告警详情 →
+  看「同一资源」的证据：节流指标高、主机整体 CPU 与调度延迟低——这就是
+  「容器配额受限」而非「主机饱和」的证据组合；在告警详情里显式创建验证
+  （指标 / 方向 / 阈值 / 窗口由人选定）→ 运行 `lift` → 看新样本与前后对比。
+- 四个演示节点覆盖三组对照 + 一个反例：A 改善（`succeeded`）、B 保持不变
+  （`failed`）、C 缺测（`inconclusive`）、D 告警自行恢复但验证不成立——证明
+  **只凭告警恢复不得判定处理有效**（需服务端 `ALERT_AUTO_RESOLVE=true`，
+  缺省关；未开启时 verify 如实标注缺口，可手动恢复后重跑）。
+- 已安装环境实测（k8s 部署的 20 集群，两轮）：端到端 9m58s / 10m21s，
+  告警与告警详情证据在 up 开始后 1 分钟内可读；阶段耗时表见
+  [用户指南 → 第一次诊断](../website/docs/user-guide/first-diagnosis.md)。
+- 分步操作、判读方法、复跑与实跑档差异见
+  [用户指南 → 第一次诊断](../website/docs/user-guide/first-diagnosis.md)。
+
+![第一次诊断：告警实例](./images/first-diagnosis-alerts.png)
 
 ## 之后
 

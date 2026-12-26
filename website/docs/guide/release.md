@@ -128,23 +128,7 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 3. **组合验证**：用新组合装一套环境（docker compose / k8s / systemd 任一），
    跑安装冒烟 + 协议握手（agent 注册/心跳/任务）+ 控制台登录，验证涉及的
    契约把组合补录进 `verified_pairs`。
-4. **真实升级验证（deploy#32，发版前手动）**：从上一个支持的版本组合就地
-   升级到候选——预置项目/告警规则/旧版 agent/历史任务并做升级前快照，
-   升级后核验登录、数据、新任务与旧 agent 心跳连续性；再模拟候选启动失败
-   恢复基线 + 快照。一键脚本：
-
-   ```bash
-   BASELINE_IMAGE=<旧版镜像> BASELINE_VERSION=<旧版自报版本> \
-   CANDIDATE_IMAGE=<候选镜像> CANDIDATE_VERSION=<候选自报版本> \
-   AGENT_IMAGE=<与基线同版本 agent 镜像> \
-   bash scripts/ci/upgrade-drill.sh
-   ```
-
-   与 CI 每次跑的「快速重建验证」（fullchain-e2e.sh）分工：重建档证明新
-   组合全新安装可用；升级档证明旧组合的就地升级、数据保留与回滚路径。
-   版本配对、实测结论、升级前置条件与回退步骤见
-   [docs/upgrade-drill.md](https://github.com/tuxbuddy/deploy/blob/main/docs/upgrade-drill.md)。
-5. **组织级 Release**：递增 `release` 字段（组合版本），打组织级 tag，挂
+4. **组织级 Release**：递增 `release` 字段（组合版本），打组织级 tag，挂
    SBOM / 签名 / 校验和（见下节「供应链」）。
 
 ### 版本号约定

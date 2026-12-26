@@ -2111,3 +2111,112 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过；提交 `a86c17b` 已推送远端 main。
 - 发布：备份旧基线 `.deploy-state/service-image-before-a86c17b.tgz` / `service-release-before-a86c17b.json`；`scripts/release-service.sh` 从干净 HEAD `a86c17b` 构建 arm64 镜像（config `sha256:4f991f72…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
 - 验收：`/version=a86c17b`（git_commit `a86c17bc6207…`）；两 Pod 就绪、同 imageID `sha256:288db96c…`；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 3 分钟日志无 ERROR/FATAL/panic。
+
+## 2026-12-21 manage-service 8f00423 发布（8 轮持续改进·第 6 批 / 5 轮）
+
+- 改进内容：存储节点 `base_url` 创建/更新校验为 http(s) 绝对地址，探测对历史非法地址兜底为 failed（旧实现忽略 `NewRequest` 错误后 `Do(nil)` panic）；指标/BPF/运维/服务账号/事件流查询统一校验 from/to、agent_id、project_id，非法值返回 400（旧实现静默退化或溢出）；仓库包上传暂停/恢复加状态守卫，不再覆盖合并中（completing）会话；仓库节点任务完成/取消改 CAS 状态转换（迟到上报不覆盖已取消/已回收重派任务，已完成任务不可再取消）；事件投递重试改条件更新，避免并发送达后被覆盖回 pending。
+- 验证：全量 `go test ./...` 与 `go test -race -count=1 ./...` 通过（exit 0）；`check-doc-paths.sh`、`check-oekit-drift.sh` 通过；提交 `8f00423` 已推送远端 main。
+- 发布：备份旧基线 `.deploy-state/service-image-before-8f00423.tgz` / `service-release-before-8f00423.json`；`scripts/release-service.sh` 从干净 HEAD `8f00423` 构建 arm64 镜像（config `sha256:4396208c…`），三节点导入，2 副本滚动就绪；`.deploy-state/service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`。
+- 验收：`/version=8f00423`（git_commit `8f0042306250…`）；两 Pod 就绪、同 imageID `sha256:eb555d9b…`；admin 登录成功、`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；线上回归非法 `agent_id`（ops-tasks）、`project_id`（service-accounts）、`from`（metrics/series）均返回 400 及统一错误文案；近 3 分钟日志无 ERROR/FATAL/panic。
+
+## 2026-12-21 全组件深度评测改进（manage-agent 7c76cc7 / ai-service 3f8f74d / manage-frontend 043b0be）
+
+- 范围：manage-service 无新改动（保持 `8f00423` 已发布状态），本轮对 manage-agent、ai-service、manage-frontend 各做 3 轮不同方向修复并全量验证后统一发布（含 3 个节点上的 agent）。
+- manage-agent（`5484b8c` / `c98228a` / `7c76cc7`）：Outbox 去重键纳入 kind（修复命令与运维任务同 task_id 互相冲突/错误去重）；升级包下载修复 416 重试后读已关闭响应体、校验 206 Content-Range 并按期望大小限制写入；run_artifact 解包增加 100k 条目 / 1GiB 总量上限，防止归档炸弹写满宿主磁盘。全量 `go test ./...` 通过；用 `tuxbuddy/agent-builder:1.27` 重新编译主程序与全部 10 个插件并复用 Lynis 3.1.7，镜像 config `sha256:44aee669…`，三节点导入并 `rollout restart ds/manage-agent`，3/3 Pod 同 imageID `sha256:c779988a…`、`manage-agent -v`=0.5.0；控制面 3 台 k3s43 节点 agent_version 均为 0.5.0 且 online；宿主持久目录含全部 10 插件与 lynis。备份 `.deploy-state/agent-image-before-7c76cc7.tgz` / `agent-release-before-7c76cc7.json`，基线已更新。
+- ai-service（`a286937` / `73b9c85` / `3f8f74d`）：MCP HTTP/SSE 响应体读取加 4KiB 错误体 / MaxMessageBytes 上限；错误信息、附件正文、确认参数截断改为 UTF-8 安全，并修复 4096 字节探测边界误判文本为二进制；LLM 非流式响应加 8MiB 上限，流式错误事件发送响应 ctx 取消。全量 `go test ./...`（GOTOOLCHAIN=auto）通过；`release-ai-service.sh` 发布 `0.2.0+3f8f74d`（镜像 config `sha256:3035125f…`），1/1 Running，`/api/v2/ai/health` code=0、build.commit=3f8f74d；`ai-release.json` 基线已更新（上一版 v0.2.0 备份保留于 `.deploy-state/ai-service-image-before-v020.tgz` / `ai-release-before-v020.json`）。
+- manage-frontend（`4a43f55` / `93a8d05` / `043b0be`）：AI SSE 解析支持跨分片/末尾无换行/多行 data 并重置事件类型，`aiApi.chatStream` 网络异常必回调 onError 并结束 Promise；进展组件改用模板 ref，消除多实例固定 DOM id 串 Shadow DOM 或空引用；失效/不可见项目 id 回退默认选择。全量 `npm run test`（87 文件 / 683 用例）与 `npm run typecheck` 通过；`release-frontend.sh` 发布 `043b0be`（镜像 config `sha256:8e23ee4b…`，Pod imageID `sha256:95ddac8b…`），线上入口 `assets/index-7ff8ca60.js`、标记 chunk `ChatToastHost-ad88ce14.js` 校验通过；基线已更新。
+- 统一验收：全部核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1、postgres/redis/clickhouse 正常）；manage-service `/version=8f00423`；agent 三节点 0.5.0 online；ai-service health commit=3f8f74d；admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；前端入口/chunk 200；近 5 分钟四组件日志 ERROR/FATAL/panic 均为 0；三组件代码已推送远端 main。
+
+## 2026-12-21 全组件深度评测改进·第 2 批（manage-agent 3ce0179 / ai-service e38d5db / manage-frontend 576123a）
+
+- 范围：manage-service 无新改动（保持 `8f00423` 已发布状态）；对 manage-agent、ai-service、manage-frontend 各做 3 轮不同方向修复，全量验证后推送远端 main 并统一发布（含 3 个节点上的 agent）。
+- manage-agent（`60fd294` / `673dd63` / `3ce0179`）：taskrunner 输出预览按 UTF-8 边界截断，避免切坏多字节字符；终端输出缓冲截断保留完整 UTF-8 字符并丢弃不完整尾字节；selfupdate 的 CA 文件读取/解析失败改为记录告警并回退系统根证书（不再静默吞错）。全量 `go test ./...` 通过；用 `tuxbuddy/agent-builder:1.27` 重新编译主程序（Version=0.5.0 / Commit=3ce0179）与全部 10 个插件并复用 Lynis 3.1.7；备份 `.deploy-state/agent-image-before-3ce0179.tgz` / `agent-release-before-3ce0179.json`；镜像 config `sha256:6203e5dc…`，三节点导入并 `rollout restart ds/manage-agent`，3/3 Pod 同 imageID `sha256:6b57c4a2…`、`manage-agent -v`=0.5.0，持久目录含全部 10 插件与可执行 lynis；基线已更新。
+- ai-service（`82e9d33` / `1cb4538` / `e38d5db`）：MCP HTTP transport 的 SendAndWait 加锁读取连接状态，消除与 Close/IsConnected 的数据竞争；PDF 内容流解压增加总字节预算（16MiB），防止多流累计内存放大；MCP stdio stderr 改为有界逐行读取（4KiB/行），避免无换行输出无限占用内存。全量 `go test ./...`（GOTOOLCHAIN=auto）及 `go test -race -count=1 ./internal/app/mcp/...` 通过；`release-ai-service.sh` 发布 `0.2.0+e38d5db`（镜像 config `sha256:3bd28b9b…`，Pod imageID `sha256:e9549e3a…`），1/1 Running，`/api/v2/ai/health` status=ok、build.commit=e38d5db；基线已更新。
+- manage-frontend（`c387bb4` / `cca6779` / `576123a`）：基线扫描页轮询在首次 summary 返回后补启动（修复进行中扫描永不刷新），并在卸载时清理定时器、对卸载后才返回的轮询请求不再续期或刷新；AI 历史侧栏关键词搜索防抖在卸载时清理，避免销毁后补发列表请求；本地恢复的上传队列元数据改为完整校验（状态枚举、非负且不超过总量的字节数、必填字段），过滤损坏条目并归一可选字段。全量 `npm run test`（89 文件 / 690 用例）与 `npm run typecheck` 通过；`release-frontend.sh` 发布 `576123a`（镜像 config `sha256:6e2201a5…`，Pod imageID `sha256:b7addc0c…`），线上入口 `assets/index-28017222.js`、标记 chunk `ChatToastHost-4d218bc2.js` 校验通过；基线已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health commit=e38d5db、capabilities 正常；admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 6 分钟四组件日志 ERROR/FATAL/panic 均为 0；三组件代码已推送远端 main。
+
+## 2026-12-21 ai-service main 合并与重发（06562d8）
+
+- 合并：将 ai-service 本地 `main` 上未入远端的 `9edbd12`（SchemaObject 空 `required` 序列化为 `[]` 而非 null，避免 qwen3.8-flash-2 严格校验 400）与 `deploy/ai-main` 合并为 `06562d8`，解决本地 main 与远端 main 分叉；全量 `go test -count=1 ./...`（GOTOOLCHAIN=auto）通过，已推送远端 main（`e38d5db..06562d8`）。
+- 发布：`release-ai-service.sh` 发布 `0.2.0+06562d8`（镜像 config `sha256:f585bec7…`），1/1 Running，`/api/v2/ai/health` status=ok、build.commit=06562d8、capabilities 正常；`ai-release.json` 基线已更新。
+- 其余组件无需重发：manage-agent `3ce0179`、manage-frontend `576123a`、manage-service `8f00423` 均已与远端 main 同步并在线，线上入口/agent 镜像/版本校验与上一批次一致。
+
+## 2026-12-21 全组件深度评测改进·第 3 批（manage-agent 4f9b27d / ai-service a8bf181 / manage-frontend 9bd13a1）
+
+- 范围：按「5-10 轮不同方向」继续补充三个组件各 2 轮修复（累计各 5 轮）；manage-service 保持 `8f00423`。三组件全量验证通过后推送远端 main 并统一发布。
+- manage-agent（`af2ea4d` / `4f9b27d`）：selfupdate 上报器 journal 读取改为有界逐行（1MiB 上限，超长脏行只计数不保留内存），跳过坏行/超长行后同样持久化偏移推进；journal.Read 遇到超长行不再以 ErrTooLong 中断，跳过该行并保留后续有效事件。全量 `go test ./...` 通过；用 `tuxbuddy/agent-builder:1.27` 重编译主程序（0.5.0 / 4f9b27d）与全部 10 个插件并复用 Lynis 3.1.7；备份 `.deploy-state/agent-image-before-4f9b27d.tgz` / `agent-release-before-4f9b27d.json`；镜像 config `sha256:cf7497fc…`，三节点 Pod 同 imageID `sha256:73482d72…`，`manage-agent -v`=0.5.0，持久目录 10 插件 + lynis 可执行；基线已更新。
+- ai-service（`94afc2d` / `a8bf181`）：MCP stdio `Close` 不再与 `monitorProcess` 并发调用 `cmd.Wait`，改为释放锁后等待 `processDone`（5s 兜底）并保持幂等；MCP `Client` 在 `Close` 或连接连续错误放弃后取消上下文，等待中的 `Call` 立即返回不再永久挂起。全量 `go test ./...`（GOTOOLCHAIN=auto）与 `go test -race -count=1 ./internal/app/mcp/...` 通过；`release-ai-service.sh` 发布 `0.2.0+a8bf181`（镜像 config `sha256:57c28b62…`），1/1 Running，`/api/v2/ai/health` status=ok、build.commit=a8bf181、capabilities 正常；基线已更新。
+- manage-frontend（`b581d54` / `9bd13a1`，已 rebase 至远端 `d133792`）：AI 对话流结束时冲刷 TextDecoder 并处理末尾无换行的 SSE 事件，避免 done/session 事件丢失；`usePolling` 增加代际号，stop/restart 后在途请求返回不再回写失败态或误触发 onExhausted。全量 `npm run test`（89 文件 / 694 用例）与 `npm run typecheck` 通过；`release-frontend.sh` 发布 `9bd13a1`（镜像 config `sha256:0099f300…`），线上入口 `assets/index-3ebb6e22.js`、标记 chunk `ChatToastHost-91cc84b8.js` 校验通过；基线已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health commit=a8bf181；前端入口 `assets/index-3ebb6e22.js`；admin 登录成功，`/api/v1/projects` 200（total=1）、`/api/v1/agents` 200（total=35）、`/api/v1/auth/oidc/status` 200（enabled=true，issuer zeus）；近 4 分钟四组件日志 ERROR/FATAL/panic 均为 0；三组件代码已推送远端 main。
+
+## 2026-12-22 拉取最新代码后的迭代测试与改进（agent 639e9c2 / ai 98a590e / frontend c085838）
+
+- 基线同步：主业务四仓均与远端 main 一致（manage-service `8f00423`、manage-agent `4f9b27d`、ai-service `a8bf181`、manage-frontend `9bd13a1`）；根仓库 `manage` 与部署仓先 fast-forward 到 `68e7396`。四组件全量测试与前端类型检查、Go vet 均通过（前端 89 文件 / 694 用例）。
+- 迭代发现并修复：
+  - ai-service（`98a590e`）：`SSETransport.connectOnce` 此前持有互斥锁期间调用 `waitForEndpoint` 再次加锁，导致 MCP SSE 连接必死锁且 `Close` 无法取消；改为拨号/等待阶段不持锁、在写入 resp/frames 与设置 connected/postURL 时加锁，`Close` 可取消并关闭迟到响应体；补 SSE 连接/Send/Close 与关闭取消测试。全量 `go test ./...` 与 `-race ./internal/app/mcp/...` 通过。
+  - manage-agent（`639e9c2`）：`UploadArtifact` 在请求构造失败时已启动流式写入协程并泄漏管道；改为先构造请求再启动协程、失败关闭管道并在整个函数关闭 reader；补测试验证失败时不消费源 reader。全量 `go test ./...` 通过。
+  - manage-frontend（`c085838`）：`downloadFile` 点击后同步 `revokeObjectURL` 在 Safari/iOS 可能取消下载；改为延迟 1s 释放并补测试。全量 `npm run test`（90 文件 / 695 用例）与 `npm run typecheck` 通过。
+- 发布：manage-agent 备份 `.deploy-state/agent-image-before-639e9c2.tgz` / `agent-release-before-639e9c2.json`，镜像 config `sha256:3d7b330a…`，三节点 Pod 同 imageID `sha256:e0393fe5…`、版本 0.5.0；ai-service 发布 `0.2.0+98a590e`（镜像 config `sha256:445a376b…`），health commit=98a590e；manage-frontend 发布 `c085838`（镜像 config `sha256:fe12d529…`），线上入口 `assets/index-21c68491.js`，标记 chunk `ChatToastHost-407bf876.js` 校验通过；三组件基线已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=8f00423`；三节点 agent_version=0.5.0（status=allowed）；ai-service health status=ok、commit=98a590e；admin 登录成功，`/api/v1/projects` total=1、`/api/v1/agents` total=35、OIDC enabled=true（issuer zeus）；近 4 分钟四组件日志 ERROR/FATAL/panic 为 0；三组件代码已推送远端 main。
+
+## 2026-12-22 拉取最新代码后的继续迭代（service a8efcb0 / frontend a5b328c）
+
+- 基线同步：前端快进到 `a5b328c`（10 个新提交：会话隔离、上传边界、依赖与 Vitest/ESLint 升级、Ark 入口等），需 `npm ci` 安装新依赖；manage-service 快进到 `1cb3342`（含 `8c82258` / `4ab1721` / `1cb3342`）；部署仓与根仓库快进到 `21398f5`。
+- 验证：manage-service 全量 `go test ./...` 通过；最新前端 `npm run test`（98 文件 / 769 用例）、`npm run typecheck`、`npm run build` 通过（`npm run lint` 仍有大量既有基线规则错误，未纳入本轮）。
+- 修复：manage-service（`a8efcb0`）上游错误文案、仓库失败摘要、插件文件名改为 UTF-8 安全截断（`stringx.TruncBytes`），补单元测试；全量 `go test ./...` 通过并已推送远端 main。
+- 发布：manage-service 备份 `.deploy-state/service-release-before-a8efcb0.json` / `service-image-before-a8efcb0.tgz`，发布 `a8efcb0`（镜像 config `sha256:1134b7d0…`，Pod imageID `sha256:715924f7…`）；manage-frontend 备份 `.deploy-state/frontend-release-before-a5b328c.json` / `frontend-image-before-a5b328c.tgz`，发布 `a5b328c`（镜像 config `sha256:78d28967…`，线上入口 `assets/index-2710c209.js`，标记 chunk `ChatToastHost-876b0cea.js`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；manage-service `/version=a8efcb0`；`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer zeus）；`/api/v2/ai/health` status=ok、commit=98a590e；近期四组件日志 ERROR/FATAL/panic 为 0。
+
+## 2026-12-23 全组件同步最新 main 并发布 43（service 4e6e5c0 / agent 740eb31 / ai 99f87f0 / frontend 49b5504）
+
+- 同步：所有主业务仓与部署/文档仓快进到远端最新 main（service `4e6e5c0`、agent `740eb31`、ai-service `99f87f0`、frontend `49b5504`、deploy/根仓 `dd8db96`），本地无待提交改动或冲突。
+- 验证：service / agent / ai-service 全量 `go test ./...`（GOTOOLCHAIN=auto）通过；前端 `npm ci` 后 `npm run test`（103 文件 / 800 用例）、`npm run typecheck` 通过。
+- 构建环境：磁盘仅余 3.6Gi，先执行 `docker builder prune -af` 清理 36.21GB 构建缓存后恢复空间；agent 构建容器默认 proxy.golang.org 超时，改用 `GOPROXY=https://goproxy.cn,direct` 完成主程序与全部 10 个插件编译并复用 Lynis 3.1.7。
+- 发布：manage-service `4e6e5c0`（config `sha256:e41e86bc…`，Pod imageID `sha256:9b185ff8…`，基线保留 database/db_service）；ai-service `0.3.0+99f87f0`（config `sha256:c905d153…`，health commit=99f87f0）；manage-frontend `49b5504`（config `sha256:dc053828…`，线上入口 `assets/index-f18ca444.js`，标记 chunk `ChatToastHost-4526af78.js`）；manage-agent `740eb31`（config `sha256:b6c6ad49…`，三节点 Pod 同 imageID `sha256:099cc0c3…`，版本 0.5.0，10 插件 + lynis 可执行）。备份分别为 `.deploy-state/*-before-4e6e5c0/99f87f0/49b5504/740eb31*, 基线均已更新。
+- 统一验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；`/version=4e6e5c0`；`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer zeus）；`/api/v2/ai/health` status=ok、commit=99f87f0；近期四组件日志 ERROR/FATAL/panic 为 0。
+
+## 2026-12-23 继续测试修复：ai-service quick-search 精确 IP 匹配（85f1157）
+
+- 问题：`internal/app/tools/manager.go` 的 `resolveAgentID` 用 `rowIP != "" && rowIP != ip` 过滤 quick-search 结果，缺少 `ip` 字段的行会绕过精确匹配被当作命中，可能把实例查询派到错误主机。
+- 修复：统一 trim 输入，要求结果行 `ip` 非空且与目标 IP 完全一致；补充 `manager_ip_test.go` 覆盖缺失 IP、近邻 IP、带空白匹配。ai-service 全量 `go test ./...`（GOTOOLCHAIN=auto）通过；提交 `85f1157` 已推送远端 main。
+- 发布：备份 `.deploy-state/ai-release-before-85f1157.json` / `ai-service-image-before-85f1157.tgz`；`release-ai-service.sh` 发布 `0.3.0+85f1157`（镜像 config `sha256:fe0e46f3…`），1/1 Running，`/api/v2/ai/health`（鉴权后）status=ok、build.commit=85f1157；近 3 分钟日志 ERROR/FATAL/panic 为 0。
+
+## 2026-12-23 继续自主改进：manage-service upstream 超限响应修复与最新 OIDC 发布（c19af1c）
+
+- 基线同步：manage-service 快进到远端最新（`68e9c66` / `705a90a`：标准 RP-Initiated Logout、UserInfo sub 核对、移除自研 peer 退出、issuer 尾斜杠归一化）；全量 `go test ./...`（GOTOOLCHAIN=auto）通过。
+- 修复：`internal/pkg/upstream/upstream.go` 的 `Call` 此前用 `io.LimitReader(resp.Body, limit)` 静默截断超限响应并返回成功，调用方会拿到残缺数据；改为读取 `limit+1` 字节，超限成功响应返回明确错误（非 2xx 仍返回 `StatusError` 且错误体截断）；新增超限/恰好上限/超限错误响应测试。提交 `c19af1c` 已推送远端 main。
+- 发布：备份 `.deploy-state/service-release-before-c19af1c.json` / `service-image-before-c19af1c.tgz`；`release-service.sh` 发布 `c19af1c`（镜像 config `sha256:17fee5a2…`，Pod imageID `sha256:df288c8f…`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
+- 验收：`/version=c19af1c`；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；`/api/v1/auth/oidc/status` enabled=true、issuer 已归一化为 `https://zeus.10.60.226.44.nip.io`；非法 logout state 回调返回 400；`/api/v2/ai/health` status=ok、commit=85f1157；滚动期间前端出现旧 Pod 连接拒绝的瞬时错误，新 Pod 就绪后 1 分钟日志四组件 ERROR/FATAL/panic 均为 0。
+
+## 2026-12-24 拉取最新 main 并发布 manage-service v0.6.0（deca7b5）
+
+- 同步：manage-service 快进到 `deca7b5`（v0.6.0，含独立 Go SDK/Fuxi 主机预检、`agents:observe` 服务账号、OIDC 去兼容与热路径优化等 18 个提交）；部署仓/根仓库快进到 `0998411`；manage-agent `740eb31`、ai-service `85f1157`、manage-frontend `49b5504` 已与远端 main 一致且线上最新。
+- 验证：manage-service `go test -count=1 ./...` 与 `sdk` 模块 `go test -count=1 ./...`（GOTOOLCHAIN=auto）全部通过。
+- 发布：备份 `.deploy-state/service-release-before-deca7b5.json` / `service-image-before-deca7b5.tgz`；`release-service.sh` 完成 `deca7b5` 发布（镜像 config `sha256:e2edcef5…`，Pod imageID `sha256:81833ead…`）；`service-release.json` 已补回 `database=postgres` / `db_service=manage-postgres`；基线已更新。
+- 验收：`/version=deca7b5`，2/2 Pod Running；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 agent_version=0.5.0（status=allowed）；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；`/api/v2/ai/health` status=ok、commit=85f1157；前端入口 `assets/index-f18ca444.js`；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0。
+
+
+
+## 2026-12-25 拉取最新 main 并发布全组件（service 644bea6 / agent d99c183 / frontend c3ec964 / ai 2fe0e92）
+
+- 同步：manage-service `deca7b5` → `644bea6`（23 提交：配置严格解码 #147、YAML 键面对齐 #148、告警行为开关入配置面 #149、验证窗锚定 #117 等）；ai-service `85f1157` → `2fe0e92`（11 提交：配置严格解码与 fail-fast、死键清理、SSE Last-Event-ID 续传、评测夹具扩至 30 类等）；manage-frontend `49b5504` → `c3ec964`（13 提交：告警详情处理效果验证 #29、只读下钻关联诊断、诊断任务已取消标签修复等）；manage-agent `59d0e7f` → `d99c183`（12 提交：插件仓升至 v0.2.0、gofmt 格式化、CI 证照/漂移门禁与文档清理，无运行时功能变更）；部署仓 `734ed01` → `23dc8a3`；新增构建依赖 manage-plugins `v0.2.0`（`../manage-plugins`）。
+- 升级前预检：现网 YAML 过不了新版严格解码——`ai-service-config` 的 `auth.token_ttl_hours`、`manage-service-config` 的 `agent_tcp:`。先快照到 `.deploy-state/43-upgrade-20261225/`（ConfigMap/Deployment/DaemonSet/StatefulSet/Pod 列表），再只删除该死键，两仓 `TestLiveYAMLStrict` 均通过。踩坑：`release-ai-service.sh` Step 4 的 `kubectl apply -f k8s/base/ai-service.yaml` 会连带把仓库基线 ConfigMap 覆盖回现网，重新带回 `auth.token_ttl_hours`，导致首个新 Pod CrashLoop；已立即重新删键并删除该 Pod 重新拉起。比对 apply 前后 Deployment 环境变量零差异。
+- 验证：manage-service、ai-service、manage-agent 全量 `go test -count=1 ./...`（GOTOOLCHAIN=auto）通过；前端 `npm ci` 后 `npm run typecheck` 通过，`npm run test` 817/818 通过，唯一失败为新增 `AlertVerification.test.ts` 的时间炸弹用例（硬编码 `verify_at=2026-12-25T10:10:00Z`，当前时刻已过验证窗，组件按逻辑渲染「即将出结果」而非「分钟后出结果」），非功能回归。
+- 构建网络受限：本机容器访问 Docker Hub 与 `cdn.alpinelinux.org/dl-cdn` 超时，`release-service.sh` 直接 docker build 失败在 `apk add`。处理：基础镜像改由 `docker.m.daocloud.io` 拉取（alpine:3.25 digest `deacde40…` 与 Dockerfile.service 钉版一致；nginx:1.31.11-alpine digest `25a0ee12…` 与 Dockerfile.frontend 钉版一致），构建 layer 临时把 apk 源切到 `mirrors.aliyun.com` 并在装完后恢复 `/etc/apk/repositories`；agent 用 `tuxbuddy/agent-builder:1.27` 派生镜像（从 bash:5 拷入 bash + libncursesw 以便执行插件 build.sh）在干净 `git archive` 树编译主程序（0.6.0 / d99c183）与 manage-plugins v0.2.0 全部 10 插件，复用 Lynis 3.1.7。
+- 发布：备份 `.deploy-state/*-before-{644bea6,2fe0e92,c3ec964,d99c183}.json` 与四份镜像 `*-image-before-*.tgz`。
+  - manage-service `644bea6`：image config `sha256:5b776f58…`、Pod imageID `sha256:5faaea5d…`；`service-release.json` 手工补回 `database=postgres` / `db_service=manage-postgres`。
+  - ai-service `0.3.0+2fe0e92`：image config `sha256:ab53bbf6…`，`/api/v2/ai/health` status=ok、commit=2fe0e92。
+  - manage-frontend `c3ec964`：image config `sha256:d324c80c…`，线上入口 `assets/index-229abcff.js`、标记 chunk `ChatToastHost-f30f28cb.js`。
+  - manage-agent `d99c183`（0.6.0）：image config `sha256:0f051220…`，三节点 Pod 同 imageID `sha256:23ae34bd…`，`manage-agent -version` = 0.6.0 (commit: d99c183)。
+- 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；`:30897/version=644bea6`；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 `agent_version=0.6.0`（status=allowed）；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；前端入口 `assets/index-229abcff.js`；守卫日志三组件均 ok、failures=0；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0。
+- 边界：未应用仓库里 manage-service/manage-redis 改 StatefulSet + per-replica PVC（issue deploy#28 存量切换需预灌旧 `manage-data` 与真机演练，43 保持现有 Deployment 拓扑）及 manage-agent 清单清理（线上 DS 保留 migrate-legacy-state init 与 OCM_HOST_ROOT 等现场配置），本次仅做镜像滚动。
+
+## 2026-12-25 晚复测与修复：ClickHouse 部署指标告警不触发（service f016a2c）+ 前端 ETA 用例时间炸弹（frontend 650ac3a）
+
+- 同步：各组件与部署仓均已与远端 main 一致，本轮无新上游提交；以现网功能/端到端测试为主。
+- 测试（43 e2e，deploy#33 first-diagnosis）：首次 up 在「等告警触发」300s 超时——四个演示节点持续 45% 超阈，ClickHouse `msg_etl.manage_metrics` 有样本，但 PG `metric_samples` 为 0 行、`alert_instances` 为 0。根因：#94 聚合下推后 `evalMetricRule`、growth 边界与命中证据回查直连关系库 repo，而 ClickHouse 部署指标只写 CH 镜像面，指标规则恒无样本、告警永不触发。
+- 修复（manage-service `f016a2c`，已推送 main）：`metric.Service` 新增存储感知的 `AgentMetricAggregates` / `AgentMetricBoundaries`（CH 启用时走 GROUP BY / argMin/argMax 下推，否则保持关系库聚合下推）；告警判定、growth 边界与证据回查统一走 metric 服务内部面；新增回归用例 `TestMetricRuleUsesClickHouseStoreWhenEnabled`，并补 `bpftelemetry.ResetClickHouseMirrorForTest` 消除测试间 CH 单例串扰。全量 `go test -count=1 ./...` 通过。
+- 发布：备份 `.deploy-state/service-release-before-f016a2c.json` / `service-image-before-f016a2c.tgz`；image config `sha256:8ae2bd1d…`、Pod imageID `sha256:ec524848…`、`:30897/version=f016a2c`；`service-release.json` 保留 `database=postgres` / `db_service=manage-postgres`。
+- 复测：为覆盖 D 组临时在现网 ConfigMap 追加 `alert.auto_resolve: true`（严格解码通过，测后已从备份逐字节恢复并重启，现网 `auto_resolve` 仍为关闭）。e2e `up` 成功（四节点告警 4 条 firing，约 2 个评估周期内触发）→ `verify` 全过：A succeeded、B failed、C inconclusive、D failed（非 succeeded），A/B/C/D 告警↔节点↔验证↔诊断任务 ID 关联核对全过；summary：`scripts/e2e/out/first-diagnosis-20261225T143813Z/first-diagnosis-summary.json`；`down` 已清理演示项目。
+- 前端用例修复（manage-frontend `650ac3a`，已推送 main，仅测试文件）：`AlertVerification.test.ts` 的 ETA 断言依赖真实 `Date.now()`，滑过硬编码 `verify_at` 窗口后误报「即将出结果」；钉住 `Date.now()` 后全量 `npm run test` 818/818 通过、`npm run typecheck` 通过。无产品代码变更，前端镜像未重新发布（线上仍为 `c3ec964`，入口 `assets/index-229abcff.js`）。
+- 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；projects total=1、agents total=35、三节点 `agent_version=0.6.0`；OIDC enabled=true；ai health ok、commit=`2fe0e92`；四组件近 5 分钟日志 ERROR/FATAL/panic 均为 0；守卫 ok、failures=0。
