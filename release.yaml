@@ -10,7 +10,7 @@ schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
 release: 0.4.2
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-24"
+updated: "2026-12-26"
 
 # 该清单覆盖组合发行。tuxbuddy/ark 作为可选 CMDB 独立发布，接入说明见 docs/architecture.md。
 repos:
@@ -21,8 +21,10 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.6.0
-    # 2026-12-24 发布 v0.6.0：私有 CA 支持与 HTTPS 验收、面向 Fuxi 的独立 Go SDK 与主机预检（#122/#123）。
+    version: 0.7.0
+    # 2026-12-26 发布 v0.7.0：MySQL 零日期拒载修复、验证窗锚定（#117）、配置面严格
+    # 解码与 CONFIG_PATH fail-fast（升级注意：现网 YAML 需清理已下线键）、74 键
+    # YAML 化、告警行为开关；统一身份账号绑定（#151）。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "HTTP /api/v1"
@@ -144,7 +146,15 @@ compatibility:
     source:
       - manage-service/internal/transport/http/parity/agent.go
       - manage-agent/internal/httpreport/runner.go
-    verified_pairs: []
+    verified_pairs:
+      # 2026-12-26 20 集群（home K3s）组合验证：service v0.7.0（26e60db，
+      # Harbor tuxbuddy/manage-service:v0.7.0）× agent rolling 构建 740eb31
+      # （DaemonSet 7/7 在线）。验证面：登录/插件矩阵 7×10/验证面板全流程
+      # （含 ms#117 窗口锚定语义）/基线扫描 7/7（142 findings，Lynis）/
+      # 告警闭环/前端与 AI 错误映射。agent 侧发版 tag 待补（当前部署为
+      # rolling，非编造 semver）。
+      - "manage-service: 0.7.0"
+      - "manage-agent: rolling(740eb31)"
 
   - name: control_api
     between: [manage-frontend, manage-service]
