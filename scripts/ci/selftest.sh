@@ -52,6 +52,8 @@ else
     echo "skip: 无 shellcheck"
 fi
 
+expect_ok "值班演练目标与计时" python3 -B -m unittest discover -s scripts/e2e -p 'test_duty*.py'
+
 echo "== bash 3.2 多字节变量名（静态门禁：\$name 紧跟多字节字符时变量名被吃掉首字节）=="
 # CI 的 bash ≥ 4 跑不出这个错，只能静态拦；本机 macOS bash 3.2 + UTF-8 才会现场炸
 #（first-diagnosis 归属守卫的 die 文案实跑实证）。

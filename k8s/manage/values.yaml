@@ -94,7 +94,10 @@ service:
     accessSecret: ""    # 键 access-token。需 source 与 Ark 的 ARK_MANAGE_SOURCE 一致
   # 追加到 manage-service 容器的环境变量 / 卷
   extraEnv: {}
-  #  { SOME_FLAG: "value" }
+  # 示例，按需写入上面的 extraEnv。不要把凭据放入控制台地址。
+  #   ALERT_CONSOLE_ORIGIN: "https://manage.example.org"
+  #   ALERT_AUTO_RESOLVE: "true"
+  #   ALERT_NOTIFY_RETRY: "true"
   extraVolumes: []           # 原样透传到 Pod（如自定义 CA）
   extraVolumeMounts: []      # 原样透传到 manage-service 容器
 

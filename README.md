@@ -75,6 +75,7 @@ helm install manage ./k8s/manage -n manage --create-namespace -f my-values.yaml
 | 文档 | 内容 |
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | 组件、端口、认证模型、数据流、磁盘布局 |
+| [告警值班与升级验收](docs/incident-duty.md) | 渠道归属、维护静默、实测与回退、五人首次诊断计时 |
 | [docs/deploy-docker.md](docs/deploy-docker.md) | Compose 部署：初始化、可选 MySQL/ClickHouse、repository-node、升级与备份 |
 | [docs/deploy-k8s.md](docs/deploy-k8s.md) | Kubernetes Helm 部署：安装/升级/回滚、MySQL/ClickHouse 开关、ingress、备份 |
 | [docs/deploy-systemd.md](docs/deploy-systemd.md) | systemd 单机部署：源码构建、单元文件、加固 |

@@ -5,7 +5,7 @@
 # 场景：容器被 cgroup CPU 配额限流而主机整体空闲。稳定故障编号沿用
 #   ai-service 故障夹具类别名 cgroup-cpu-throttling（年度故障集可对应）。
 #
-# 形态：脚本面向【已安装的 manage-service】工作，不自带栈——compose /
+# 回放档面向已安装的 manage-service 工作，compose /
 #   k8s / 二进制部署都能用。脚本扮演 4 个演示节点（回放档），把标明来源的
 #   脱敏回放数据经 agent 接入面 HTTP API 推给控制面；创建的资源全部带固定
 #   标识（独立项目 first-diagnosis-demo），不改任何已有规则或纳管节点。
@@ -35,9 +35,9 @@
 #
 # 回放档（默认）全程关闭 AI：规则 auto_diagnose=false、不调用任何 AI 面；
 # 演示节点为脚本扮演的回放数据源（tags 标明 source=first-diagnosis-replay）。
-# 实跑档（--live）：需要 Docker/容器运行时 + cgroup v2 + 提权，缺能力直接
-#   报缺失原因退出，不静默退化成回放（当前版本未实现，见 live_plan）。
-#
+# 实跑档 verify --live 单次运行，使用本机 Docker、cgroup v2、Go 及相邻源码仓库。
+#   自建临时控制面，给无网络的测试容器调限额。禁止指定服务器，不降级到回放。
+
 # API 依据（读 manage-service 源码确认，只读）：
 #   POST /api/v1/auth/login                              控制台登录
 #   POST /api/v1/projects · GET /api/v1/projects         项目（幂等按名复用）
@@ -74,7 +74,7 @@ METRIC_HOST_CPU="cpu.host_usage_percent"
 METRIC_RUNQLAT="sched.runqlat_p99_ms"
 RULE_NAME="demo-cpu-throttling"
 DIAG_TEMPLATE="sched_offcpu"               # 不产制品的诊断模板（回放证据即可）
-CASE_REF_PREFIX="first-diagnosis:"
+BINDING="$ROOT/scripts/e2e/first_diagnosis_binding.py"
 NODE_A_HOST="demo-throttle-a"
 NODE_B_HOST="demo-throttle-b"
 NODE_C_HOST="demo-throttle-c"
@@ -139,10 +139,12 @@ CMD=""
 ENSURE_CREATE=1   # verify 默认补建缺失的验证任务（--no-create 关）
 AUTO_LIFT=1       # verify 默认自动撤除 A 的限制（--no-lift 关）
 LIVE=0
+EXPLICIT_SERVER=0
+if [ -n "${FIRST_DIAG_SERVER:-}" ]; then EXPLICIT_SERVER=1; fi
 while [ $# -gt 0 ]; do
     case "$1" in
-        up|status|lift|verify|down) CMD="$1"; shift ;;
-        --server) SERVER="${2:?--server 需要 URL}"; shift 2 ;;
+        up|status|lift|verify|down) [ -z "$CMD" ] || die "只能指定一个子命令"; CMD="$1"; shift ;;
+        --server) EXPLICIT_SERVER=1; SERVER="${2:?--server 需要 URL}"; shift 2 ;;
         --live) LIVE=1; shift ;;
         --no-create) ENSURE_CREATE=0; shift ;;
         --no-lift) AUTO_LIFT=0; shift ;;
@@ -151,6 +153,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$CMD" ] || { echo "缺少子命令：up|status|lift|verify|down" >&2; exit 1; }
+
+command -v python3 >/dev/null || die "需要 python3"
+if [ "$LIVE" = 1 ]; then
+    [ "$CMD" = verify ] && [ "$ENSURE_CREATE" = 1 ] && [ "$AUTO_LIFT" = 1 ] ||
+        die "实跑档仅支持 verify --live"
+    [ "$EXPLICIT_SERVER" = 0 ] || die "实跑档只使用临时控制面，请移除 --server 与 FIRST_DIAG_SERVER"
+    exec python3 -B "$ROOT/scripts/e2e/first_diagnosis_live.py" "$OUT_DIR-live-$$"
+fi
 
 # 状态目录按 --server 派生（sha256 前 8 位）：同一台机器对不同服务端并行跑
 # 各自隔离，杜绝共享固定目录被另一轮 up 覆盖 state/劫持 feeder（实跑教训，
@@ -163,24 +173,11 @@ FLAGS_DIR="$STATE_DIR/flags"
 FEEDER_PID_FILE="$STATE_DIR/feeder.pid"
 
 command -v curl >/dev/null || die "需要 curl"
-command -v python3 >/dev/null || die "需要 python3（JSON 取数）"
 [ -f "$FEEDER_PY" ] || die "缺少回放 feeder：$FEEDER_PY"
+[ -f "$BINDING" ] || die "缺少演示对象检查脚本 $BINDING"
 
 mkdir -p "$OUT_DIR" "$STATE_DIR" "$FLAGS_DIR"
 chmod 700 "$STATE_DIR" 2>/dev/null || true
-
-# 实跑档（未实现，先立契约：缺能力必须显式报原因，不静默退化成回放）。
-live_plan() {
-    cat <<'EOF'
-实跑档（--live）需要的能力/环境/资源（规划，当前版本未实现）：
-  - 容器运行时（Docker 或兼容 CLI）+ cgroup v2 + 对目标容器的提权（cpu.max 写入）
-  - 目标：在一台受管节点上对一个示例容器压低 cpu.max 制造真实节流，
-    lift 阶段恢复 cpu.max；时长上限约 15 分钟（基线 120s + 验证窗 180s + 评估周期冗余）
-  - 缺能力时行为：打印缺失项并退出，不静默退化成回放
-EOF
-}
-
-if [ "$LIVE" = 1 ]; then live_plan; die "实跑档未实现（本次交付回放档）"; fi
 
 # ---- HTTP / JSON 助手 ----
 AUTH=""
@@ -430,44 +427,29 @@ print(json.dumps((d.get("data") or {}).get("list") or []))'
 # 同款 API 创建（等价于在告警详情里显式创建；幂等锚 = case_ref）。
 # 第二个参数为 recover-only 时只登记已有任务、绝不新建（--no-create 用）。
 ensure_verification() {
-    local _role="$1" _recover="${2:-}" _aid _task_id _diag_id _body
+    local _role="$1" _recover="${2:-}" _aid _task_id _alert_id _body
     _aid="$(state_get "agents.$_role.id")"
-    [ -n "$_aid" ] || die "${_role}：状态文件缺 agent id（重跑 up）"
+    [ -n "$_aid" ] || die "${_role} 组缺少节点 ID，请检查 up 结果"
+    _alert_id="$(alerts_for_agent "$_aid" | python3 "$BINDING" alert "$STATE_FILE" "$_role")"
+    state_update "d.setdefault('alert_ids', {})['$_role'] = int('$_alert_id')"
     _task_id="$(state_get "verification_task_ids.$_role")"
     if [ -n "$_task_id" ] && [ "$_task_id" != "0" ]; then
-        # 已登记：探活（可能上次会话已建）。
-        local _st
-        _st="$(api GET "/api/v1/verification-tasks/$_task_id" | jget data.task.status || true)"
-        if [ -n "$_st" ]; then
-            echo "   ${_role}：验证任务已存在 id=${_task_id}（status=${_st}）"
-            return
-        fi
+        _task_id="$(api GET "/api/v1/verification-tasks/$_task_id" | python3 "$BINDING" task "$STATE_FILE" "$_role")"
+    else
+        _task_id="$(api GET "/api/v1/projects/$PROJECT_ID/verification-tasks?page=1&page_size=100" | python3 "$BINDING" find "$STATE_FILE" "$_role")"
     fi
-    # 按 case_ref 兜底找（上次会话建过但状态文件丢失）。_want 先在 shell 里
-    # 拼好再进 python（"'"$_want"'" 展开段；此前把 $_role 留在重开的单引号
-    # 段里不展开，case_ref 永不命中 → 重跑重复建任务，复跑实证）。
-    local _want="${CASE_REF_PREFIX}${_role}"
-    _task_id="$(api GET "/api/v1/projects/$PROJECT_ID/verification-tasks?page=1&page_size=100" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-want = "'"$_want"'"
-hit = [t["id"] for t in (d.get("data") or {}).get("list") or [] if t.get("case_ref") == want]
-print(hit[0] if hit else "")')"
     if [ -n "$_task_id" ]; then
         state_update "d['verification_task_ids']['$_role'] = int('$_task_id')"
-        echo "   ${_role}：验证任务已存在 id=${_task_id}（按 case_ref 找回）"
+        ok "${_role} 组已核对告警 #$_alert_id 和验证任务 #$_task_id"
         return
     fi
     if [ "$_recover" = "recover-only" ]; then
-        fail "${_role}：验证任务不存在且 --no-create 生效，未创建"
+        fail "${_role} 组缺少验证任务，--no-create 已生效"
         return
     fi
-    _diag_id="$(state_get "diag_task_id")"
-    _body="{\"agent_id\":$_aid,\"case_ref\":\"${CASE_REF_PREFIX}${_role}\","
-    if [ -n "$_diag_id" ] && [ "$_diag_id" != "0" ]; then
-        _body="$_body\"diagnosis_task_id\":$_diag_id,"
-    fi
-    _body="$_body\"baseline_window_sec\":$BASELINE_WINDOW,\"verify_after_sec\":$VERIFY_AFTER,\"verify_window_sec\":$VERIFY_WINDOW,
+    # A 的诊断是手动创建的，没有关联到任何自动触发的告警。
+    _body="{\"agent_id\":$_aid,\"case_ref\":\"alert:$_alert_id\",\"action\":\"第一次诊断回放 ${_role} 组\",
+      \"baseline_window_sec\":$BASELINE_WINDOW,\"verify_after_sec\":$VERIFY_AFTER,\"verify_window_sec\":$VERIFY_WINDOW,
       \"selectors\":[{\"source\":\"metric\",\"name\":\"$METRIC_THROTTLE\",\"agg\":\"avg\"}],
       \"thresholds\":[{\"selector\":\"metric:$METRIC_THROTTLE:avg\",\"direction\":\"decrease\",\"min_pct\":20}]}"
     _task_id="$(api POST "/api/v1/projects/$PROJECT_ID/verification-tasks" "$_body" | jget data.task.id)"
@@ -828,26 +810,11 @@ print(json.dumps({"gap": gap, "observed": observed, "n": len(hit), "states": sor
         local _tid _vres
         _tid="$(state_get "verification_task_ids.$_role")"
         if [ -n "$_tid" ] && [ "$_tid" != "0" ]; then
-            _vres="$(api GET "/api/v1/verification-tasks/$_tid" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-t = (d.get("data") or {}).get("task") or {}
-print(json.dumps({"agent_id": t.get("agent_id"), "resource_id": t.get("resource_id"),
-                  "status": t.get("status"), "diag": t.get("diagnosis_task_id", 0)}))')"
-            local _vaid _vres_ok _vdiag
-            _vaid="$(printf '%s' "$_vres" | jget agent_id)"
-            _vres_ok="$(printf '%s' "$_vres" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("resource_id")=="'"$_uuid"'")')"
-            _vdiag="$(printf '%s' "$_vres" | jget diag)"
-            if [ "$_vaid" = "$_aid" ] && [ "$_vres_ok" = "True" ]; then
-                ok "${_role}：验证任务 ↔ 节点关联成立（task_id=$_tid agent_id=$_vaid resource_id=${_uuid}）"
+            _vres="$(api GET "/api/v1/verification-tasks/$_tid" | python3 "$BINDING" task "$STATE_FILE" "$_role")"
+            if [ "$_vres" = "$_tid" ]; then
+                ok "$_role 组已按告警编号、原节点与采样指标核对任务 #$_tid"
             else
-                fail "${_role}：验证任务关联缺口（agent_id=$_vaid resource_ok=${_vres_ok}）"
-            fi
-            if [ "$_role" = "A" ] && [ -n "$(state_get diag_task_id)" ] \
-                && [ "$(state_get diag_task_id)" != "0" ] && [ "${_vdiag:-0}" = "$(state_get diag_task_id)" ]; then
-                ok "A：验证任务 ↔ 诊断任务关联成立（diagnosis_task_id=${_vdiag}）"
-            elif [ "$_role" = "A" ]; then
-                note "A：验证任务未关联诊断任务（diagnosis_task_id=${_vdiag:-0}；控制台路径创建时不携带，如实记录）"
+                fail "$_role 组的复测与原告警不一致"
             fi
         else
             fail "${_role}：验证任务缺失（未创建）"
@@ -941,6 +908,7 @@ summary = {
     "agents": state.get("agents"),
     "diagnosis_task_id": state.get("diag_task_id"),
     "verification_task_ids": state.get("verification_task_ids"),
+    "alert_ids": state.get("alert_ids"),
     "lifted_at": state.get("lifted_at", 0),
     "timeline_utc": timeline,
     "artifacts_dir": out_dir,

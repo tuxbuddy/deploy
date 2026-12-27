@@ -1,41 +1,43 @@
 # 第一次诊断（快速开始演示）
 
-> 配套脚本：`scripts/e2e/first-diagnosis.sh`（tuxbuddy/deploy#33）。
-> 场景 = **容器 CPU 配额限流而主机整体空闲**，稳定故障编号
-> `cgroup-cpu-throttling`（沿用 ai-service 故障夹具类别名，年度故障集可对应）。
-> 演示回答的问题是：「服务很慢，但 CPU 使用率却不高——到底慢在哪，处理后有没有效？」
+服务变慢时，主机总 CPU 使用率可能还很低。这里用 `cgroup-cpu-throttling` 场景练习两件事，先确认哪一个对象发生了节流，再对比调整前后的数据。脚本位于 `scripts/e2e/first-diagnosis.sh`。
+
+- 已有隔离的演练环境时，使用四组回放，练习查看告警、寻找证据、复测和交班。
+- 希望核对真实的 Linux 内核计数时，使用文末的 `verify --live`。它单独启动临时控制面和测试容器，结束后只留下演练结果。
 
 ## 场景与结论判据
 
-业务容器被压低了 cgroup CPU 配额（`cpu.max`），窗口内反复进入节流，进程被周期性
-挂起——服务很慢；但**主机整体 CPU 空闲**（配额只限该容器），整机监控看不到异常。
-判据链与 ai-service 故障夹具 `cgroup-cpu-throttling` 一致：
+回放模拟低配额下的周期性节流。`cpu.cgroup_throttled_ratio` 持续高于阈值，主机总 CPU 使用率 `cpu.host_usage_percent` 和运行队列延迟 `sched.runqlat_p99_ms` 保持低位。这些数据支持继续核对容器配额，还需排查单核热点、主机争用、超售等原因。
 
-- **节流证据**：容器节流指标（演示用 `cpu.cgroup_throttled_ratio`，节流周期占比）
-  持续高于阈值；
-- **反证（排除主机级饱和）**：主机整体 CPU 使用率（演示用 `cpu.host_usage_percent`）
-  与调度延迟（演示用 `sched.runqlat_p99_ms`）始终低位——两者任何一项打满都应
-  优先怀疑主机级 CPU 饱和（confusable：`runq-saturation`）或温度墙/超售，而非配额。
+撤除回放限制后，A 组节流指标回落。告警的连续健康样本和复测任务的前后窗口分别判定。只有任务 `succeeded` 才说明这次选定的指标达到改善阈值。业务恢复需要在可比请求量下另查服务延迟和错误率。
 
-复测判据：撤除限制后，节流指标回落至 0 且告警不再命中，验证任务给出
-`succeeded`（前后对比 ≥ min_pct）。**反之，只凭告警「自行恢复」不得判定处理
-有效**——见 D 组反例。
+## 从演示转到实际采集
 
-## 一条开始命令
+| 要确认的事 | 回放场景 | Linux 真实采集 |
+| --- | --- | --- |
+| 是否出现 CPU 节流 | `cpu.cgroup_throttled_ratio`，每个节点模拟一个对象 | `container_cpu_throttled`，按同一节点的 `container_id` 分组 |
+| 节流幅度 | 0 到 100 的百分数，45 表示 45% | 同单位，计算 `100 × Δnr_throttled / Δnr_periods`，使用相邻两次 `cpu.stat` 的计数差 |
+| 容器负载 | 回放没有真实容器 CPU 数据 | `container_cpu_usage` 按配额归一，仍按同一 `container_id` |
+| 主机负载 | `cpu.host_usage_percent` | `cpu_usage`，只看 `cpu_id=all` 的主机整体值 |
+| 调度延迟 | `sched.runqlat_p99_ms` | 需独立采集调度延迟。容器 CPU 使用率不能代替它 |
 
-面向**已安装的 manage-service**（compose / k8s / 二进制部署均可），不自带栈。
-凭据：环境变量 `FIRST_DIAG_ADMIN_PASSWORD`（或 `FIRST_DIAG_ADMIN_TOKEN`），
-`--server` 指定控制面地址（默认 `http://127.0.0.1:18080`）。
+真实节点启用 `os_monitor` 的容器采集，确认连续两轮有同一容器的有效样本。首轮只有计数基线、容器重建、计数回绕或没有周期增量时，先检查缺测和对象身份。节流周期占比衡量发生节流的周期比例，不能直接推算请求延迟、损失的 CPU 时间或业务恢复程度。
+
+在告警规则中选择 `container_cpu_throttled`，以 60 秒窗口内高于 20% 为排查示例。打开告警，核对容器 ID、配额、请求延迟和主机整体 CPU。保持负载可比，采完基线后再在自己的测试容器中调整配额。复测时使用同一目标、平均值、下降至少 20%。这里的下降幅度相对基线计算，例如 50% 降至 40% 满足相对下降 20%。容器 ID 改变时应重新建立基线。
+
+回放样本带 `source=first-diagnosis-replay`。请保留独立项目和演示节点，按告警来源选择相应指标。页面不会合并两个指标名，也不会用另一容器的数据填补缺测。未配置 AI 仍能查看曲线、认领、复测和分享记录。
+
+## 启动已安装环境的回放
+
+使用支持共享故障记录的配套前后端，在隔离环境打开 `ALERT_AUTO_RESOLVE=true` 以验证 D 组。该开关影响整个服务，避免为演示临时更改生产配置。使用同一个 shell，通过预先注入的 `FIRST_DIAG_ADMIN_PASSWORD` 或 `FIRST_DIAG_ADMIN_TOKEN` 鉴权。控制面的默认地址为 `http://127.0.0.1:18080`，也可设置 `FIRST_DIAG_SERVER`。
 
 ```bash
 cd deploy
-FIRST_DIAG_ADMIN_PASSWORD=<你的 ADMIN_INITIAL_PASSWORD> \
-  bash scripts/e2e/first-diagnosis.sh up        # 建 4 个演示节点 + 规则，等告警触发
-bash scripts/e2e/first-diagnosis.sh status      # 阶段、feeder 存活、入口
+bash scripts/e2e/first-diagnosis.sh up
+bash scripts/e2e/first-diagnosis.sh status
 ```
 
-`up` 幂等、可连续运行两次：项目/节点/规则按固定标识复用，feeder 只起一个。
-全部资源落在独立示例项目 `first-diagnosis-demo`，**不修改已有规则或纳管节点**。
+`up` 按固定标识复用项目、节点和规则，重复运行只启动一个 feeder。项目 `first-diagnosis-demo` 专供演练，避免在这个项目内创建其他资产。通知只使用受控的本地接收端。
 
 ## 四个演示节点（三组对照 + 一个反例）
 
@@ -63,16 +65,11 @@ D 组用来证明：**告警恢复 ≠ 处理有效**。D 的告警在指标短�
 
    ![第一次诊断：告警中心四条演示告警](../guide/images/first-diagnosis-alerts.png)
 
-2. 打开任一告警详情 → 沿「同一资源」的指标证据看三条曲线：
-   - `cpu.cgroup_throttled_ratio` ≈ 45%（持续超阈 → 节流成立）；
-   - `cpu.host_usage_percent` ≈ 8%、`sched.runqlat_p99_ms` ≈ 0.8ms
-     （主机整体空闲 → 排除主机级 CPU 饱和）。
-   两条反证曲线任何一项走高，结论就应转向主机级饱和排查（另案），不是配额。
+2. 打开一条原始告警，核对触发窗口和节点，沿时间轴查看三条曲线。节流周期比例约 45%，主机 CPU 约 8%，运行队列 P99 约 0.8 ms。某条曲线出现空档时，先核对采样时间、对象和采集器。
 
-   ![第一次诊断：告警详情的证据快照与显式创建验证](../guide/images/first-diagnosis-alert-detail.png)
+   ![第一次诊断的告警详情与证据快照](../guide/images/first-diagnosis-alert-detail.png)
 
-3. 证据区分要点：**容器内配额受限 = 节流指标高 + 主机指标低**；主机整体空闲时
-   「CPU 使用率不高」与「服务很慢」同时成立，正是配额限流的特征。
+3. 认领故障，记录判断和待核对项。回放支持“该演示节点出现节流”这一判断。到了真实现场，还应查看 `cpu.max`、同窗负载、请求 P95 与其他容器的表现。调整后按原容器复测，另行记录服务是否恢复。
 
 ## 显式创建验证与撤除示例限制（lift）
 
@@ -113,21 +110,18 @@ bash scripts/e2e/first-diagnosis.sh verify
 - 补建缺失的验证任务（与控制台同款 API，等价于「告警详情显式创建」；
   `--no-create` 关闭）、自动撤除 A 的限制（`--no-lift` 关闭）；
 - 等诊断任务回报与四组验证结论（上限 600s，整轮约 8–10 分钟）；
-- **只凭 ID** 核对告警 / 诊断 / 验证与主机、任务的关联（rule_id + agent_id +
-  resource_id + diagnosis_task_id），不按名字或时间猜；
+- 核对项目、规则、节点编号、资源身份、原始告警和复测指标。每组复测用自己的 `case_ref=alert:<原告警编号>`，刷新后仍能从原告警查看尝试记录和证据。A 组的手动诊断单独核对归属，不跨节点复用。多条记录无法唯一匹配时停止并请操作者核对。
 - 核对 A `succeeded`、B `failed`、C `inconclusive` 且告警仍开口，
   D 必须有 `resolution_reason=observed` 的恢复记录且验证结论为非 `succeeded`。
 - 产物：UTC 时间线 + 人读结论 + `first-diagnosis-summary.json`
   （`scripts/e2e/out/first-diagnosis-<ts>/`）。查不到的环节如实标注缺口，不硬凑。
 
-## 已安装环境实测（阶段耗时与结论）
+## 已安装环境的历史回放记录
 
 以下数据来自一次**已安装环境的实机复测**（k8s 部署的 20 集群，
 manage-service b199e12，服务端以 YAML 临时开启 `alert.auto_resolve: true`，
 测后还原；脚本为 `git archive` 隔离副本、未修改；同一环境跑了两轮，
-deploy@583ff52 与 deploy@23dc8a3）。**声明：这两轮由熟悉系统的执行者操作，
-不是「新用户按文档操作」的计时**——后者的体验目标（10 分钟内看到第一条
-可解释证据）达成：告警与告警详情证据视图在 `up` 开始后 1 分钟内即可读到。
+deploy@583ff52 与 deploy@23dc8a3）。这两轮由熟悉系统的执行者操作，开始后 1 分钟内可读到证据。新用户能否在 10 分钟内独立找到并解释证据，需要按[独立计时流程](../guide/incident-duty.md)另行验证。
 
 | 阶段 | 轮 1 | 轮 2 |
 |------|------|------|
@@ -169,13 +163,18 @@ bash scripts/e2e/first-diagnosis.sh up     # 复跑（幂等，从零再来一�
 可用 `FIRST_DIAG_STATE_DIR` 指定）与 feeder 日志会保留，不影响复跑；
 确认不再需要时可整目录手动删除。
 
-## 回放档与实跑档差异
+## 本机实测 CPU 配额
 
-- **回放档（默认）**：脚本扮演演示节点，把标明来源的脱敏回放数据经 agent
-  接入面 HTTP API 推给控制面；所有样本 tags 带
-  `source=first-diagnosis-replay`。**回放数据 / 未启用 AI / 非现场实测**；
-  不对任何真实节点施加载荷，全程不调用 AI 面。
-- **实跑档（`--live`）**：在一台受管节点上对示例容器压低 `cpu.max` 制造真实
-  节流，`lift` 恢复。需要容器运行时 + cgroup v2 + 提权；时长上限约 15 分钟。
-  缺能力时打印缺失项并退出，**不静默退化成回放、不把回放标成现场实测**
-  （当前版本实跑档未实现，见脚本内 `live_plan`）。
+在同级目录准备 `deploy`、`manage-service` 和含 `v0.6.0` 标签的 `manage-agent`。安装 Bash、Python 3.9 或更高版本、Git、tar、满足源码要求的 Go 工具链和本机 Docker。Docker 需支持 Linux、cgroup v2、Unix 套接字、CPU 限额与本地目录挂载。先在本地准备与 Docker 架构一致的 `alpine:3.25.1`，也可用 `FIRST_DIAG_LIVE_IMAGE` 指定本地镜像摘要。首次构建可能需要获取 Go 依赖。
+
+```bash
+# 在 deploy 目录执行。仅在本命令的子 shell 里取消回放目标。
+(unset FIRST_DIAG_SERVER && bash scripts/e2e/first-diagnosis.sh verify --live)
+```
+
+只接受单次 `verify --live`。不接受 `--server`、`FIRST_DIAG_SERVER`、`--no-lift` 或 `--no-create`。可以用 `FIRST_DIAG_SERVICE_BIN` 指向可信的本机服务二进制，用 `FIRST_DIAG_AGENT_SRC` 指定 Agent 源码目录。脚本核对采集器提交、固定本地镜像 ID，在随机回环端口启动临时 SQLite 服务，关闭 AI。
+
+1. 无网络的非特权测试容器使用固定负载，从自身的 `cpu.stat` 与 `cpu.max` 取样。测试适配器把原始文件交给 v0.6.0 的容器采集器，用 HTTP 上报结果。主机 CPU 来自该 Linux 环境的 `/proc/stat`。Docker Desktop 中该主机是虚拟机。本次不运行完整 Agent 守护进程。
+2. 脚本复算节流周期比例，核对告警所指的容器、三条曲线和认领记录。基线采集完才将同一个容器的限额从 0.10 核调为 0.80 核。前后窗口均要求至少 3 个样本且时间不重叠，平均节流比例相对下降至少 20%。
+3. 确认告警由观测恢复、原任务和证据可回访、故障已关闭。实测阶段最多等待 540 秒，源码编译单独计时。失败时报告原因，不会切换到回放。正常结束后销毁临时服务、数据库和本轮容器。
+4. 查看 `scripts/e2e/out/first-diagnosis-*-live-*/first-diagnosis-live.json` 中的原始增量、配额、版本摘要、前后窗和 `delta_pct`。`first_evidence_sec` 从启动负载算到接口返回首组有效曲线，`total_sec` 包含准备和清理。两者均为自动化时间。
