@@ -74,7 +74,7 @@ METRIC_HOST_CPU="cpu.host_usage_percent"
 METRIC_RUNQLAT="sched.runqlat_p99_ms"
 RULE_NAME="demo-cpu-throttling"
 DIAG_TEMPLATE="sched_offcpu"               # 不产制品的诊断模板（回放证据即可）
-CASE_REF_PREFIX="first-diagnosis:"
+BINDING_PY="$ROOT/scripts/e2e/first_diagnosis_binding.py"
 NODE_A_HOST="demo-throttle-a"
 NODE_B_HOST="demo-throttle-b"
 NODE_C_HOST="demo-throttle-c"
@@ -426,55 +426,36 @@ d = json.load(sys.stdin)
 print(json.dumps((d.get("data") or {}).get("list") or []))'
 }
 
-# ensure_verification <role> [recover-only]：role 的验证任务不存在时经控制台
-# 同款 API 创建（等价于在告警详情里显式创建；幂等锚 = case_ref）。
-# 第二个参数为 recover-only 时只登记已有任务、绝不新建（--no-create 用）。
+# The disposable project has one alert per (rule, agent, resource). Ambiguous
+# matches and pre-A07 state must be reviewed before creating another task.
 ensure_verification() {
-    local _role="$1" _recover="${2:-}" _aid _task_id _diag_id _body
+    local _role="$1" _recover="${2:-}" _aid _alert _task_id _body _ref _pair
     _aid="$(state_get "agents.$_role.id")"
-    [ -n "$_aid" ] || die "${_role}：状态文件缺 agent id（重跑 up）"
-    _task_id="$(state_get "verification_task_ids.$_role")"
-    if [ -n "$_task_id" ] && [ "$_task_id" != "0" ]; then
-        # 已登记：探活（可能上次会话已建）。
-        local _st
-        _st="$(api GET "/api/v1/verification-tasks/$_task_id" | jget data.task.status || true)"
-        if [ -n "$_st" ]; then
-            echo "   ${_role}：验证任务已存在 id=${_task_id}（status=${_st}）"
+    [ -n "$_aid" ] || die "${_role}：缺少节点 ID"
+    _alert="$(alerts_for_agent "$_aid" | python3 "$BINDING_PY" alert "$STATE_FILE" "$_role")"
+    [ -n "$_alert" ] || die "${_role}：找不到唯一告警"
+    _ref="alert:$_alert"
+    state_update "d.setdefault('alert_ids', {})['$_role'] = int('$_alert')"
+    _task_id="$(api GET "/api/v1/projects/$PROJECT_ID/verification-tasks?page=1&page_size=100" \
+        | python3 "$BINDING_PY" task "$STATE_FILE" "$_role")"
+    if [ -z "$_task_id" ]; then
+        if [ "$_recover" = "recover-only" ]; then
+            fail "${_role}：验证任务不存在且 --no-create 生效，未创建"
             return
         fi
+        # auto_diagnose=false。A 的独立诊断在摘要单列，不能挂给其他节点或冒充告警自动诊断。
+        _body="{\"agent_id\":$_aid,\"case_ref\":\"$_ref\",
+          \"baseline_window_sec\":$BASELINE_WINDOW,\"verify_after_sec\":$VERIFY_AFTER,\"verify_window_sec\":$VERIFY_WINDOW,
+          \"selectors\":[{\"source\":\"metric\",\"name\":\"$METRIC_THROTTLE\",\"agg\":\"avg\"}],
+          \"thresholds\":[{\"selector\":\"metric:$METRIC_THROTTLE:avg\",\"direction\":\"decrease\",\"min_pct\":20}]}"
+        _task_id="$(api POST "/api/v1/projects/$PROJECT_ID/verification-tasks" "$_body" | jget data.task.id)"
+        [[ "$_task_id" =~ ^[1-9][0-9]*$ ]] || die "${_role}：验证任务创建失败"
+        tl "verification_created" "$_role id=$_task_id agent_id=$_aid alert_id=$_alert"
     fi
-    # 按 case_ref 兜底找（上次会话建过但状态文件丢失）。_want 先在 shell 里
-    # 拼好再进 python（"'"$_want"'" 展开段；此前把 $_role 留在重开的单引号
-    # 段里不展开，case_ref 永不命中 → 重跑重复建任务，复跑实证）。
-    local _want="${CASE_REF_PREFIX}${_role}"
-    _task_id="$(api GET "/api/v1/projects/$PROJECT_ID/verification-tasks?page=1&page_size=100" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-want = "'"$_want"'"
-hit = [t["id"] for t in (d.get("data") or {}).get("list") or [] if t.get("case_ref") == want]
-print(hit[0] if hit else "")')"
-    if [ -n "$_task_id" ]; then
-        state_update "d['verification_task_ids']['$_role'] = int('$_task_id')"
-        echo "   ${_role}：验证任务已存在 id=${_task_id}（按 case_ref 找回）"
-        return
-    fi
-    if [ "$_recover" = "recover-only" ]; then
-        fail "${_role}：验证任务不存在且 --no-create 生效，未创建"
-        return
-    fi
-    _diag_id="$(state_get "diag_task_id")"
-    _body="{\"agent_id\":$_aid,\"case_ref\":\"${CASE_REF_PREFIX}${_role}\","
-    if [ -n "$_diag_id" ] && [ "$_diag_id" != "0" ]; then
-        _body="$_body\"diagnosis_task_id\":$_diag_id,"
-    fi
-    _body="$_body\"baseline_window_sec\":$BASELINE_WINDOW,\"verify_after_sec\":$VERIFY_AFTER,\"verify_window_sec\":$VERIFY_WINDOW,
-      \"selectors\":[{\"source\":\"metric\",\"name\":\"$METRIC_THROTTLE\",\"agg\":\"avg\"}],
-      \"thresholds\":[{\"selector\":\"metric:$METRIC_THROTTLE:avg\",\"direction\":\"decrease\",\"min_pct\":20}]}"
-    _task_id="$(api POST "/api/v1/projects/$PROJECT_ID/verification-tasks" "$_body" | jget data.task.id)"
-    [ -n "$_task_id" ] || die "${_role}：验证任务创建失败"
+    _pair="$(api GET "/api/v1/alerts/$_alert" | jget data.alert.verification_task_id)"
+    [ "$_pair" = "$_task_id" ] || die "${_role}：告警详情与验证任务不匹配"
     state_update "d['verification_task_ids']['$_role'] = int('$_task_id')"
-    tl "verification_created" "$_role id=$_task_id agent_id=$_aid"
-    echo "   ${_role}：验证任务已创建 id=${_task_id}（基线 ${BASELINE_WINDOW}s / 间隔 ${VERIFY_AFTER}s / 验证 ${VERIFY_WINDOW}s）"
+    ok "${_role}：告警 $_alert → 验证 ${_task_id}（基线 ${BASELINE_WINDOW}s / 间隔 ${VERIFY_AFTER}s / 验证 ${VERIFY_WINDOW}s）"
 }
 
 # ensure_diagnosis：A 的诊断任务（回放档由 feeder 领取并回报）。缺则创建。
@@ -833,7 +814,7 @@ import json, sys
 d = json.load(sys.stdin)
 t = (d.get("data") or {}).get("task") or {}
 print(json.dumps({"agent_id": t.get("agent_id"), "resource_id": t.get("resource_id"),
-                  "status": t.get("status"), "diag": t.get("diagnosis_task_id", 0)}))')"
+                  "status": t.get("status"), "diag": t.get("diagnosis_task_id", 0), "ref": t.get("case_ref")}))')"
             local _vaid _vres_ok _vdiag
             _vaid="$(printf '%s' "$_vres" | jget agent_id)"
             _vres_ok="$(printf '%s' "$_vres" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("resource_id")=="'"$_uuid"'")')"
@@ -843,11 +824,8 @@ print(json.dumps({"agent_id": t.get("agent_id"), "resource_id": t.get("resource_
             else
                 fail "${_role}：验证任务关联缺口（agent_id=$_vaid resource_ok=${_vres_ok}）"
             fi
-            if [ "$_role" = "A" ] && [ -n "$(state_get diag_task_id)" ] \
-                && [ "$(state_get diag_task_id)" != "0" ] && [ "${_vdiag:-0}" = "$(state_get diag_task_id)" ]; then
-                ok "A：验证任务 ↔ 诊断任务关联成立（diagnosis_task_id=${_vdiag}）"
-            elif [ "$_role" = "A" ]; then
-                note "A：验证任务未关联诊断任务（diagnosis_task_id=${_vdiag:-0}；控制台路径创建时不携带，如实记录）"
+            if [ "${_vdiag:-0}" != "0" ] || [ "$(printf '%s' "$_vres" | jget ref)" != "alert:$(state_get "alert_ids.$_role")" ]; then
+                fail "${_role}：验证任务关联到了其他诊断或告警"
             fi
         else
             fail "${_role}：验证任务缺失（未创建）"
@@ -862,8 +840,7 @@ print(json.dumps({"agent_id": t.get("agent_id"), "resource_id": t.get("resource_
                     || fail "C 缺测时告警应为 firing + no_data，且无恢复时间"
                 [ "$_v" = "inconclusive" ] && ok "C（缺测组）结论 inconclusive ✓" || fail "C（缺测组）应为 inconclusive，实际 ${_v:-无}" ;;
             D)
-                [ -n "$_v" ] && [ "$_v" != "succeeded" ] && ok "D（反例组）结论非 succeeded（${_v}）✓" \
-                    || fail "D（反例组）不应为 succeeded，实际 ${_v:-无}（若该任务的验证窗落在回落期之内，属创建时机错误——先 down 清理再 up 重跑；verify 只在 feeder 进入 phase3（d_back 旗标）后才创建 D 的验证）"
+                [ "$_v" = "failed" ] && ok "D（反例组）结论 failed ✓" || fail "D 回到限流后应为 failed，实际 ${_v:-无}。缺测时请保留原结果、恢复上报并重试原任务"
                 # D 额外断言：告警已恢复 且 验证不是 succeeded。
                 local _resolved_n
                 _resolved_n="$(alerts_for_agent "$_aid" resolved | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))')"
@@ -901,11 +878,16 @@ print(max(vals) if vals else "")' || true)"
 import json, sys
 d = json.load(sys.stdin)
 t = (d.get("data") or {}).get("task") or {}
-print(json.dumps({"agent_id": t.get("agent_id"), "status": t.get("status"), "template": t.get("template")}))')"
+print(json.dumps({"agent_id": t.get("agent_id"), "status": t.get("status"), "template": t.get("template"),
+                  "resource_id": t.get("resource_id"), "project_id": t.get("project_id"), "attempt_id": t.get("attempt_id")}))')"
         local _daid _dst
         _daid="$(printf '%s' "$_dstats" | jget agent_id)"
         _dst="$(printf '%s' "$_dstats" | jget status)"
-        if [ "$_daid" = "$(state_get agents.A.id)" ]; then
+        if [ "$_daid" = "$(state_get agents.A.id)" ] && [ "$(printf '%s' "$_dstats" | jget resource_id)" = "$(state_get agents.A.uuid)" ] && [ "$(printf '%s' "$_dstats" | jget project_id)" = "$PROJECT_ID" ]; then
+            local _attempt
+            _attempt="$(printf '%s' "$_dstats" | jget attempt_id)"
+            [[ "$_attempt" =~ ^[1-9][0-9]*$ ]] || die "诊断尝试编号缺失"
+            state_update "d['diagnosis_attempt_id'] = int('$_attempt')"
             ok "诊断任务 ↔ 节点关联成立（task_id=$_diag_id agent_id=$_daid template=$(printf '%s' "$_dstats" | jget template) status=${_dst}）"
         else
             fail "诊断任务关联缺口（agent_id=${_daid}，应为 $(state_get agents.A.id)）"
@@ -933,13 +915,15 @@ if os.path.isfile(tp):
 summary = {
     "issue": "tuxbuddy/deploy#33",
     "fault_class": "cgroup-cpu-throttling",
-    "generated_at_utc": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "generated_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "replay_notice": "回放数据 / 未启用 AI / 非现场实测（演示节点由脚本扮演，tags source=first-diagnosis-replay）",
     "server": state.get("server"),
     "project_id": state.get("project_id"),
     "rule_id": state.get("rule_id"),
     "agents": state.get("agents"),
     "diagnosis_task_id": state.get("diag_task_id"),
+    "alert_ids": state.get("alert_ids"),
+    "diagnosis_attempt_id": state.get("diagnosis_attempt_id"),
     "verification_task_ids": state.get("verification_task_ids"),
     "lifted_at": state.get("lifted_at", 0),
     "timeline_utc": timeline,
