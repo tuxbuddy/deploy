@@ -7,6 +7,7 @@ manage 套件的文档按「入门 → 架构 → 用户指南 → 参考 → FA
 | 文档 | 说明 |
 | --- | --- |
 | **[10 分钟快速开始](quickstart.md)** | **从零到登录、Agent 在线、命令闭环** |
+| [无 AI 单机面板](panel-recovery.md) | 固定版本安装、Agent 注册、升级与失败恢复演练 |
 | [Docker Compose 部署](deploy-docker.md) | 初始化、可选 MySQL/ClickHouse、repository-node、升级与备份 |
 | [Kubernetes 部署](deploy-k8s.md) | Helm chart：安装/升级/回滚、组件开关、ingress、OCI chart |
 | [systemd 部署](deploy-systemd.md) | 裸机/单机：源码构建、单元文件、加固 |
