@@ -22,10 +22,8 @@ repos:
     version_source: version_file
     version_file: VERSION
     version: 0.9.0
-    # 0.9.0 核对告警恢复证据与验证范围。SDK 继续使用独立标签 sdk/v0.2.0。
-    # 0.8.0 引入项目只读权限和集群过滤，对应独立 Go 模块 sdk/v0.2.0。
-    # 0.8.1 和 0.8.2 收窄指标聚合与清理的扫描范围，清理批次之间让出写锁。
-    # 升级前备份。首次迁移会在 metric_rollups 上创建 (step_sec, bucket) 索引。
+    # 将诊断结果、观测恢复与人工关闭分开记录。按具体对象复测，分批评估全部启用规则。
+    # 升级前备份数据库。保留 0.8 系列的项目权限、指标索引与独立 SDK 版本。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "HTTP /api/v1"
@@ -60,8 +58,8 @@ repos:
     version_kind: semver
     version_source: package_json
     version_file: package.json
-    version: 0.6.0
-    # 2026-12-23 发布 v0.6.0，支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。
+    version: 0.7.0
+    # 告警详情显示恢复依据、复测对象和最近样本，规则页显示评估覆盖情况。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-frontend
     protocol: "消费 manage-service HTTP /api/v1"
@@ -164,7 +162,11 @@ compatibility:
     current: "v1"
     source:
       - manage-service/gen/http
-    verified_pairs: []
+    # 2026-12-27 在 20 和 43 验证登录、会话退出和规则覆盖率。
+    # 在隔离库用正式前端和对应后端验证诊断、复测、关闭与 502 条规则的评估。
+    verified_pairs:
+      - "manage-frontend: 0.7.0"
+      - "manage-service: 0.9.0"
 
   - name: task_protocol
     between: [manage-service, manage-agent]

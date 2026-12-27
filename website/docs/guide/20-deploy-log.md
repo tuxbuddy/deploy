@@ -233,7 +233,7 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - `cf359f2`（[manage-service#150](https://github.com/tuxbuddy/manage-service/issues/150)）：告警自动恢复不再把「评估窗口内无样本」计为未命中；缺测时告警保持告警中并在摘要末尾标注「数据缺失」。
   - `83e49b7`（[manage-service#156](https://github.com/tuxbuddy/manage-service/issues/156)）：rollup 聚合只按 `ts_unix` 过滤，而它位于覆盖索引第三列，SQLite 上每出一个 5 分钟桶就把整个覆盖索引扫一遍（1480 万行 16–17 秒，磁盘争用时一次 94 秒）；长读钉住 WAL，随后的 checkpoint 持写锁 7.6 秒，两笔 agent 上报等满 `busy_timeout` 后 500（`SQLITE_BUSY`）。修法是把只有 MySQL 分支才有的 `ts` 范围条件提到所有方言。
   - `8fa26c3`（[manage-service#157](https://github.com/tuxbuddy/manage-service/issues/157)）：rollup 巡检每分钟的过期清理 `DELETE FROM metric_rollups WHERE step_sec = ? AND bucket < ?` 用不上唯一索引的前缀，是全表扫描（152 万行约 1 秒）且一进入就持写锁，每分钟两次；撞上 checkpoint 时 3–5 秒，同一分钟的后台语句各等 1.8–4.3 秒，并出现一次 `health check failed`。新增索引 `idx_metric_rollup_step_bucket(step_sec, bucket)`。
-  - `786b120`（#152 后续）：`8561033` 的分批清理在本环境首轮实测暴露缺陷——批间只让 20ms，清理占写锁 95% 以上（agent 上报 500）；清理自己撞锁即放弃本轮（27 秒退场）；与同一秒触发的其它小时级清理互相撞锁。现在批间至少让出与上一批等长的时间、撞锁退避重试、首次触发错开整点 5 分钟、批量从 250 行起步。
+  - `786b120`（#152 后续）：`8561033` 的分批清理在本环境首轮实测暴露缺陷——批间只让 20ms，清理占写锁 95% 以上（agent 上报 500）；清理自己撞锁即放弃本轮（27 秒退场）；与同一秒触发的其它小时级清理互相撞锁。现在批间至少让出与上一批等长的时间、撞锁退避重试、首次触发错开整点 5 分钟、批量从 250 行起步。后续 `5955289` 给批量加了本轮上限（排在 v0.9.0 之后）：完整一轮里批量在 2000↔1000 之间振荡，刷了 46 条 `batch shrunk` 告警。
 - 镜像（linux/arm64，Harbor tag → digest；本机交叉编译后经 Registry v2 API 在 v0.7.0 镜像上追加二进制层，做法见 [20-env-image-build.md](20-env-image-build.md)）：
   - `tuxbuddy/manage-service:release-8561033` → `sha256:cae4fe9d3c7ef0587b3fafb31a1ae66e78a5b45f03a12405cfbde034b3638225`（`/version=v0.7.0-2-g8561033`）
   - `tuxbuddy/manage-service:release-cf359f2` → `sha256:683cd4f0ecd43637a88da33900ffd09f16b5ccc93f6c8a023790848a02909afd`（`/version=v0.7.0-3-gcf359f2`）
@@ -245,7 +245,7 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - #150：演示 C 组节点停报后，其告警在 7 分钟内多轮评估保持告警中并带「数据缺失」标注（12-25 同一演示在 `b199e12` 上约 2.5 分钟即被误判为已恢复）；四组结论与 ID 关联核对全过。
   - #156：升级后 12 分钟内 5m rollup 聚合低于 200ms 的 slow SQL 记录阈值（升级前每桶 16–17.5 秒），1h 桶 3.0 秒；ERROR 与 `database is locked` 均为 0，游标正常推进。
   - #157：升级后 11 分钟内 `DELETE FROM metric_rollups` 的 slow SQL 为 0（升级前 49 分钟 14 条，0.77–5.2 秒）；slow SQL 总量从每 2 分钟 20–50 条降到 11 分钟共 52 条（基本只剩约 230ms 的批量 INSERT）；ERROR 与 `database is locked` 均为 0。
-  - #152：清理在工作——旧节流的首轮删了约 1.4 万行后放弃；节流版的首轮在 13:13 触发。超窗存量约 1050 万行，按 250 行一批约 0.7 秒、占空比一半估算要十几个小时才清完；「最老样本 ≈ 48 小时前」与「库文件停止日增」要清完后才能核对，进度跟踪在 manage-service#152。
+  - #152：旧节流的首轮（11:55）删了约 1.4 万行后放弃。节流版在 v0.9.0 的 Pod（14:15 启动）上于 15:20:58–16:07:53 完整跑完一轮：删除 11,098,462 行（约 3,980 行/秒），清理后最老样本 `2026-12-25 07:21:01Z`，落在本轮截止点上；清理期间 4,330 个请求最大 648ms、没有一个超过 1 秒，`SQLITE_BUSY` 与 ERROR 均为 0。库文件 11.5 GiB，其中空闲页约 3.45 GiB 待后续写入复用（文件不会自动变小）；「日增归零」需再观察一两天。
 
 ## 2026-12-27 Manage v0.8.2 正式镜像与 SDK v0.2.0 验收
 
@@ -255,6 +255,36 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
 - `/health`、`/version` 和 Kitex 探活正常。线上 OpenAPI 与 [SDK v0.2.0 附件](https://github.com/tuxbuddy/manage-service/releases/tag/sdk/v0.2.0) 的 SHA-256 相同。匿名资产请求和未知 RPC 密钥均被拒绝。用升级后的 AI Agent 客户端通过用户登录态验证列表、按项目和集群诊断、单机详情，7 台全部在线，身份和归属未变。
 - 现有 Ark 在 13:12:23 的正常同步返回 7 台均未变化。此次只切换 Manage，未替换 Ark、AI Agent 或 Fuxi 的线上实例及业务凭据。SDK 权限、兼容范围与消费端代码见[发行与接入说明](release.md)。
 - 若需要回退至切换前版本，先核对部署代次及当前镜像，再恢复上述 `release-786b120` 对应的摘要。两版共用当前数据库结构。切换镜像不需要还原数据库，恢复快照会覆盖其后的写入。
+
+## 2026-12-27 告警中心前后端升级
+
+14:15（UTC+8）先将控制面从 v0.8.2 升至 [v0.9.0](https://github.com/tuxbuddy/manage-service/releases/tag/v0.9.0)（`2ba7429`）。迁移与历史数据核对通过后，14:20 切换至[控制台 v0.7.0](https://github.com/tuxbuddy/manage-frontend/releases/tag/v0.7.0)（`99c951d`）。保留原有配置、数据卷和自动诊断、自动恢复开关。两个 Deployment 仅替换了镜像摘要。
+
+| 检查项 | 实测结果 |
+| --- | --- |
+| 升级前备份 | SQLite 一致性快照 12,255,428,608 字节，完整性检查通过。恢复副本 SHA-256 与备份一致。连续执行两次迁移，表结构相同。 |
+| 线上迁移 | 启动迁移后表结构与演练一致。历史告警状态、恢复时间、诊断关联及复测任务状态和案例引用的校验值保持一致。 |
+| 可用性 | 单副本重建期间，集群内 179 次探测有 6 次失败。首次失败在 14:15:51，14:16:09 恢复。前后端新 Pod 重启次数均为 0，7 个节点均重新上报心跳。 |
+| 前后端 | 运行中的后端程序与正式版 Linux arm64 附件一致，216 个前端文件与按 20 环境配置生成的发布包一致。HTTPS 登录、会话退出、项目规则覆盖率、历史告警详情和 Ark 业务归属查询通过。 |
+| 隔离回放 | 在集群内用同一后端镜像和独立 SQLite 库，通过 Agent API 投递模拟样本和诊断回执。升级后 9 轮均覆盖 502 条规则，第 501 条只触发一次。诊断成功时越界告警仍打开，A 未改善、B 观测恢复、C 缺测，人工关闭与恢复分开记录。 |
+
+Chrome 直接打开线上 HTTPS 登录页并校验入口脚本和 SSO 入口。告警页面的交互回归使用相同前端文件和正式版源码编译的隔离后端。批量规则、模拟节点和诊断任务均保留在测试环境内，未向业务项目写入测试告警。SQLite 原始快照保留在源数据卷，另一份压缩备份保存在同集群其他节点的独立数据卷。完整解压后的 SHA-256 与原始快照一致。
+
+## 2026-12-27 Ark 与 AI Agent 接入 SDK v0.2.0
+
+本轮联调时 20 的 Manage 已是 [v0.9.0](https://github.com/tuxbuddy/manage-service/releases/tag/v0.9.0)（`2ba7429`）。两端使用正式 SDK v0.2.0。以下记录只涉及消费端，未更新 Manage、受管节点 Agent 或已有的 ai-service。
+
+### Ark
+
+- `ark/ark` 单副本由 `release-a74ecbc@sha256:860918d629fe8e096eec156ba6dc22254802d73d3502c73d5373d241451e8f5f` 更新到 [`release-b46690f`](https://github.com/tuxbuddy/deploy/blob/main/k8s/examples/sdk-20/ark.patch.yaml)。使用项目 1 的 `agents:read` 目录挂载，移除旧的共享凭据引用，保留原来的同步间隔、数据卷和登录配置。
+- 切换前用隔离实例比对 7 台主机，备份并检查 SQLite。15:07:47 至 15:07:53（UTC+8）从提交变更到就绪共 6 秒。启动和下一次定时同步都返回 7 台未变化，无新增、更新、跳过或重启。复核 21 项资产、27 条关系、11 条绑定与 194 条既有审计记录。7 台主机的负责人和应用关联保持一致，匿名与跨项目访问分别被拒绝。
+- [授权、轮换及恢复](https://github.com/tuxbuddy/deploy/blob/main/k8s/examples/sdk-20/README.md)需与镜像一起核对。凭据与数据库备份不进入本仓库。
+
+### AI Agent
+
+- [个人终端](https://github.com/tuxbuddy/deploy/blob/main/ai-agent/README.md)使用 `release-bdc3e21`，镜像、二进制、公开证书和启动配置的 SHA-256 见[启动器](https://github.com/tuxbuddy/deploy/blob/main/ai-agent/terminal.py)。该版本配置对象为 `ai-agent-runtime-bdc3e21-a376d271`。每人使用自己的 Manage 登录令牌，未设置常驻副本或共享模型凭据。
+- 用真实终端复核 `--check`、`:hosts`、`:hosts 1 1` 和空项目。测试账号的可见结果为 7、7、7、0，其他账号按个人权限返回。无效会话被拒绝。普通 shell 不继承 Manage 令牌或 Kubernetes 服务账号令牌。测试终端退出后未留存 Job 或 Pod。
+- 请在 2027 年 3 月 21 日前完成终端证书更新，在 3 月 27 日前轮换 Ark 项目凭据与终端专用镜像拉取凭据。提前轮换时先更新实际有效期记录。
 
 ## 回滚与排查
 

@@ -2220,3 +2220,18 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 复测：为覆盖 D 组临时在现网 ConfigMap 追加 `alert.auto_resolve: true`（严格解码通过，测后已从备份逐字节恢复并重启，现网 `auto_resolve` 仍为关闭）。e2e `up` 成功（四节点告警 4 条 firing，约 2 个评估周期内触发）→ `verify` 全过：A succeeded、B failed、C inconclusive、D failed（非 succeeded），A/B/C/D 告警↔节点↔验证↔诊断任务 ID 关联核对全过；summary：`scripts/e2e/out/first-diagnosis-20261225T143813Z/first-diagnosis-summary.json`；`down` 已清理演示项目。
 - 前端用例修复（manage-frontend `650ac3a`，已推送 main，仅测试文件）：`AlertVerification.test.ts` 的 ETA 断言依赖真实 `Date.now()`，滑过硬编码 `verify_at` 窗口后误报「即将出结果」；钉住 `Date.now()` 后全量 `npm run test` 818/818 通过、`npm run typecheck` 通过。无产品代码变更，前端镜像未重新发布（线上仍为 `c3ec964`，入口 `assets/index-229abcff.js`）。
 - 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；projects total=1、agents total=35、三节点 `agent_version=0.6.0`；OIDC enabled=true；ai health ok、commit=`2fe0e92`；四组件近 5 分钟日志 ERROR/FATAL/panic 均为 0；守卫 ok、failures=0。
+
+## 2026-12-27 告警中心前后端升级
+
+20 环境验收通过后，43 在 15:22（UTC+8）执行数据库迁移，15:25 完成[控制面 v0.9.0](https://github.com/tuxbuddy/manage-service/releases/tag/v0.9.0)（`2ba7429`）滚动升级，15:29 完成[控制台 v0.7.0](https://github.com/tuxbuddy/manage-frontend/releases/tag/v0.7.0)（`99c951d`）切换。保留原有 Deployment、副本数、存储和业务开关。
+
+| 检查项 | 实测结果 |
+| --- | --- |
+| PostgreSQL 备份与恢复 | 初次备份和切换前的第二份备份都在隔离库恢复，分别核对 99 项表数据。先在恢复副本连续执行两次迁移，正式迁移用时 3.562 秒。告警相关表新增 15 个字段，迁移后表结构和索引与演练一致。 |
+| ClickHouse 备份与恢复 | 备份 5 张表和物化视图定义，逐表保存压缩 Native 数据，在独立实例恢复并比对 143,745,019 行的行数与内容校验值。各表有独立的读取时点。升级没有改变线上 ClickHouse 表定义。 |
+| 历史数据 | 4 条告警、4 条复测和 4 条诊断记录校验值未变。四条已恢复告警关联的项目和节点在两份升级前备份中就已不存在。当前项目看不到这些告警，逐条查询均返回 404。保留原记录。 |
+| 可用性 | 15:21:58 至 15:30:48 集群内采样 266 次，健康检查、后端版本和前端入口均可用。后端 2/2、前端 1/1 就绪，新 Pod 重启次数为 0。升级前活跃的 25 个节点均已重新上报。 |
+| 前后端 | 两个副本的程序与 Linux arm64 正式附件一致，216 个前端文件与发布包一致。验证了登录、会话 Cookie、CSRF、退出、规则覆盖率、登录页和 SSO 入口。通过远程转发冷启动时出现后台版本检查超时，重新打开后自动检查成功，集群内复测该请求 16 次均成功。 |
+| 隔离回放 | 使用同一发布镜像和独立的 PostgreSQL、ClickHouse，通过 Agent API 投递模拟样本和诊断回执。诊断成功后仍越界的告警保持打开。复测只统计原容器，A 未改善、B 按观测恢复、C 缺测，人工关闭与恢复分开记录。9 轮各覆盖 502 条规则，第 501 条只触发一次。 |
+
+现场没有启用的业务规则。测试规则、样本和任务只写入隔离库，测试 Pod 已清理。两类数据库的备份保存在同集群另一节点。三个节点都保留升级前后的镜像引用，回退命令已通过服务端预演。回退前须核对各节点本地镜像摘要和当前部署代次，仅回退 Deployment 历史无法恢复指向新镜像的滚动标签。
