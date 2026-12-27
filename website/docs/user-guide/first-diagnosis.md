@@ -95,7 +95,11 @@ bash scripts/e2e/first-diagnosis.sh lift    # 撤除示例限制：A 切健康�
   约 `verify_after + verify_window` 后出 `succeeded`；
 - B：在控制台随时创建验证即可（对照，结论 `failed`）；
 - C：在控制台创建验证后，feeder 检测到基线已采即自动停止其上报（缺测），
-  验证窗无新样本 → `inconclusive`；
+  验证窗无新样本 → `inconclusive`；C 的告警**不会**因此被当成恢复——即使
+  服务端开了自动恢复，缺测轮次也不计入「连续未命中」，告警保持告警中并在
+  摘要末尾标注「数据缺失：评估窗口内无该指标样本，不计为恢复」
+  （manage-service `cf359f2` 起；更早的版本会在停报后几分钟内把它误判为
+  已恢复，见 manage-service#150）；
 - D：等 D 的告警显示「已恢复」且节流指标回到高位后再创建验证
   （`verify` 自动核对时会补建）。
 
@@ -141,6 +145,11 @@ deploy@583ff52 与 deploy@23dc8a3）。**声明：这两轮由熟悉系统的执
 两轮四组结论一致：A `succeeded` / B `failed` / C `inconclusive` / D `failed`
 （非 succeeded，且其告警已恢复）；告警↔节点、验证↔节点、诊断↔节点的 ID
 关联核对全部通过；summary `verdict=PASS, failures=0`。无失败项。
+
+第三轮在 manage-service `cf359f2`（含 #150 修复）、deploy@e0543fa 上复跑，其余
+条件相同：up 62s / lift 11s / verify 8m42s / down 6s，端到端 9m55s，四组结论与
+前两轮一致；C 停报后其告警保持告警中并带「数据缺失」标注，D 的告警仍由
+真实的数据回落自动恢复。
 
 补充实测：演示中断后直接 `down` 可清残留（含收敛开口告警）；同一服务端
 连续 `up`/`down` 三次幂等。耗时受两个旋钮影响：告警触发段取决于评估周期

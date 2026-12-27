@@ -225,6 +225,28 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - 注入版本串时 `git describe --tags` 会抓到 `sdk/v…` 这类非主版本 tag，要加 `--match 'v[0-9]*'`。
   - first-diagnosis 演示的默认状态目录全机共享，同机并行跑要给 `FIRST_DIAG_STATE_DIR` 私有目录（脚本修复跟踪在 deploy#33）。
 
+## 2026-12-26/27 manage-service v0.7.0 与主干四个修复（原始样本清理生效、缺测不当作恢复、rollup 不再全索引扫描、清理让出写锁）
+
+- 2026-12-26 v0.7.0：manage-service 由 `b199e12` 滚到发版镜像 `tuxbuddy/manage-service:v0.7.0`（按 tag 引用，`sha256:4a375c3ddd145c07decf38583236b9aab6a63c868f112809778aef772d3be014`，`/version=v0.7.0`）。与 `740eb31` agent 的组合验证登记在 `release.yaml` 的 `verified_pairs`。之后四次滚动改回按 digest 钉版。
+- 2026-12-27 连滚四个主干修复版本。前两个已随 `v0.8.0`（`acc959b`）发版，第三个已随 `v0.8.1`（`64dffd1`）发版，后两个提交排在 `v0.8.1` 之后：
+  - `8e18ec2` / `8561033`（[manage-service#152](https://github.com/tuxbuddy/manage-service/issues/152)）：`raw_retention_hours` 此前只决定查询何时改读 rollup，不参与周期清理，原始样本一直留到 `retention_hours`——本环境 168h / 48h 配置下库文件每天涨约 2 GB（12-26 实测 9.3 GiB，最老样本 71.8 小时）。修复后清理截止点取两个窗口中较短者，并以 5m rollup 游标为上界。
+  - `cf359f2`（[manage-service#150](https://github.com/tuxbuddy/manage-service/issues/150)）：告警自动恢复不再把「评估窗口内无样本」计为未命中；缺测时告警保持告警中并在摘要末尾标注「数据缺失」。
+  - `83e49b7`（[manage-service#156](https://github.com/tuxbuddy/manage-service/issues/156)）：rollup 聚合只按 `ts_unix` 过滤，而它位于覆盖索引第三列，SQLite 上每出一个 5 分钟桶就把整个覆盖索引扫一遍（1480 万行 16–17 秒，磁盘争用时一次 94 秒）；长读钉住 WAL，随后的 checkpoint 持写锁 7.6 秒，两笔 agent 上报等满 `busy_timeout` 后 500（`SQLITE_BUSY`）。修法是把只有 MySQL 分支才有的 `ts` 范围条件提到所有方言。
+  - `8fa26c3`（[manage-service#157](https://github.com/tuxbuddy/manage-service/issues/157)）：rollup 巡检每分钟的过期清理 `DELETE FROM metric_rollups WHERE step_sec = ? AND bucket < ?` 用不上唯一索引的前缀，是全表扫描（152 万行约 1 秒）且一进入就持写锁，每分钟两次；撞上 checkpoint 时 3–5 秒，同一分钟的后台语句各等 1.8–4.3 秒，并出现一次 `health check failed`。新增索引 `idx_metric_rollup_step_bucket(step_sec, bucket)`。
+  - `786b120`（#152 后续）：`8561033` 的分批清理在本环境首轮实测暴露缺陷——批间只让 20ms，清理占写锁 95% 以上（agent 上报 500）；清理自己撞锁即放弃本轮（27 秒退场）；与同一秒触发的其它小时级清理互相撞锁。现在批间至少让出与上一批等长的时间、撞锁退避重试、首次触发错开整点 5 分钟、批量从 250 行起步。
+- 镜像（linux/arm64，Harbor tag → digest；本机交叉编译后经 Registry v2 API 在 v0.7.0 镜像上追加二进制层，做法见 [20-env-image-build.md](20-env-image-build.md)）：
+  - `tuxbuddy/manage-service:release-8561033` → `sha256:cae4fe9d3c7ef0587b3fafb31a1ae66e78a5b45f03a12405cfbde034b3638225`（`/version=v0.7.0-2-g8561033`）
+  - `tuxbuddy/manage-service:release-cf359f2` → `sha256:683cd4f0ecd43637a88da33900ffd09f16b5ccc93f6c8a023790848a02909afd`（`/version=v0.7.0-3-gcf359f2`）
+  - `tuxbuddy/manage-service:release-83e49b7` → `sha256:7d22174375adac880bb029be2d449df9c58476524b5d9f28c8ba75a76ef22945`（`/version=v0.8.0-1-g83e49b7`）
+  - `tuxbuddy/manage-service:release-786b120` → `sha256:9dab7e3e40e34476b8459bf8bd34fb0430f6482c9805412d5c566f9d361d1e39`（`/version=v0.8.1-2-g786b120`）
+- 升级前：现网 `config.yaml` 未改动（新版本严格解码通过即启动）。唯一的 schema 变更是 `release-786b120` 首次启动在 `metric_rollups` 上建索引。Deployment 与 ConfigMap 快照在本机 `deploy/.deploy-state/20-upgrade-20261227-rawretention/`。12-25 的升级前备份 `/data/backups/app-pre-b199e12-20261225.db`（7.4 GiB）在确认不需要回退后已从 PVC 删除。回退：把镜像改回 v0.7.0 的 digest `4a375c3d…`（回退后原始样本清理停止，已删掉的旧样本不可恢复；回退到不含 #157 的版本无碍，旧版不认识那个索引但不会删它）。
+- 过程（UTC+8）：09:59 滚到 `release-8561033`；10:12 滚到 `release-cf359f2`，并临时在 ConfigMap 追加 `alert.auto_resolve: true` 跑 deploy#33 演示（约 13 分钟，测后还原，与演示前逐字节一致）；10:55 滚到 `release-83e49b7`；11:55 首轮清理触发，暴露 `8561033` 的节流问题；12:08 滚到 `release-786b120`（启动迁移 7.5 秒，其中在 152 万行的 `metric_rollups` 上建索引 6.9 秒）。四次均为 Recreate，单次中断约 20 秒，7 台 agent 全部在线。
+- 验证：
+  - #150：演示 C 组节点停报后，其告警在 7 分钟内多轮评估保持告警中并带「数据缺失」标注（12-25 同一演示在 `b199e12` 上约 2.5 分钟即被误判为已恢复）；四组结论与 ID 关联核对全过。
+  - #156：升级后 12 分钟内 5m rollup 聚合低于 200ms 的 slow SQL 记录阈值（升级前每桶 16–17.5 秒），1h 桶 3.0 秒；ERROR 与 `database is locked` 均为 0，游标正常推进。
+  - #157：升级后 11 分钟内 `DELETE FROM metric_rollups` 的 slow SQL 为 0（升级前 49 分钟 14 条，0.77–5.2 秒）；slow SQL 总量从每 2 分钟 20–50 条降到 11 分钟共 52 条（基本只剩约 230ms 的批量 INSERT）；ERROR 与 `database is locked` 均为 0。
+  - #152：清理在工作——旧节流的首轮删了约 1.4 万行后放弃；节流版的首轮在 13:13 触发。超窗存量约 1050 万行，按 250 行一批约 0.7 秒、占空比一半估算要十几个小时才清完；「最老样本 ≈ 48 小时前」与「库文件停止日增」要清完后才能核对，进度跟踪在 manage-service#152。
+
 ## 回滚与排查
 
 回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。
