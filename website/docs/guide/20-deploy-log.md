@@ -247,6 +247,15 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - #157：升级后 11 分钟内 `DELETE FROM metric_rollups` 的 slow SQL 为 0（升级前 49 分钟 14 条，0.77–5.2 秒）；slow SQL 总量从每 2 分钟 20–50 条降到 11 分钟共 52 条（基本只剩约 230ms 的批量 INSERT）；ERROR 与 `database is locked` 均为 0。
   - #152：清理在工作——旧节流的首轮删了约 1.4 万行后放弃；节流版的首轮在 13:13 触发。超窗存量约 1050 万行，按 250 行一批约 0.7 秒、占空比一半估算要十几个小时才清完；「最老样本 ≈ 48 小时前」与「库文件停止日增」要清完后才能核对，进度跟踪在 manage-service#152。
 
+## 2026-12-27 Manage v0.8.2 正式镜像与 SDK v0.2.0 验收
+
+- 13:10（UTC+8）将 `manage/manage-service` 从上一节的 `release-786b120` 切换到 [v0.8.2](https://github.com/tuxbuddy/manage-service/releases/tag/v0.8.2)（`214b7d4`）。两个提交只差变更记录和版本号。保留已有的指标清理、聚合索引和告警缺测修复。
+- 本次使用 GitHub Release 的 Linux arm64 程序和标签对应的 `etc`，校验和与发行清单一致。镜像设置 `APP_VERSION=v0.8.2` 并声明 HTTP 18080 与 RPC 9090。Harbor `tuxbuddy/manage-service:v0.8.2` 的部署摘要为 `sha256:7c7bda75f2866a94e0dcf0a2e96a9583c34cfb0a06a7ff7be3958924343c778a`。
+- 切换前完成两次 SQLite 在线备份与完整性检查。原配置通过严格解析。在原节点预拉并核对新旧程序，服务端预演后只替换镜像引用。保持 `Recreate` 单副本，原 ConfigMap、PVC、HTTP 和 RPC Service 均未变。升级期间的 364 次集群内探测有 11 次失败，首个失败在 13:10:16，13:10:33 恢复。切换后 1/1 就绪，重启 0 次。
+- `/health`、`/version` 和 Kitex 探活正常。线上 OpenAPI 与 [SDK v0.2.0 附件](https://github.com/tuxbuddy/manage-service/releases/tag/sdk/v0.2.0) 的 SHA-256 相同。匿名资产请求和未知 RPC 密钥均被拒绝。用升级后的 AI Agent 客户端通过用户登录态验证列表、按项目和集群诊断、单机详情，7 台全部在线，身份和归属未变。
+- 现有 Ark 在 13:12:23 的正常同步返回 7 台均未变化。此次只切换 Manage，未替换 Ark、AI Agent 或 Fuxi 的线上实例及业务凭据。SDK 权限、兼容范围与消费端代码见[发行与接入说明](release.md)。
+- 若需要回退至切换前版本，先核对部署代次及当前镜像，再恢复上述 `release-786b120` 对应的摘要。两版共用当前数据库结构。切换镜像不需要还原数据库，恢复快照会覆盖其后的写入。
+
 ## 回滚与排查
 
 回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。
