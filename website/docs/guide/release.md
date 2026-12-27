@@ -10,7 +10,7 @@ TuxBuddy 是**多仓组合交付**：控制面（manage-service）、agent（man
 
 [稳定清单](https://github.com/tuxbuddy/deploy/blob/main/release.yaml) 保留 v1 读取入口，内容与 [release-v0.4.2 发布附件](https://github.com/tuxbuddy/deploy/releases/tag/release-v0.4.2) 逐字节相同。稳定清单记录历史组合，不表示今天可继续分发其中每项制品。历史附件中的 [组件校验表](https://github.com/tuxbuddy/deploy/blob/main/releases/component-artifacts.sha256) 只保存摘要。
 
-[面板候选](https://github.com/tuxbuddy/deploy/blob/main/release.candidate.yaml) 单独编号，限定 Linux/arm64、SQLite、无 AI 单机演练。它是验证输入，未发布，不能据此承诺可直升或用于生产。下表中两份 JSON 保存完整提交和 SHA-256。
+[面板候选](https://github.com/tuxbuddy/deploy/blob/main/release.candidate.yaml) 单独编号，限定 Linux/arm64、SQLite、无 AI 单机演练。它是未发布的验证输入。限定组合已完成[单机安装、直升与恢复演练](panel-recovery.md)，其他数据库、架构和生产升级须独立评估。下表中两份 JSON 保存完整提交和 SHA-256。
 
 | 输入 | [稳定来源重建](https://github.com/tuxbuddy/deploy/blob/main/releases/stable.json) | [面板候选](https://github.com/tuxbuddy/deploy/blob/main/releases/candidate.json) |
 | --- | --- | --- |

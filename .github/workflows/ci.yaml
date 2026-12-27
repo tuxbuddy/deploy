@@ -26,6 +26,8 @@ jobs:
         run: bash scripts/ci/selftest.sh
       - name: 离线包范围及残留文件检查
         run: python3 -B scripts/ci/test_offline_bundle.py
+      - name: 单机面板升级、回退与数据还原核对
+        run: python3 -B scripts/ci/test_panel_recovery.py
       - name: 第一次诊断的告警绑定与重复运行检查
         run: python3 -B scripts/ci/test_first_diagnosis.py
       - name: 个人终端离线检查
