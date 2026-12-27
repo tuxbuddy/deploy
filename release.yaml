@@ -10,7 +10,7 @@ schema: release-manifest/v1
 # 组织级组合版本：与任一组件版本解耦，每次组织级 Release 递增。
 release: 0.4.2
 # 最近一次人工核对各仓版本事实的日期（ISO 8601）。
-updated: "2026-12-27"
+updated: "2026-12-23"
 
 # 该清单覆盖组合发行。tuxbuddy/ark 作为可选 CMDB 独立发布，接入说明见 docs/architecture.md。
 repos:
@@ -21,9 +21,8 @@ repos:
     version_kind: semver
     version_source: version_file
     version_file: VERSION
-    version: 0.9.0
-    # 将诊断结果、观测恢复与人工关闭分开记录。按具体对象复测，分批评估全部启用规则。
-    # 升级前备份数据库。保留 0.8 系列的项目权限、指标索引与独立 SDK 版本。
+    version: 0.4.2
+    # 2026-12-23 发布 v0.4.2，修复 MySQL 指标分组、整段重算和过期记录分批清理，避免重复计数并降低历史汇总的传输开销。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-service
     protocol: "HTTP /api/v1"
@@ -40,26 +39,14 @@ repos:
     image: docker.io/tuxbuddy/manage-agent
     protocol: "HTTP /api/v1"
 
-  - repo: manage-plugins
-    role: agent
-    description: 插件仓（Go）：插件 SDK、协议契约、共享库（bpfevent/policy）与内置插件（自 manage-agent 拆出，独立迭代）
-    version_kind: semver
-    version_source: git_tag
-    git_tag_prefix: v
-    version: 0.2.0
-    # 2026-12-24 拆出独立仓后发布 v0.2.0：移除未使用的 tms 来源旧协议包（仅保留
-    # protocol/agent，模块 tag protocol/v0.2.0）；整仓 tag v0.2.0，manage-agent 的
-    # PLUGINS_VERSION 钉住它。
-    protocol: "Go modules（sdk/protocol/bpfevent/policy）+ 插件清单 YAML"
-
   - repo: manage-frontend
     role: frontend
     description: 控制台 SPA（Vue 3 + Vite），nginx 托管
     version_kind: semver
     version_source: package_json
     version_file: package.json
-    version: 0.7.0
-    # 告警详情显示恢复依据、复测对象和最近样本，规则页显示评估覆盖情况。
+    version: 0.6.0
+    # 2026-12-23 发布 v0.6.0，支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。
     image_tag: k3s43
     image: docker.io/tuxbuddy/manage-frontend
     protocol: "消费 manage-service HTTP /api/v1"
@@ -145,15 +132,7 @@ compatibility:
     source:
       - manage-service/internal/transport/http/parity/agent.go
       - manage-agent/internal/httpreport/runner.go
-    verified_pairs:
-      # 2026-12-26 20 集群（home K3s）组合验证：service v0.7.0（26e60db，
-      # Harbor tuxbuddy/manage-service:v0.7.0）× agent rolling 构建 740eb31
-      # （DaemonSet 7/7 在线）。验证面：登录/插件矩阵 7×10/验证面板全流程
-      # （含 ms#117 窗口锚定语义）/基线扫描 7/7（142 findings，Lynis）/
-      # 告警闭环/前端与 AI 错误映射。agent 侧发版 tag 待补（当前部署为
-      # rolling，非编造 semver）。
-      - "manage-service: 0.7.0"
-      - "manage-agent: rolling(740eb31)"
+    verified_pairs: []
 
   - name: control_api
     between: [manage-frontend, manage-service]
@@ -162,11 +141,7 @@ compatibility:
     current: "v1"
     source:
       - manage-service/gen/http
-    # 2026-12-27 在 20 和 43 验证登录、会话退出和规则覆盖率。
-    # 在隔离库用正式前端和对应后端验证诊断、复测、关闭与 502 条规则的评估。
-    verified_pairs:
-      - "manage-frontend: 0.7.0"
-      - "manage-service: 0.9.0"
+    verified_pairs: []
 
   - name: task_protocol
     between: [manage-service, manage-agent]

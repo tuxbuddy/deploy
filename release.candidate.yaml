@@ -1,0 +1,60 @@
+# 无 AI 单机面板候选，尚未发行。稳定读取方继续使用 release.yaml。
+# 二进制、归档、宿主源码和插件模块身份以 releases/candidate.json 为准。
+schema: release-manifest/v1
+release: 0.4.3-rc.1
+updated: "2026-12-27"
+repos:
+  - repo: manage-service
+    role: control-plane
+    description: 控制面 API/网关（Go，oekit + Hertz），管理 agent 注册、心跳、任务下发
+    version_kind: semver
+    version_source: version_file
+    version_file: VERSION
+    version: 0.9.0
+    # 将诊断结果、观测恢复与人工关闭分开记录。按具体对象复测，分批评估全部启用规则。
+    # 升级前备份数据库。保留 0.8 系列的项目权限、指标索引与独立 SDK 版本。
+    protocol: "HTTP /api/v1"
+
+  - repo: manage-agent
+    role: agent
+    description: 主机 agent（Go，cgo + SQLite 静态链接），注册/心跳/任务执行/插件/文件拉取
+    version_kind: semver
+    version_source: makefile
+    version_file: Makefile
+    version: 0.6.0
+    # Makefile 仍标为 0.6.0。候选使用拆仓后的提交，不能按 v0.6.0 取宿主。
+    protocol: "HTTP /api/v1"
+
+  - repo: manage-plugins
+    role: agent
+    description: 插件仓（Go）：插件 SDK、协议契约、共享库（bpfevent/policy）与内置插件（自 manage-agent 拆出，独立迭代）
+    version_kind: semver
+    version_source: git_tag
+    git_tag_prefix: v
+    version: 0.2.0
+    # 2026-12-24 拆出独立仓后发布 v0.2.0：移除未使用的 tms 来源旧协议包（仅保留
+    # protocol/agent，模块 tag protocol/v0.2.0）；整仓 tag v0.2.0，manage-agent 的
+    # PLUGINS_VERSION 钉住它。
+    protocol: "Go modules（sdk/protocol/bpfevent/policy）+ 插件清单 YAML"
+
+  - repo: manage-frontend
+    role: frontend
+    description: 控制台 SPA（Vue 3 + Vite），nginx 托管
+    version_kind: semver
+    version_source: package_json
+    version_file: package.json
+    version: 0.7.0
+    # 告警详情显示恢复依据、复测对象和最近样本，规则页显示评估覆盖情况。
+    protocol: "消费 manage-service HTTP /api/v1"
+
+compatibility:
+  - name: agent_control_plane
+    between: [manage-service, manage-agent]
+    current: "v1"
+    contract: HTTP /api/v1
+    verified_pairs: []
+  - name: control_api
+    between: [manage-frontend, manage-service]
+    current: "v1"
+    contract: HTTP /api/v1
+    verified_pairs: []

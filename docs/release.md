@@ -6,10 +6,48 @@ TuxBuddy 是**多仓组合交付**：控制面（manage-service）、agent（man
 
 告警中心由 manage-service 与 manage-frontend 提供，包含规则、通知和处置。组织内的轻量 CMDB `tuxbuddy/ark` 独立发布，接入方式见[架构说明](architecture.md)。Ark 的升级与回退按其仓库版本执行，不影响 Manage 基础套件的发行。
 
-[release.yaml](https://github.com/tuxbuddy/deploy/blob/main/release.yaml) 是唯一的**跨仓发行清单**：声明每个仓库的当前版本、
-版本事实来源（VERSION 文件 / package.json / Cargo.toml / Chart.yaml / Makefile /
-git tag）、组件角色，以及关键组件之间的**协议级兼容约束**。清单变更走 PR 评审，
-CI 校验其结构与声明版本的可解析性。
+## 稳定版、候选与现场记录
+
+[稳定清单](https://github.com/tuxbuddy/deploy/blob/main/release.yaml) 保留 v1 读取入口，内容与 [release-v0.4.2 发布附件](https://github.com/tuxbuddy/deploy/releases/tag/release-v0.4.2) 逐字节相同。稳定清单记录历史组合，不表示今天可继续分发其中每项制品。历史附件中的 [组件校验表](https://github.com/tuxbuddy/deploy/blob/main/releases/component-artifacts.sha256) 只保存摘要。
+
+[面板候选](https://github.com/tuxbuddy/deploy/blob/main/release.candidate.yaml) 单独编号，限定 Linux/arm64、SQLite、无 AI 单机演练。它是验证输入，未发布，不能据此承诺可直升或用于生产。下表中两份 JSON 保存完整提交和 SHA-256。
+
+| 输入 | [稳定来源重建](https://github.com/tuxbuddy/deploy/blob/main/releases/stable.json) | [面板候选](https://github.com/tuxbuddy/deploy/blob/main/releases/candidate.json) |
+| --- | --- | --- |
+| 组合与本地镜像标签 | 0.4.2，重建标签 0.4.2-replay.1 | 0.4.3-rc.1 |
+| 服务端 | v0.4.2 · 4529f68 | v0.9.0 · 2ba7429 |
+| 控制台 | v0.6.0 · d1dffe2 | v0.7.0 · 99c951d |
+| Agent | v0.6.0 · 04c5d74，发布二进制 | Makefile 仍为 0.6.0，固定拆仓提交 3fd5fa4 |
+| 采集器 | Agent 树内 plugins/ 和同版 collectors 压缩包 | manage-plugins v0.2.0 · b32677a，宿主引用独立模块标签 |
+| 运行时 | 按公开二进制和静态包重建 | 同一套重建方法，与旧版分开校验 |
+
+历史标签里的 `k3s43` 可移动，发布附件未记载当时的 OCI 摘要，因此 `published_oci_digest` 留空。两套镜像使用固定的 Alpine 和 Nginx 基础镜像，服务配置及反向代理由离线 Compose 挂载。锁中的 `image_config_sha256` 标识此次重建的镜像配置，配置包含分层内容摘要。它与注册表清单摘要不同。若构建器输出不同，先对照平台、基础层、镜像配置和文件时间，拒绝直接替换锁。
+
+现场记录由部署者另存。记录环境代号、UTC 时间、所选输入锁摘要、平台、实际镜像 ID 与仓库摘要（本地构建可为空）、二进制与配置文件摘要、迁移版本、回退前后检查和未测项。保留脱敏结果，不把现场地址、令牌、配置原文或数据库副本写进清单。Agent 和插件独立验收，面板归档只收两份镜像。
+
+### 重建与核验
+
+在 deploy 根目录执行。校验只需 Python 3.10 以上。可选的源码核对要求四个管理仓带标签，位于同一父目录。源码摘要按 Git 默认 tar 格式对锁定提交计算，不使用当前检出的文件。构建与导出需要 Docker、BuildKit、Bash、gzip、sha256sum。每个通道使用独立的空目录，从相应仓的 Release 下载 JSON 指定的服务端二进制和控制台归档。
+
+```bash
+python3 -B scripts/check-release-consistency.py --manifest release.yaml
+python3 -B scripts/check-release-consistency.py
+python3 -B scripts/panel_release.py
+python3 -B scripts/panel_release.py --sources ..
+python3 -B scripts/ci/test_panel_release.py
+
+# 例中 artifacts/candidate/ 放入 manage-service-linux-arm64 和 manage-frontend-v0.7.0.tar.gz
+python3 -B scripts/build-panel-images.py candidate --artifacts artifacts/candidate --registry local/tuxbuddy
+bash scripts/build-offline-bundle.sh --registry local/tuxbuddy --tag 0.4.3-rc.1 --out dist/candidate
+(cd dist/candidate && sh verify.sh)
+
+# 旧版使用另一目录，放入旧二进制和 manage-frontend-v0.6.0.tar.gz
+python3 -B scripts/build-panel-images.py stable --artifacts artifacts/stable --registry local/tuxbuddy
+bash scripts/build-offline-bundle.sh --registry local/tuxbuddy --tag 0.4.2-replay.1 --out dist/replay
+(cd dist/replay && sh verify.sh)
+```
+
+打包脚本校验实际导出的镜像标签、配置及每层内容，一致后才写入 `panel-inputs.json` 和校验表。失败目录请保留排查或删除后重建。工作流仅接受锁定标签。其他标签只供本地开发，不能声明为这两套组合。对外发行还须单独审查授权、签名、迁移和恢复记录。
 
 ## 清单结构
 
@@ -42,12 +80,12 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-27 对照 release.yaml 0.4.2）
+## 各仓版本来源（2026-12-27 盘点，面板按候选列示）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
 | manage-service | control-plane | VERSION 文件 | [0.9.0](https://github.com/tuxbuddy/manage-service/releases/tag/v0.9.0) | 分开记录诊断结果、观测恢复和人工关闭。按告警对象复测，分批评估全部启用规则。 |
-| manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
+| manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（候选用 3fd5fa4） | 相同的版本字段不能区分拆仓前后的宿主。 |
 | manage-plugins | agent | git tag（根 tag） | 0.2.0（tag v0.2.0；模块 tag protocol/v0.2.0、sdk/v0.1.0 等） | 自 manage-agent/plugins 拆出的独立插件仓：sdk / protocol / bpfevent / policy + 10 个内置插件；v0.2.0 移除未使用的 tms 来源旧协议包。 |
 | manage-frontend | frontend | package.json | [0.7.0](https://github.com/tuxbuddy/manage-frontend/releases/tag/v0.7.0) | 告警详情显示最近样本、复测范围和关闭原因，规则页显示评估覆盖情况。 |
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.3.0（tag v0.3.0） | 支持受授权的资产上下文查询和部门续查，修复 MCP 连接与附件处理。 |
@@ -82,7 +120,7 @@ Go 模块 `github.com/tuxbuddy/manage-service/sdk` 使用独立标签 [sdk/v0.2.
 
 ## 兼容矩阵
 
-当前锁定契约（出处见 release.yaml 各条目的 `source`）：
+跨仓契约的历史出处见稳定清单中的 `source`。实际通过的候选组合以演练记录为准。
 
 | 契约 | 两侧 | 当前版本 |
 | --- | --- | --- |
@@ -137,7 +175,7 @@ python3 scripts/check-release-consistency.py --remote        # 需 gh，跨仓 t
   GITHUB_TOKEN 只能读当前仓库**，所以 CI 只跑结构与本地对拍；远端校验在
   本机或配置了跨仓凭据的环境执行。
 
-CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校验）；
+CI 的 `release-manifest` 同时检查稳定快照、候选清单、输入锁和错误路径。
 `scripts/ci/selftest.sh` 也会在本地自测时跑一遍。脚本零第三方依赖：有 PyYAML
 用 PyYAML，没有则回退内置 MiniYaml（只支持 release.yaml 用到的结构）。
 
@@ -145,12 +183,12 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 
 1. **组件仓发版**：按各仓惯例打 tag / 更新版本文件（如 ai-agent 的 VERSION +
    tag、system-monitor 的 Cargo version、manage 的 chart-v* tag）。
-2. **更新清单**：在本仓改 release.yaml（版本 + `updated` 日期），PR 评审。
+2. **更新候选**。使用新候选编号，更新候选清单、制品锁和差异说明，通过 PR 评审。不得修改既有稳定号的制品集合。
    CI 校验结构与本地对拍；合并前可跑 `--remote` 核对远端 tag。
 3. **组合验证**：用新组合装一套环境（docker compose / k8s / systemd 任一），
    跑安装冒烟 + 协议握手（agent 注册/心跳/任务）+ 控制台登录，验证涉及的
    契约把组合补录进 `verified_pairs`。
-4. **组织级 Release**：递增 `release` 字段（组合版本），打组织级 tag，挂
+4. **组织级 Release**。另行批准后用新组合号及对应锁更新稳定入口，归档旧清单，保留旧标签，打组织级 tag，挂
    SBOM / 签名 / 校验和（见下节「供应链」）。
 
 ### 版本号约定
