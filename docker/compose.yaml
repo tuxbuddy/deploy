@@ -41,6 +41,7 @@ services:
       ALERT_NOTIFY_RETRY:
       OTEL_EXPORT_ENABLED:
       OTEL_EXPORT_ENDPOINT:
+      DB_MAX_OPEN_CONNS:
       # Optional ownership cards. Only manage-service uses these settings.
       ARK_CONTEXT_URL: ${ARK_CONTEXT_URL:-}
       ARK_CONTEXT_SOURCE: ${ARK_CONTEXT_SOURCE:-}

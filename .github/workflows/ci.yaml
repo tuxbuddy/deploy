@@ -207,6 +207,16 @@ jobs:
           set -euo pipefail
           V="--set secrets.authJwtSecret=j --set secrets.adminInitialPassword=p --set secrets.agentRegisterToken=t"
           helm template manage k8s/manage $V > /tmp/base.yaml
+          grep -Fq 'claimName: "manage-data"' /tmp/base.yaml
+          grep -Fq 'helm.sh/resource-policy: keep' /tmp/base.yaml
+          helm template manage k8s/manage $V \
+            --set-string service.storage.restoreClaim=restore.duty-1 > /tmp/restored.yaml
+          grep -Fq 'claimName: "restore.duty-1"' /tmp/restored.yaml
+          test "$(grep -c '^kind: PersistentVolumeClaim' /tmp/restored.yaml)" -eq 1
+          grep -Fq 'name: manage-data' /tmp/restored.yaml
+          grep -Fq 'helm.sh/resource-policy: keep' /tmp/restored.yaml
+          if helm template manage k8s/manage $V --set-string service.storage.restoreClaim=manage-data >/dev/null 2>&1; then exit 1; fi
+          if helm template manage k8s/manage $V --set-string service.storage.restoreClaim=bad/claim >/dev/null 2>&1; then exit 1; fi
           helm template manage k8s/manage $V \
             --set mysql.enabled=true --set secrets.mysqlRootPassword=x \
             --set clickhouse.enabled=true > /tmp/full.yaml

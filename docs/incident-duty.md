@@ -18,6 +18,8 @@
 
 ## 迁移、验收和回退
 
+使用 SQLite 时，新卷操作见 [Helm 备份与恢复](deploy-k8s.md#_7-备份与恢复) 和 [Compose 备份与恢复](deploy-docker.md#_7-备份与恢复)。升降级保留原卷。先核对可信归档摘要、SQLite 完整性与表行数，在副本上逐文件复查，最后切换挂载。传输或校验中断时不要启动旧版。
+
 - 显式迁移使用目标版本的 `cmd/migrate`，在与控制面一致的数据库配置下运行一次。核对退出状态，再以 `MIGRATION_MODE=skip` 启动，检查 schema 验证、健康检查和登录。使用自动迁移的安装方式也先做备份。详见[升级演练](upgrade-drill.md)。
 - 切到配套前端，强制刷新并检查告警中心。超级管理员重新绑定旧渠道。项目管理员核对默认组、认领期限、后备组、维护时段和外部排班模式。配置型 Webhook 还须指定 `ALERT_WEBHOOK_PROJECT_ID`。未绑定时保留隔离。
 - 使用专门的测试项目和受控接收端。核对默认组只收到本项目的告警，其他项目和禁用渠道为零。验证以下交班清单后再恢复正式接收端。观察旧版 Agent 的心跳、样本、插件数据和积压文件数量。离线计划可补传，普通时序缺口仍需单独记录。
@@ -35,6 +37,14 @@
 | 重试 | 使用先失败后恢复的本地接收端。按投递编号核对尝试次数、目标和最终状态。投递成功代表接收端确认。接收端按单条 `delivery_id` 或聚合 `delivery_ids` 的每个编号去重。 |
 
 `ALERT_CONSOLE_ORIGIN` 填控制台的 HTTP 或 HTTPS 源地址，例如 `https://manage.example.org`。留空生成相对链接。Compose 参考 `docker/.env.example`，Helm 在 `service.extraEnv` 中设置字符串，Kustomize 在所选环境覆盖层设置，systemd 使用 `/etc/manage-service/manage-service.env`。避免在回链中加入登录凭据。回放 D 组要求打开 `ALERT_AUTO_RESOLVE`，请在隔离服务上验证。
+
+## 为滚动升级预留数据库连接
+
+本次候选版的 Manage 服务每个进程默认最多打开 20 个 MySQL 或 PostgreSQL 连接。三副本加一个临时替换副本，按上限合计需要 80 个连接。还要扣除数据库保留、其他业务、迁移和备份所需连接。将剩余可用连接数除以同时运行的最大进程数，向下取整，按实际负载调低或调高上限。如果每个进程分不到一个连接，先减少副本或扩充数据库容量。
+
+在 Compose 的 `.env` 设置 `DB_MAX_OPEN_CONNS=12`，或在 Helm 使用 `--set-string service.extraEnv.DB_MAX_OPEN_CONNS=12`。本地配置对应 `database.max_open_conns`。只接受正整数，未配置时使用服务默认值。SQLite 的固定池独立保留。旧版服务可能忽略新环境变量，混跑期间按各版本的上限分别计算。
+
+启用受保护的 `/metrics` 后，分别核对每个进程的 `go_sql_max_open_connections`、`go_sql_in_use_connections`、`go_sql_wait_count_total` 和 `go_sql_wait_duration_seconds_total`。如果等待时间持续上升，结合数据库连接余量和慢查询定位。复测时同时记录成功率、P99 和实际入库条数。
 
 ## 数据保留与集成
 

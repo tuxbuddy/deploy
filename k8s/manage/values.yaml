@@ -70,6 +70,9 @@ service:
       cpu: "1"
       memory: 2Gi
   storage:
+    # 非空时挂载同命名空间中已验证的恢复副本。Chart 不接管副本。
+    # 原始数据 PVC 始终由 Chart 保留，清空该值可切回原卷。
+    restoreClaim: ""
     className: ""      # 留空用集群默认 StorageClass；多副本（cluster 模式）需 RWX 存储类
     size: 20Gi         # SQLite + 物料 + 发布树共用一个 PVC
   # 旧版存量 agent 的 TCP 帧网关；开启后 chart 自动创建对应 Service
@@ -97,6 +100,7 @@ service:
   # 示例，按需写入上面的 extraEnv。不要把凭据放入控制台地址。
   #   ALERT_CONSOLE_ORIGIN: "https://manage.example.org"
   #   ALERT_AUTO_RESOLVE: "true"
+  #   DB_MAX_OPEN_CONNS: "20"  # MySQL 或 PostgreSQL 单进程上限，滚动替换也要计入
   #   ALERT_NOTIFY_RETRY: "true"
   extraVolumes: []           # 原样透传到 Pod（如自定义 CA）
   extraVolumeMounts: []      # 原样透传到 manage-service 容器

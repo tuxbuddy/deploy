@@ -1,0 +1,6 @@
+# SQLite 回退时把已经校验过的副本挂到原 /data 位置。
+# 仅在 docker/compose.yaml 之后显式加载。外部卷由运维管理。
+volumes:
+  manage-data:
+    external: true
+    name: ${MANAGE_RESTORED_VOLUME:?set MANAGE_RESTORED_VOLUME to the prepared external volume}

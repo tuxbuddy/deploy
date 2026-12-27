@@ -148,7 +148,7 @@ helm -n manage test manage          # 冒烟：控制面 /health + 控制台首�
   ```
 
   报「未知配置键」就按提示删掉对应键段，再 `helm upgrade`；只改 ConfigMap 不影响运行中的旧 Pod。回滚到不认识新键段的旧版本前，同样反向检查一遍。
-- 回滚：`helm -n manage history manage` → `helm -n manage rollback manage <版本号>`（数据库 schema 迁移不可自动回退，回滚只回滚程序版本）。
+- 回滚：`helm -n manage history manage` → `helm -n manage rollback manage <版本号>`。先检查历史版本引用的卷名。若涉及数据库变更，先按第 7 节准备对应的数据副本。Helm 只切换资源配置，不恢复数据库。
 - 卸载：`helm -n manage uninstall manage`（数据 PVC 按 `resource-policy: keep` 保留，需手动删除）。
 
 ## 6. 远程发布节点（repository-node）
@@ -157,45 +157,113 @@ helm -n manage test manage          # 冒烟：控制面 /health + 控制台首�
 
 ## 7. 备份与恢复
 
-```bash
-# 备份（SQLite + 发布树 + 物料）：先写临时名，tar -tzf 校验通过才改名。
-# 不要在同一条 exec 里先 ls/echo 再 tar——辅助输出会成为归档文件头，产物按
-# 交付形态直接不可用（issue #13 的 218 字节损坏即此形态，且没有任何环节校验）
-kubectl -n manage exec deploy/manage-service -- tar czf - -C /data . > manage-data-$(date +%F).tgz.partial
-if tar -tzf manage-data-$(date +%F).tgz.partial >/dev/null; then
-    mv manage-data-$(date +%F).tgz.partial manage-data-$(date +%F).tgz
-else
-    rm -f manage-data-$(date +%F).tgz.partial
-    echo "备份校验失败，已删除半成品" >&2
-fi
+### 单副本 SQLite
 
-# 恢复：停 service → 临时 Pod 挂同一 PVC 拷入解包 → 恢复 service
-kubectl -n manage scale deploy/manage-service --replicas=0
-kubectl -n manage apply -f - <<'EOF'
+以下示例针对 Helm 默认前缀 `manage`、数据卷 `manage-data` 和卷根的 `app.db`。外置数据库、Kustomize 多副本和节点本地分卷按实际拓扑单独备份。先核对集群、命名空间、服务挂载与写入方。把 Helm values、Secret、安全配置、前后端镜像摘要和版本另存至受限位置。保留覆盖窗口的告警接收方式。为临时 Pod 的临时存储、本地校验目录和新 PVC 预留足够空间。
+
+在 `deploy` 根目录用 Bash 执行，示例的 `PVC_TOOL_IMAGE` 需指向已验证、带 `sh`、`tar` 和 `sha256sum` 的镜像摘要。进入维护状态后停止所有写入和自动拉起，确认旧 Pod 已退出。读取原卷的临时 Pod 使用只读挂载。每次演练使用新的 Pod 名和 PVC 名。下方 `kubectl create` 在重名时会退出。
+
+```bash
+set -euo pipefail
+umask 077
+kubectl config current-context
+kubectl -n manage get deployment/manage-service pvc/manage-data
+: "${PVC_TOOL_IMAGE:?请指定已验证的工具镜像}"
+work=$(mktemp -d)
+echo "本地备份目录 $work"
+kubectl -n manage scale deployment/manage-frontend deployment/manage-service --replicas=0
+kubectl -n manage wait --for=delete pod --timeout=180s \
+  -l app.kubernetes.io/instance=manage,app.kubernetes.io/component=service
+kubectl -n manage create -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: manage-snapshot
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  containers:
+    - name: reader
+      image: "$PVC_TOOL_IMAGE"
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - {name: data, mountPath: /data, readOnly: true}
+  volumes:
+    - name: data
+      persistentVolumeClaim: {claimName: manage-data, readOnly: true}
+EOF
+kubectl -n manage wait --for=condition=Ready pod/manage-snapshot --timeout=180s
+kubectl -n manage exec manage-snapshot -- tar czf /tmp/cold.tgz -C /data .
+kubectl -n manage exec manage-snapshot -- sha256sum /tmp/cold.tgz > "$work/source.sha256"
+kubectl -n manage cp manage-snapshot:/tmp/cold.tgz "$work/cold.tgz"
+python3 scripts/prepare_sqlite_restore.py "$work/cold.tgz" \
+  --sha256 "$(awk '{print $1}' "$work/source.sha256")" --output "$work/prepared"
+kubectl -n manage delete pod manage-snapshot --wait
+```
+
+将已核对的原始归档和摘要分别安全保存至集群外。对照 `prepared/report.json` 与停写前记录。工具在私有目录内读取备份及 WAL，用 SQLite 备份接口生成独立文件并检查完整性、关键表计数和物料文件。仅使用来源可信、完成停写的备份。归档摘要只能验证传输一致性。若实际已切换过卷，下次备份先更新 `claimName`。
+
+### 用新卷试恢复
+
+下面的步骤用于试恢复或回退。已完成升级时先重新停写、留存升级后的数据库与物料，以便核对差量。使用已验证的 `work` 目录、当前集群所需的存储类和足够容量。PVC 由操作者单独管理。只把新卷挂到写入 Pod。
+
+```bash
+set -euo pipefail
+: "${work:?请指定已核对的备份目录}"
+: "${PVC_TOOL_IMAGE:?请指定已验证的工具镜像}"
+kubectl -n manage create -f - <<EOF
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: manage-restored-01
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests: {storage: 20Gi}
+---
 apiVersion: v1
 kind: Pod
 metadata:
   name: manage-restore
 spec:
+  automountServiceAccountToken: false
   restartPolicy: Never
   containers:
-    - name: restore
-      image: alpine
+    - name: writer
+      image: "$PVC_TOOL_IMAGE"
       command: ["sleep", "3600"]
       volumeMounts:
-        - { name: data, mountPath: /data }
+        - {name: data, mountPath: /data}
   volumes:
     - name: data
-      persistentVolumeClaim:
-        claimName: manage-data
+      persistentVolumeClaim: {claimName: manage-restored-01}
 EOF
-kubectl -n manage cp manage-data-YYYY-MM-DD.tgz manage-restore:/tmp/backup.tgz
-kubectl -n manage exec manage-restore -- sh -c 'rm -rf /data/* && tar xzf /tmp/backup.tgz -C /data'
-kubectl -n manage delete pod manage-restore
-kubectl -n manage scale deploy/manage-service --replicas=1
+kubectl -n manage wait --for=condition=Ready pod/manage-restore --timeout=180s
+kubectl -n manage cp "$work/prepared" manage-restore:/tmp/prepared
+kubectl -n manage cp scripts/stage-sqlite-volume.sh manage-restore:/tmp/stage.sh
+seal=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["seal_sha256"])' "$work/prepared/report.json")
+kubectl -n manage exec manage-restore -- sh /tmp/stage.sh /tmp/prepared /data "$seal"
+kubectl -n manage delete pod manage-restore --wait
 ```
 
-MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `clickhouse-backup` 流程备份。
+复制失败、摘要不符、卷非空或解包后任一文件与清单不符时，停止切换。保留原卷，查明原因后用新空卷重试。请勿通过 `kubectl exec -i` 向在线数据库写入备份。
+
+试恢复时在独立命名空间或隔离部署上核对原账号、告警证据、复测记录、物料与旧 Agent，关闭真实通知和自动执行。实际回退时，把**与快照对应的前后端镜像、密钥和配置**写入受保护的 `recovery-values.yaml`，并保存新卷名。先用 `helm template` 确认目标部署实际引用新卷且未尝试创建同名 PVC。选择支持 `service.storage.restoreClaim` 且已与镜像联合验证过的 Chart。
+
+```bash
+helm upgrade manage ./k8s/manage -n manage -f recovery-values.yaml \
+  --set-string service.storage.restoreClaim=manage-restored-01 \
+  --set migrationMode=skip --wait
+kubectl -n manage get deployment manage-service \
+  -o jsonpath='{.spec.template.spec.volumes[?(@.name=="data")].persistentVolumeClaim.claimName}'
+kubectl -n manage get pvc manage-data manage-restored-01
+```
+
+Chart 保留原有 PVC 的声明，恢复卷始终由操作者独立管理。后续升级沿用实际卷名。核对两个账号登录、旧证据、复测历史、上报和接收端后再恢复流量。保留原卷及其备份，单独处理快照后新增数据。再次切回原卷前停写并确认程序、配置和该卷的 schema 匹配，再将 `service.storage.restoreClaim` 设为空字符串。
+
+### 其他数据库
+
+MySQL 与 PostgreSQL 使用[一致性备份和空库试恢复](incident-duty.md)。ClickHouse 指标另行备份。上述 SQLite 归档不包含这些数据库。
 
 ## 8. values 速查
 
@@ -206,6 +274,7 @@ MySQL/ClickHouse 分别在各自的 StatefulSet PVC，按常规 `mysqldump` / `c
 | `imagePullSecrets` | `[]` | 私有仓库凭据 |
 | `existingSecret` | `""` | 外部密钥 Secret 名（设置后 chart 不再创建） |
 | `secrets.*` | 空 | 三项必填 + mysql/clickhouse 密码 |
+| `service.storage.restoreClaim` | 空 | 指定已验证的恢复卷。Chart 保留原 PVC，不管理恢复卷 |
 | `service.storage.size` | `20Gi` | SQLite+物料+发布树 PVC |
 | `service.replicas` | `1` | 副本数；`>1` 要求外置关系库（渲染期校验），见第 9 节 |
 | `service.strategy.*` | 空 | 留空自动：1 副本 Recreate / 多副本 RollingUpdate（maxSurge=1, maxUnavailable=0） |
@@ -270,10 +339,10 @@ service:
 
 ### 行为说明
 
-- `maxSurge: 1 + maxUnavailable: 0`：先起新 Pod（过 readiness 门）再停旧 Pod，滚动期间可用副本数不下降，升级零中断；standalone 的 Recreate 则是先停后起。
-- readiness/liveness 探针已内置（`/health`），新副本未就绪不会进入 Service endpoints，也不会触发 PDB 下的强制排水失败。
-- Pod 重启/滚动不丢已持久化数据的前提是第 1、3 条前置（库与存储都已外置）；进程内缓存会随 Pod 退出丢失，属预期。
-- ClickHouse 指标在多副本下无需额外配置（agent 上报幂等重建）。
+- `maxSurge: 1` 与 `maxUnavailable: 0` 让新 Pod 就绪后再替换旧 Pod。须另备一个副本的算力、存储挂载与数据库连接。standalone 使用 Recreate 时先停后起。
+- 以就绪探针和实际请求检查服务。PDB 约束自愿驱逐。节点故障时，另测评估租约接管、进行中的复测任务、通知与审计。跨节点容灾需核对 Pod 实际位置、卷和数据库的故障域。软反亲和不能保证分散。
+- Pod 退出会清空本机缓存。库与物料应独立持久化。多副本写入同一外置库时，按[值班指南](incident-duty.md)设置每进程最大连接数。
+- ClickHouse 历史指标需单独备份和试恢复。Agent 恢复上报只能补充仍有原始数据的样本。
 
 ## 10. 部署档位：Observability（eBPF 观测）
 

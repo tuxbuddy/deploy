@@ -241,13 +241,34 @@ echo "== backup.sh 写后校验 / stdout 纪律 / temp+rename（docker 桩，无
 #   ok      合法 gzip 归档（默认）
 #   corrupt 复刻 issue #13 损坏形态——ls -l 文本在前、gzip 魔数在后，tar -tzf 必须拒绝
 #   empty   复刻现网 0 字节件
-# `docker compose ps` 一律退出 1（= mysql 未运行，跳过 dump 分支）。
+# 区分 mysql 未配置、探测失败、已停止、导出失败和完整批次。
 STUB_BIN="$TMPDIR_BACKUP/bin"
 mkdir -p "$STUB_BIN"
 cat > "$STUB_BIN/docker" <<'STUBEOF'
 #!/usr/bin/env bash
 set -euo pipefail
-[ "${1:-}" = run ] || exit 1   # compose ps 等 → 非 0 = mysql 未运行
+if [ "${1:-}" = volume ] && [ "${2:-}" = inspect ]; then
+    [ "${DOCKER_STUB_MODE:-ok}" != missing ] || exit 1
+    exit 0
+fi
+if [ "${1:-}" = compose ]; then
+    case " $* " in
+        *" ps "*)
+            [ "${DOCKER_STUB_MODE:-ok}" != probe_error ] || exit 1
+            case "${DOCKER_STUB_MODE:-ok}" in
+                dump_error|dump_ok|dump_empty) echo test-mysql ;;
+                stopped) case " $* " in *" -aq "*) echo stopped-mysql ;; esac ;;
+            esac
+            exit 0 ;;
+        *" exec "*)
+            case "${DOCKER_STUB_MODE:-ok}" in
+                dump_ok) echo "SELECT 1"; exit 0 ;;
+                dump_empty) exit 0 ;;
+            esac
+            echo "partial SQL"; exit 1 ;;
+    esac
+fi
+[ "${1:-}" = run ] || exit 1
 shift
 host_out="" arch=""
 for arg in "$@"; do
@@ -259,7 +280,7 @@ done
 [ -n "$host_out" ] && [ -n "$arch" ] || { echo "docker 桩：参数解析失败" >&2; exit 1; }
 target="$host_out/$(basename "$arch")"
 case "${DOCKER_STUB_MODE:-ok}" in
-    ok)
+    ok|dump_error|dump_ok|dump_empty)
         d="$(mktemp -d)"
         echo "sqlite-payload" > "$d/app.db"
         tar czf "$target" -C "$d" .
@@ -272,6 +293,38 @@ case "${DOCKER_STUB_MODE:-ok}" in
 esac
 STUBEOF
 chmod +x "$STUB_BIN/docker"
+expect_fail "backup 不自动创建空卷" "源卷不存在" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=missing bash scripts/backup.sh "$TMPDIR_BACKUP/missing"
+
+expect_fail "backup 不能把解析失败当作没有 MySQL" "无法确认 MySQL" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=probe_error bash scripts/backup.sh "$TMPDIR_BACKUP/probe"
+expect_fail "backup MySQL 半途失败不发布卷" "MySQL 导出失败" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=dump_error bash scripts/backup.sh "$TMPDIR_BACKUP/pair"
+if [ -z "$(ls -A "$TMPDIR_BACKUP/pair")" ]; then
+    ok "MySQL 失败没有孤立的卷归档或旁车"
+else
+    fail "MySQL 失败残留无法恢复的一组文件"
+fi
+
+expect_fail "backup 停止的内建 SQL 不能漏掉" "MySQL 已停止" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=stopped bash scripts/backup.sh "$TMPDIR_BACKUP/stopped"
+expect_fail "backup 有效 gzip 不能装空 SQL" "dump 为空" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=dump_empty bash scripts/backup.sh "$TMPDIR_BACKUP/empty-sql"
+
+BK_PAIR="$TMPDIR_BACKUP/paired snapshot"
+expect_ok "backup 打包 SQL 关联摘要" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=dump_ok bash scripts/backup.sh "$BK_PAIR"
+expect_ok "restore 离线校验不调用 Docker" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=probe_error bash scripts/restore.sh "$BK_PAIR" --check-only
+expect_fail "restore 有 SQL 时禁止跳过数据库" "目标 MySQL 未运行" \
+    env PATH="$STUB_BIN:$PATH" bash scripts/restore.sh "$BK_PAIR" --yes
+expect_fail "restore 解析失败不动数据卷" "无法确认 MySQL" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=probe_error bash scripts/restore.sh "$BK_PAIR" --yes
+expect_fail "restore 离线模式与覆盖互斥" "用法" \
+    env PATH="$STUB_BIN:$PATH" bash scripts/restore.sh "$BK_PAIR" --check-only --yes
+rm -f "$BK_PAIR"/mysql-*.sql.gz "$BK_PAIR"/mysql-*.sql.gz.sha256
+expect_fail "restore 缺 SQL 和旁车同时丢失" "批次与文件不匹配" \
+    env PATH="$STUB_BIN:$PATH" bash scripts/restore.sh "$BK_PAIR" --check-only
 
 # 1) 成功路径：stdout 恰好一行 = 归档路径；进度在 stderr；无 .partial 残留
 BK_OK="$TMPDIR_BACKUP/ok"
@@ -296,6 +349,8 @@ if [ -n "$first" ] && [ -f "$first.sha256" ]; then
 else
     fail ".sha256 旁车缺失"
 fi
+expect_fail "restore 内建 MySQL 缺对应备份" "缺少 MySQL dump" \
+    env PATH="$STUB_BIN:$PATH" DOCKER_STUB_MODE=dump_ok bash scripts/restore.sh "$BK_OK" --yes
 grep -q "==> 备份" "$TMPDIR_BACKUP/ok.err" && ok "进度输出走 stderr" || fail "进度未走 stderr"
 if [ -z "$(find "$BK_OK" -maxdepth 1 \( -name '*.partial*' -o -name '*.tmp' \) -print)" ]; then
     ok "成功后无 .partial/.tmp 半成品（temp+rename）"
@@ -339,6 +394,16 @@ echo "0000000000000000000000000000000000000000000000000000000000000000  manage-d
     > "$BK_R2/manage-data-2099-01-01-000001.tgz.sha256"
 expect_fail "restore sha256 不匹配拦截" "sha256" \
     bash scripts/restore.sh "$BK_R2" 2099-01-01-000001 --yes
+
+BK_R3="$TMPDIR_BACKUP/restore-sql"
+mkdir -p "$BK_R3"
+cp "$BK_R2/manage-data-2099-01-01-000001.tgz" "$BK_R3/"
+echo "bad hash" > "$BK_R3/mysql-2099-01-01-000001.sql.gz.sha256"
+expect_fail "restore 有摘要时必须提供对应 SQL 文件" "MySQL dump" \
+    env PATH="$STUB_BIN:$PATH" bash scripts/restore.sh "$BK_R3" 2099-01-01-000001 --yes
+echo "SELECT 1" | gzip > "$BK_R3/mysql-2099-01-01-000001.sql.gz"
+expect_fail "restore 结构有效但 SQL 摘要错误" "MySQL dump" \
+    env PATH="$STUB_BIN:$PATH" bash scripts/restore.sh "$BK_R3" 2099-01-01-000001 --yes
 
 echo "== outage-drill.sh 错误路径（无 docker 依赖的参数面）=="
 expect_fail "drill 未知参数被拒"     "未知参数"   bash scripts/e2e/outage-drill.sh --bogus
