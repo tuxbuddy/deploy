@@ -76,7 +76,9 @@ Go 模块 `github.com/tuxbuddy/manage-service/sdk` 使用独立标签 [sdk/v0.2.
 
 新项目权限和服务端集群过滤需要 Manage v0.8.0 或更高版本。项目权限一次只签发一种，按项目分开挂载。旧 `read`、`write`、`admin` 凭据仍有原权限。升级服务和 SDK 不会为旧账号自动增加项目隔离。迁移时先验证新账号，再撤销旧凭据。消费端的合并、发版和运行环境切换分别记录。
 
-本次联调使用 Manage v0.8.2、[AI Agent #17](https://github.com/tuxbuddy/ai-agent/pull/17) 和 [Ark #4](https://github.com/tuxbuddy/ark/pull/4) 的合并提交。在隔离环境中，AI Agent 从单项目的 203 页读取 20,253 台，未出现重号或缺页。Ark 分两个项目导入 206 台，错挂密钥后保留已有数据。Fuxi 预检同一组目标，HTTP 与 Kitex 的逐台结论一致。旧 SDK v0.1.0 在新版服务上的主机观察接口也通过了兼容检查。
+首次联调使用 Manage v0.8.2、[AI Agent #17](https://github.com/tuxbuddy/ai-agent/pull/17) 和 [Ark #4](https://github.com/tuxbuddy/ark/pull/4) 的合并提交。在隔离环境中，AI Agent 从单项目的 203 页读取 20,253 台，未出现重号或缺页。Ark 分两个项目导入 206 台，错挂密钥后保留已有数据。Fuxi 预检同一组目标，HTTP 与 Kitex 的逐台结论一致。旧 SDK v0.1.0 在新版服务上的主机观察接口也通过了兼容检查。
+
+20 环境在 Manage v0.9.0 上继续使用 SDK v0.2.0。Ark 通过[项目只读凭据](https://github.com/tuxbuddy/deploy/blob/main/k8s/examples/sdk-20/README.md)定时同步。[AI Agent #18](https://github.com/tuxbuddy/ai-agent/pull/18) 增加了[按需启动的个人终端](https://github.com/tuxbuddy/deploy/blob/main/ai-agent/README.md)所需的登录与无模型主机查询能力。20 的终端镜像按合并提交构建，组件发行版本仍按最近一次正式标签登记。实际镜像、验收与恢复步骤见[20 变更记录](20-deploy-log.md#ark)。
 
 ## 兼容矩阵
 

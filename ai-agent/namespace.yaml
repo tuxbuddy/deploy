@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-agent
+  labels:
+    app.kubernetes.io/name: ai-agent
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: terminal
+  namespace: ai-agent
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-agent-isolation
+  namespace: ai-agent
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    # The name is pinned with hostAliases. The ingress IP may be translated
+    # before or after egress filtering, depending on the cluster network.
+    - to:
+        - ipBlock: {cidr: 10.10.10.20/32}
+      ports: [{protocol: TCP, port: 30743}]
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: higress-system
+          podSelector:
+            matchLabels:
+              app: higress-gateway
+              higress: higress-system-higress-gateway
+      ports: [{protocol: TCP, port: 443}]

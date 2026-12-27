@@ -1,0 +1,22 @@
+# Strategic merge against the existing Ark deployment. Project 1 only.
+# Requires a projected agents:read key. Never paste it into this file.
+spec:
+  template:
+    spec:
+      volumes:
+        - name: manage-project-keys
+          secret:
+            secretName: ark-manage-v020
+            defaultMode: 0440
+            items:
+              - {key: "1", path: "1"}
+      containers:
+        - name: ark
+          image: 10.10.10.253:50080/tuxbuddy/ark:release-b46690f@sha256:dcaca3d664db9d3e8ebbcda832b469e1118e4a653d33253e17b99476d6fba441
+          volumeMounts:
+            - {name: manage-project-keys, mountPath: /var/run/ark/manage-projects, readOnly: true}
+          env:
+            - name: ARK_MANAGE_API_KEY
+              $patch: delete
+            - {name: ARK_MANAGE_PROJECTS, value: "1"}
+            - {name: ARK_MANAGE_PROJECT_KEY_DIR, value: /var/run/ark/manage-projects}

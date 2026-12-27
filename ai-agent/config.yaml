@@ -1,0 +1,13 @@
+# No shared Manage login, model credentials or API keys.
+mode:
+  name: hybrid
+  manage:
+    base_url: https://manage.10.10.10.20.nip.io:30743
+    timeout_sec: 15
+security:
+  ssrf_guard:
+    enabled: true
+    allow_loopback: false
+    allow_private: false
+    extra_allow_hosts:
+      - manage.10.10.10.20.nip.io
