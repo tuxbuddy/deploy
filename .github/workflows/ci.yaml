@@ -29,7 +29,7 @@ jobs:
       - name: 个人终端离线检查
         run: python3 -B -m unittest discover -s ai-agent
 
-  # 发行清单（release.yaml）结构与声明版本校验。CI 只检出本仓，兄弟仓对拍
+  # 历史发行、候选及打包输入校验。CI 只检出本仓，兄弟仓对拍
   # 自动跳过（结构校验仍生效）；跨仓 tag 防漂移需 --remote + 跨仓权限，见
   # docs/release.md，暂以本地/手动跑为主。
   release-manifest:
@@ -37,7 +37,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: 发行清单校验
-        run: python3 scripts/check-release-consistency.py
+        run: |
+          python3 -B scripts/check-release-consistency.py --manifest release.yaml
+          python3 -B scripts/check-release-consistency.py
+          python3 -B scripts/panel_release.py
+          python3 -B scripts/ci/test_panel_release.py
 
   # service-dist 默认配置防漂移（issue #48）：Dockerfile.service 把
   # service-dist/configs/ COPY 进镜像 /app/etc，未挂载 CONFIG_PATH 的运行

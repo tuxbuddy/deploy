@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "channel": "stable",
+  "release": "0.4.2",
+  "tag": "0.4.2-replay.1",
+  "platform": "linux/arm64",
+  "upstream": {
+    "ref": "release-v0.4.2",
+    "commit": "e45eb76b3685fcae51302e48db426e48d9cb42a9",
+    "manifest_sha256": "75b49f19958949f191cfe62f4be0f09a874e3a3526de5a0792d1292dd1bedbc2",
+    "inventory_sha256": "c4b42531aecc673349f16becb3d19e0668b59a4d96d8e8f6f099225ce4ed3ded",
+    "published_oci_digest": null
+  },
+  "components": {
+    "manage-service": {
+      "ref": "v0.4.2",
+      "commit": "4529f68f57a53f40dd2bd24ee5aac6edff4ecb3e",
+      "source_sha256": "fee3da0ced0b11ffb5152fa8dccf3a06bc798ea758a41815ac0eabf3550e38e8",
+      "asset": "manage-service-linux-arm64",
+      "sha256": "0239e017af96f7f574afea354296638575dc68b9db612438c3bfed4cdafbdadb",
+      "base": "alpine:3.25.1@sha256:e9828e4aeabb69c33cfc1dca9622e8996b9a3de0d7d31d7914d9e6637ad2e549",
+      "image_config_sha256": "8404af521ea4f6fadb4e6f2856d022c29a2cd0360008d4a66e1db8057fc72eae"
+    },
+    "manage-frontend": {
+      "ref": "v0.6.0",
+      "commit": "d1dffe2d7592786840d45b4fc6af0a7f9aecdb22",
+      "source_sha256": "01e2a5cacfb9c5d1a3e28be4a188908f17d3324166df15bb931c688145076dc1",
+      "asset": "manage-frontend-v0.6.0.tar.gz",
+      "sha256": "6e24ff368fd1060604c54b7227963d98eabbb57487f6a47a355f41374a3f0b3e",
+      "base": "nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
+      "image_config_sha256": "03f9ab048816683b5f1689a7336aac20b1d1bf12ce6273588fbcd665fb69e466"
+    },
+    "manage-agent": {
+      "ref": "v0.6.0",
+      "commit": "04c5d7417d66405c2c00a3f22e127b0b1fd0c981",
+      "source_sha256": "c56fa848ddc64d6961777d993abbd191583e3a7d4631f53f04bf365e642fe9f0",
+      "asset": "manage-agent-linux-arm64",
+      "sha256": "aa23c2696659f608861872a9237e5b666173afb6284d4891665cdadb6e4e4ddf",
+      "plugins": {
+        "source": "plugins/",
+        "asset": "manage-collectors-linux-arm64.tar.gz",
+        "sha256": "043c618b58ca87661d9667ecb5ced1deb5f04dde4a14cce6121a104bfdf69da2"
+      }
+    }
+  }
+}

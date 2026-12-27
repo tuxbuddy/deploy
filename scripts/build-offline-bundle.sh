@@ -7,7 +7,7 @@
 #
 # 参数：
 #   --out DIR            输出目录（默认 dist/offline-bundle-<TAG>）
-#   --tag TAG            镜像/chart tag（默认 latest，与 REGISTRY/TAG 环境变量等价）
+#   --tag TAG            两份面板锁定标签启用导出校验，其他仅作本地测试（默认 latest）
 #   --registry PREFIX    镜像仓库前缀（默认 ghcr.io/tuxbuddy）
 #   --agent-dist DIR     agent 二进制目录（默认 ./agent-dist，不存在则跳过并提示）
 #   --ebpf-sensor PATH   ebpf-sensor 插件（目录或二进制路径；issue #4，可选）
@@ -39,6 +39,7 @@ REGISTRY="${REGISTRY:-ghcr.io/tuxbuddy}"
 TAG="${TAG:-latest}"
 OUT=""
 AGENT_DIST="agent-dist"
+EXPLICIT_AGENT=0
 EBPF_SENSOR=""
 NO_EBPF_SENSOR=0
 NO_RELAY=0
@@ -51,7 +52,7 @@ while [ $# -gt 0 ]; do
         --out)            OUT="$2"; shift 2 ;;
         --tag)            TAG="$2"; shift 2 ;;
         --registry)       REGISTRY="$2"; shift 2 ;;
-        --agent-dist)     AGENT_DIST="$2"; shift 2 ;;
+        --agent-dist)     AGENT_DIST="$2"; EXPLICIT_AGENT=1; shift 2 ;;
         --ebpf-sensor)    EBPF_SENSOR="$2"; shift 2 ;;
         --no-ebpf-sensor) NO_EBPF_SENSOR=1; shift ;;
         --no-relay)       NO_RELAY=1; shift ;;
@@ -88,6 +89,19 @@ fi
 if ! [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && "$REGISTRY" =~ ^[a-z0-9][a-z0-9./:_-]*$ ]]; then
     echo "镜像仓库或标签格式错误" >&2
     exit 1
+fi
+# Stable aliases cannot describe an arbitrary local build. Reserved panel tags
+# only export the two locked images. Local and matrix-only tags stay unversioned.
+channel="$(python3 -B "$ROOT/scripts/panel_release.py" --tag "$TAG")"
+if [ -n "$channel" ]; then
+    if [ "$DO_IMAGES" != 1 ] || [ -n "$EBPF_SENSOR" ] || [ "$EXPLICIT_AGENT" = 1 ]; then
+        echo "面板演练只允许锁定的两份镜像，Agent 和插件须单独验收" >&2
+        exit 1
+    fi
+    NO_EBPF_SENSOR=1
+    NO_RELAY=1
+    DO_CHART=0
+    AGENT_DIST=""
 fi
 mkdir -p "$OUT/images" "$OUT/agent"
 
@@ -186,6 +200,10 @@ if [ "$DO_IMAGES" = 1 ]; then
         echo "==> 导出 $img"
         docker save "$img" | gzip > "$OUT/images/$name-$TAG.tar.gz"
     done
+    if [ -n "$channel" ]; then
+        python3 -B "$ROOT/scripts/panel_release.py" --tag "$TAG" --registry "$REGISTRY" --bundle "$OUT"
+        cp "$ROOT/releases/$channel.json" "$OUT/panel-inputs.json"
+    fi
 else
     echo "==> 跳过镜像导出（--no-images）"
 fi
