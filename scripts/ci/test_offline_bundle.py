@@ -2,6 +2,7 @@
 import gzip
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -29,18 +30,18 @@ esac
         docker.chmod(0o755)
         self.env = dict(os.environ, PATH=str(self.tmp) + os.pathsep + os.environ["PATH"])
 
-    def build(self, *extra):
+    def build(self, *extra, root=ROOT):
         return subprocess.run(
             ["bash", "scripts/build-offline-bundle.sh", "--no-chart", "--no-ebpf-sensor",
              "--no-relay", "--registry", "registry.test:5001/team", "--tag", "rc.1",
              "--out", str(self.out), "--agent-dist", str(self.agent), *extra],
-            cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=30)
+            cwd=root, env=self.env, capture_output=True, text=True, timeout=30)
 
     def verify(self):
         return subprocess.run(["sh", "verify.sh"], cwd=self.out, capture_output=True)
 
     def test_only_declared_components(self):
-        for name in ("ai-service", "ark", "kubuddy-service", "manage-agent"):
+        for name in ("ai-service", "ark", "kubuddy-service", "ku-service", "manage-agent"):
             (self.agent / name).write_text(name)
         run = self.build()
         self.assertEqual(run.returncode, 0, run.stderr)
@@ -63,6 +64,38 @@ esac
         stale.unlink()
         images[0].write_bytes(b"changed")
         self.assertNotEqual(self.verify().returncode, 0)
+
+    def test_optional_upstreams_are_rejected_after_rename(self):
+        tree = self.tmp / "checkout"
+        for rel in ("scripts/build-offline-bundle.sh", "scripts/panel_release.py",
+                    "scripts/mini_yaml.py", "release.yaml", "release.candidate.yaml",
+                    "configs/manage-service.yaml", "docker/compose.offline.yaml"):
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, tree / rel)
+        shutil.copytree(ROOT / "releases", tree / "releases")
+        config = tree / "nginx/manage-console.conf"
+        config.parent.mkdir()
+        source = (ROOT / "nginx/manage-console.conf").read_text()
+        self.assertIn("server manage-service:18080;", source)
+        for index, address in enumerate(("ku-service:9090", "kubuddy-service:9090",
+                                         "KU-Service", "'ku-service:9090'", "ark:18086",
+                                         "ai-service:18000")):
+            with self.subTest(address=address):
+                self.out = self.tmp / f"out-{index}"
+                config.write_text(source.replace("server manage-service:18080;", f"server {address};"))
+                run = self.build("--no-images", root=tree)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("离线 Nginx 配置仍依赖未打包的上游", run.stderr)
+                self.assertFalse((self.out / "sha256sums.txt").exists())
+        self.out = self.tmp / "proxy"
+        config.write_text(source.replace("http://ai-service:18000/", "https://ku-service/"))
+        run = self.build("--no-images", root=tree)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("离线 Nginx 配置仍依赖未打包的上游", run.stderr)
+        self.out = self.tmp / "comment"
+        config.write_text(source + "\n# server ku-service:9090;\n")
+        run = self.build("--no-images", root=tree)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_reuse_cannot_include_stale_images(self):
         self.out.mkdir()

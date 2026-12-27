@@ -245,7 +245,8 @@ cp "$ROOT/configs/manage-service.yaml" "$OUT/manage-service.yaml"
 # No upstream DNS for optional AI services on an offline installation.
 sed 's|proxy_pass http://ai-service:18000/;|return 503;|' \
     "$ROOT/nginx/manage-console.conf" > "$OUT/manage-console.conf"
-if grep -Eq '^[[:space:]]*[^#[:space:]].*(ai-service|kubuddy-service|ark):[0-9]+' "$OUT/manage-console.conf"; then
+# Check both names of the KuBuddy upstream, including URLs without a port.
+if grep -Eiq "^[^#]*([[:space:]\"'=]|://)(ai-service|ku(buddy)?-service|ark)([:;/.\"'[:space:]]|$)" "$OUT/manage-console.conf"; then
     echo "离线 Nginx 配置仍依赖未打包的上游" >&2
     exit 1
 fi
