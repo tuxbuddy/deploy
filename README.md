@@ -57,6 +57,8 @@ docker compose up -d
 
 ## 快速开始（Kubernetes）
 
+20 环境使用 [AI Agent 个人终端](ai-agent/README.md) 按需查询资产。[Ark 的项目级同步补丁](k8s/examples/sdk-20/README.md)及[切换验证记录](docs/20-deploy-log.md#2026-12-27-ark-与-ai-agent-接入-sdk-v020)适用于同一套 Manage SDK v0.2.0。
+
 已有 Manage 和 Ark 的环境可参考[使用 Zeus 单点登录](docs/20-zeus-sso.md)，其中包括两个客户端、HTTPS 入口、权限边界和匿名检查。
 
 ```bash

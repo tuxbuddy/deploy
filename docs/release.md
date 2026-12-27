@@ -46,7 +46,7 @@ compatibility:                # 协议级兼容矩阵
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | [0.8.2](https://github.com/tuxbuddy/manage-service/releases/tag/v0.8.2) | 增加项目只读权限和集群过滤，优化指标聚合与清理。升级前备份，首次建立指标索引时为迁移留出时间。 |
+| manage-service | control-plane | VERSION 文件 | [0.9.0](https://github.com/tuxbuddy/manage-service/releases/tag/v0.9.0) | 收紧告警恢复证据和验证范围。保留项目只读权限、集群过滤及指标清理优化。升级前备份，首次建立指标索引时为迁移留出时间。 |
 | manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
 | manage-plugins | agent | git tag（根 tag） | 0.2.0（tag v0.2.0；模块 tag protocol/v0.2.0、sdk/v0.1.0 等） | 自 manage-agent/plugins 拆出的独立插件仓：sdk / protocol / bpfevent / policy + 10 个内置插件；v0.2.0 移除未使用的 tms 来源旧协议包。 |
 | manage-frontend | frontend | package.json | 0.6.0（tag v0.6.0） | 支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。 |
@@ -70,7 +70,9 @@ Go 模块 `github.com/tuxbuddy/manage-service/sdk` 使用独立标签 [sdk/v0.2.
 
 新项目权限和服务端集群过滤需要 Manage v0.8.0 或更高版本。项目权限一次只签发一种，按项目分开挂载。旧 `read`、`write`、`admin` 凭据仍有原权限。升级服务和 SDK 不会为旧账号自动增加项目隔离。迁移时先验证新账号，再撤销旧凭据。消费端的合并、发版和运行环境切换分别记录。
 
-本次联调使用 Manage v0.8.2、[AI Agent #17](https://github.com/tuxbuddy/ai-agent/pull/17) 和 [Ark #4](https://github.com/tuxbuddy/ark/pull/4) 的合并提交。在隔离环境中，AI Agent 从单项目的 203 页读取 20,253 台，未出现重号或缺页。Ark 分两个项目导入 206 台，错挂密钥后保留已有数据。Fuxi 预检同一组目标，HTTP 与 Kitex 的逐台结论一致。旧 SDK v0.1.0 在新版服务上的主机观察接口也通过了兼容检查。
+首次联调使用 Manage v0.8.2、[AI Agent #17](https://github.com/tuxbuddy/ai-agent/pull/17) 和 [Ark #4](https://github.com/tuxbuddy/ark/pull/4) 的合并提交。在隔离环境中，AI Agent 从单项目的 203 页读取 20,253 台，未出现重号或缺页。Ark 分两个项目导入 206 台，错挂密钥后保留已有数据。Fuxi 预检同一组目标，HTTP 与 Kitex 的逐台结论一致。旧 SDK v0.1.0 在新版服务上的主机观察接口也通过了兼容检查。
+
+20 环境在 Manage v0.9.0 上继续使用 SDK v0.2.0。Ark 通过[项目只读凭据](../k8s/examples/sdk-20/README.md)定时同步。[AI Agent #18](https://github.com/tuxbuddy/ai-agent/pull/18) 增加了[按需启动的个人终端](../ai-agent/README.md)所需的登录与无模型主机查询能力。20 的终端镜像按合并提交构建，组件发行版本仍按最近一次正式标签登记。实际镜像、验收与恢复步骤见[20 变更记录](20-deploy-log.md#2026-12-27-ark-与-ai-agent-接入-sdk-v020)。
 
 ## 兼容矩阵
 

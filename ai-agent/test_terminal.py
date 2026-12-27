@@ -1,0 +1,112 @@
+"""Offline checks. Never use a cluster, registry, session or real certificate."""
+from contextlib import redirect_stderr
+import io
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+import render
+import terminal as t
+
+
+def running():
+    spec = t.job("sample")["spec"]["template"]["spec"]
+    spec["volumes"][0]["configMap"]["defaultMode"] = 420
+    return {
+        "metadata": {"name": "test-pod", "ownerReferences": [{"controller": True, "uid": "owner"}]},
+        "spec": spec,
+        "status": {"phase": "Running", "containerStatuses": [
+            {"name": "terminal", "ready": True, "imageID": t.IMAGE.split("@")[1]}]},
+    }
+
+
+class TerminalTest(unittest.TestCase):
+    def test_template(self):
+        j = t.job("sample")
+        s = j["spec"]
+        self.assertEqual((s["backoffLimit"], s["activeDeadlineSeconds"], s["ttlSecondsAfterFinished"]),
+                         (0, 3600, 60))
+        pod = s["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertEqual(pod["securityContext"]["runAsUser"], 10001)
+        self.assertTrue(pod["containers"][0]["securityContext"]["readOnlyRootFilesystem"])
+        self.assertNotIn("MANAGE_SERVICE_TOKEN", json.dumps(j))
+        self.assertNotIn("secretKeyRef", json.dumps(j))
+        with patch.dict(os.environ, {"MANAGE_SERVICE_TOKEN": "unused"}):
+            self.assertNotIn("MANAGE_SERVICE_TOKEN", t.Terminal("prod-home").env)
+        t.validate_pod(running())
+
+    def test_runtime(self):
+        pem = "-----BEGIN CERTIFICATE-----\nexample\n-----END CERTIFICATE-----\n"
+        with self.assertRaises(RuntimeError):
+            render.render(pem)
+        with patch.object(t, "TRUST_HASH", t.digest(pem)):
+            for key in ("config.yaml", "image", "job.json", "ca.crt", "sdk", "binary.sha256", "revision"):
+                with self.subTest(key=key):
+                    cfg = render.render(pem)
+                    cfg["data"][key] = "{}"
+                    with self.assertRaises(RuntimeError):
+                        t.verify_runtime(cfg)
+            cfg = render.render(pem)
+            cfg["immutable"] = False
+            with self.assertRaises(RuntimeError):
+                t.verify_runtime(cfg)
+        for invalid in ("", "-----BEGIN PRIVATE KEY-----", pem + "-----BEGIN PRIVATE KEY-----"):
+            with patch.object(t, "TRUST_HASH", t.digest(invalid)), self.assertRaises(RuntimeError):
+                render.render(invalid)
+
+    def test_cluster_identity(self):
+        for cluster in ({"server": "https://other"}, {"server": t.API, "insecure-skip-tls-verify": True},
+                        {"server": t.API, "tls-server-name": "other"}):
+            client = t.Terminal("test")
+            with patch.object(client, "call", return_value={"clusters": [{"cluster": cluster}]}) as call:
+                with self.assertRaises(RuntimeError):
+                    client.verify()
+                self.assertEqual(call.call_count, 1)
+
+    def test_pod_drift(self):
+        for change in (
+            lambda s: s.update(hostPID=True), lambda s: s.update(automountServiceAccountToken=True),
+            lambda s: s.update(shareProcessNamespace=True), lambda s: s.update(enableServiceLinks=True),
+            lambda s: s.update(initContainers=[{}]), lambda s: s["containers"].append({}),
+            lambda s: s["containers"][0].update(envFrom=[{}]),
+            lambda s: s["containers"][0].update(image="other"),
+            lambda s: s["containers"][0].update(command=["other"]),
+            lambda s: s["volumes"][0]["configMap"].update(name="other"),
+            lambda s: s["volumes"][0]["configMap"]["items"][0].update(key="other"),
+            lambda s: s["volumes"][1].update(hostPath={"path": "/"}),
+            lambda s: s["volumes"][2].update(name="runtime"),
+        ):
+            pod = running()
+            change(pod["spec"])
+            with self.assertRaises(RuntimeError):
+                t.validate_pod(pod)
+        pod = running()
+        pod["status"]["containerStatuses"][0]["imageID"] = "sha256:other"
+        with self.assertRaises(RuntimeError):
+            t.validate_pod(pod)
+
+    def test_job_lifecycle(self):
+        for owner in ("owner", "other"):
+            client = t.Terminal("test")
+            replies = [{"metadata": {"uid": owner}}, {"items": [running()]}]
+            with patch.object(client, "verify"), patch.object(client, "call", side_effect=replies), \
+                    patch.object(client, "cleanup") as cleanup, redirect_stderr(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "归属" if owner == "other" else "disconnect"):
+                    with client.start() as name:
+                        self.assertEqual(name, "test-pod")
+                        raise RuntimeError("disconnect")
+                cleanup.assert_called_once()
+                self.assertEqual(cleanup.call_args[0][1], owner)
+
+    def test_cleanup_never_deletes_replacement(self):
+        client = t.Terminal("test")
+        with patch.object(client, "call", return_value={"metadata": {"uid": "other"}}), \
+                patch("subprocess.run") as run, redirect_stderr(io.StringIO()):
+            client.cleanup("session", "owner")
+            run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
