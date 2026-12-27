@@ -42,11 +42,11 @@ compatibility:                # 协议级兼容矩阵
   占位；声明 `image_tag` 保持可追踪。
 - **none**：无版本语义（组织文档站等）。
 
-## 当前版本事实来源（2026-12-24 对照 release.yaml 0.4.2）
+## 当前版本事实来源（2026-12-27 对照 release.yaml 0.4.2）
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | 0.6.0（tag v0.6.0） | 私有 CA 支持与 HTTPS 验收、面向 Fuxi 的独立 Go SDK 与主机预检（#122/#123）。 |
+| manage-service | control-plane | VERSION 文件 | [0.8.2](https://github.com/tuxbuddy/manage-service/releases/tag/v0.8.2) | 增加项目只读权限和集群过滤，优化指标聚合与清理。升级前备份，首次建立指标索引时为迁移留出时间。 |
 | manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
 | manage-plugins | agent | git tag（根 tag） | 0.2.0（tag v0.2.0；模块 tag protocol/v0.2.0、sdk/v0.1.0 等） | 自 manage-agent/plugins 拆出的独立插件仓：sdk / protocol / bpfevent / policy + 10 个内置插件；v0.2.0 移除未使用的 tms 来源旧协议包。 |
 | manage-frontend | frontend | package.json | 0.6.0（tag v0.6.0） | 支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。 |
@@ -57,6 +57,20 @@ compatibility:                # 协议级兼容矩阵
 | deploy/ai | 独立安装 | ai/k8s/ai/Chart.yaml | 0.2.0 | 与 Manage 分开升级，使用独立凭据和持久卷 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
+
+### Manage SDK 独立版本
+
+Go 模块 `github.com/tuxbuddy/manage-service/sdk` 使用独立标签 [sdk/v0.2.0](https://github.com/tuxbuddy/manage-service/releases/tag/sdk/v0.2.0)。使用 `go get github.com/tuxbuddy/manage-service/sdk@v0.2.0` 安装。它与 manage-plugins 下的同名子模块分别发版。发行附件包括各平台的只读预检工具、校验和、OpenAPI 和 Thrift 文件。完整示例见 [SDK 接入手册](https://github.com/tuxbuddy/manage-service/blob/sdk/v0.2.0/sdk/README.md)。
+
+| 调用方 | 身份与权限 | 上线前检查 |
+| --- | --- | --- |
+| Fuxi | 每项目单独签发 `agents:observe` | 由执行器保护 UUID、集群和架构绑定。复核整单最早失效时间，另外验证镜像与部署结果 |
+| Ark | 每项目使用 `agents:read` | 核对项目、集群、主机数和归属。缺页或某项目失败时保留原台账 |
+| AI Agent | 保留当前用户的登录态和出站访问检查 | 由服务端按项目和集群筛选。分页不完整时返回错误 |
+
+新项目权限和服务端集群过滤需要 Manage v0.8.0 或更高版本。项目权限一次只签发一种，按项目分开挂载。旧 `read`、`write`、`admin` 凭据仍有原权限。升级服务和 SDK 不会为旧账号自动增加项目隔离。迁移时先验证新账号，再撤销旧凭据。消费端的合并、发版和运行环境切换分别记录。
+
+本次联调使用 Manage v0.8.2、[AI Agent #17](https://github.com/tuxbuddy/ai-agent/pull/17) 和 [Ark #4](https://github.com/tuxbuddy/ark/pull/4) 的合并提交。在隔离环境中，AI Agent 从单项目的 203 页读取 20,253 台，未出现重号或缺页。Ark 分两个项目导入 206 台，错挂密钥后保留已有数据。Fuxi 预检同一组目标，HTTP 与 Kitex 的逐台结论一致。旧 SDK v0.1.0 在新版服务上的主机观察接口也通过了兼容检查。
 
 ## 兼容矩阵
 
