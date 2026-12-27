@@ -14,18 +14,18 @@
 #   --no-ebpf-sensor     不纳入 ebpf-sensor 插件（默认：兄弟仓 build.sh 产物存在时自动纳入）
 #   --no-relay           不纳入 relay 中继插件（默认：兄弟仓 build.sh 产物存在时自动纳入）
 #   --no-chart           不打包 Helm chart（无 helm 时自动降级为跳过并提示）
-#   --no-images          跳过镜像导出（复用已有目录做二次组装时用）
+#   --no-images          跳过镜像导出（用于独立测试插件）
 #
 # 产物结构：
 #   offline-bundle-<tag>/
-#     images/*.tar.gz                 docker save 三件套（service/frontend/ai-service）+ 可选 agent
+#     images/*.tar.gz                 docker save 两件套（manage-service 与 manage-frontend）
 #     manage-chart-<ver>.tgz          helm package 产物（--no-chart 时缺省）
 #     agent/                          agent 二进制 + 各自 sha256
 #       plugins/ebpf_sensor/ebpf_sensor   可选：eBPF 观测插件二进制（预编译探针，目标节点零编译依赖）
 #       plugin-conf/ebpf_sensor.yml       可选：插件默认配置（enable: false，安全默认值）
 #       plugins/relay/relay               可选：通用多跳中继插件二进制（r31，mTLS+yamux，默认关）
 #       plugin-conf/relay.yaml            可选：中继插件清单种子（enable: false，控制台下发后生效）
-#     compose.yaml                    从仓库 docker/ 原样携带（.env 需现场填写）
+#     compose.yaml                    离线专用，镜像与本次导出一致（.env 现场填写）
 #     .env.example                    密钥/端口模板
 #     install-offline.sh              离线一键部署：docker load → 写 .env → compose up → /health
 #     verify.sh                       sha256sum -c 全量校验
@@ -80,6 +80,15 @@ if [ -n "$EBPF_SENSOR" ]; then
 fi
 
 OUT="${OUT:-$ROOT/dist/offline-bundle-$TAG}"
+# Only an empty destination can prove that an earlier image or secret was not bundled.
+if [ -L "$OUT" ] || { [ -d "$OUT" ] && [ -n "$(ls -A "$OUT")" ]; }; then
+    echo "离线包输出目录必须为空，拒绝混入上次制品：$OUT" >&2
+    exit 1
+fi
+if ! [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && "$REGISTRY" =~ ^[a-z0-9][a-z0-9./:_-]*$ ]]; then
+    echo "镜像仓库或标签格式错误" >&2
+    exit 1
+fi
 mkdir -p "$OUT/images" "$OUT/agent"
 
 echo "==> 组装目录：${OUT}（registry=${REGISTRY} tag=${TAG}）"
@@ -168,7 +177,7 @@ fi
 # ---- 1. 镜像导出（docker save | gzip；镜像需已在本地）----
 if [ "$DO_IMAGES" = 1 ]; then
     command -v docker >/dev/null || { echo "需要 docker（或用 --no-images 跳过镜像导出）" >&2; exit 1; }
-    for name in manage-service manage-frontend ai-service; do
+    for name in manage-service manage-frontend; do
         img="$REGISTRY/$name:$TAG"
         if ! docker image inspect "$img" >/dev/null 2>&1; then
             echo "本地无镜像 ${img}：先 docker pull 或 scripts/build-images.sh，再重跑" >&2
@@ -194,15 +203,39 @@ fi
 # ---- 3. agent 二进制（agent-dist 不存在则跳过）----
 if [ -d "$AGENT_DIST" ] && ls "$AGENT_DIST"/* >/dev/null 2>&1; then
     echo "==> 收集 agent 二进制（${AGENT_DIST}）"
-    cp "$AGENT_DIST"/* "$OUT/agent/"
+    # Collect only the host and known collector artifacts. Never copy a mixed dist tree.
+    for bin in "$AGENT_DIST"/*; do
+        case "${bin##*/}" in
+            manage-agent|manage-agent-linux-amd64|manage-agent-linux-arm64|manage-collectors-linux-amd64.tar.gz|manage-collectors-linux-arm64.tar.gz|ebpf_sensor|ebpf_sensor.yml)
+                [ -f "$bin" ] && [ ! -L "$bin" ] || { echo "agent 制品必须是普通文件：$bin" >&2; exit 1; }
+                cp "$bin" "$OUT/agent/" ;;
+            *) echo "note: 跳过未登记的 agent 制品：${bin##*/}" >&2 ;;
+        esac
+    done
 else
     echo "note: $AGENT_DIST 不存在或为空，跳过 agent 二进制（可 --agent-dist 指定）" >&2
 fi
 
 # ---- 4. 一键部署脚本 + compose/.env 模板 ----
 echo "==> 生成 install-offline.sh / verify.sh"
-cp "$ROOT/docker/compose.yaml" "$OUT/compose.yaml"
-cp "$ROOT/docker/.env.example" "$OUT/.env.example"
+sed -e "s|@REGISTRY@|$REGISTRY|g" -e "s|@TAG@|$TAG|g" \
+    "$ROOT/docker/compose.offline.yaml" > "$OUT/compose.yaml"
+cp "$ROOT/configs/manage-service.yaml" "$OUT/manage-service.yaml"
+# No upstream DNS for optional AI services on an offline installation.
+sed 's|proxy_pass http://ai-service:18000/;|return 503;|' \
+    "$ROOT/nginx/manage-console.conf" > "$OUT/manage-console.conf"
+if grep -Eq '^[[:space:]]*[^#[:space:]].*(ai-service|kubuddy-service|ark):[0-9]+' "$OUT/manage-console.conf"; then
+    echo "离线 Nginx 配置仍依赖未打包的上游" >&2
+    exit 1
+fi
+cat > "$OUT/.env.example" <<'ENV_EOF'
+# 生成独立随机密钥，JWT 至少 32 字节。仅用于新的单机 SQLite 实例。
+AUTH_JWT_SECRET=
+ADMIN_INITIAL_PASSWORD=
+AGENT_REGISTER_TOKEN=
+CONSOLE_PORT=80
+SERVICE_PORT=18080
+ENV_EOF
 
 cat > "$OUT/install-offline.sh" <<'INSTALL_EOF'
 #!/usr/bin/env bash
@@ -236,7 +269,10 @@ grep -q '^ADMIN_INITIAL_PASSWORD=..\+' "$DIR/.env" || { echo ".env 缺 ADMIN_INI
 grep -q '^AGENT_REGISTER_TOKEN=..\+' "$DIR/.env" || { echo ".env 缺 AGENT_REGISTER_TOKEN" >&2; exit 1; }
 
 echo "==> 拉起（compose 项目名固定 manage，与在线部署一致）"
-docker compose --project-directory "$DIR" -f "$DIR/compose.yaml" up -d
+compose=(docker compose --project-directory "$DIR" -f "$DIR/compose.yaml")
+"${compose[@]}" up -d --pull never --no-build
+SERVICE_PORT=$("${compose[@]}" port manage-service 18080 | head -n1 | awk -F: '{print $NF}')
+CONSOLE_PORT=$("${compose[@]}" port manage-frontend 80 | head -n1 | awk -F: '{print $NF}')
 
 echo "==> 等待 /health"
 for _i in $(seq 1 90); do
@@ -254,7 +290,17 @@ cat > "$OUT/verify.sh" <<'VERIFY_EOF'
 #!/bin/sh
 # 全量校验和比对（在离线主机解包后先跑一遍）
 cd "$(dirname "$0")" || exit 1
+set -eu
 sha256sum -c sha256sums.txt
+# Checking listed files alone would still allow extra archives through docker load.
+for image in ./images/*.tar.gz; do
+    [ -e "$image" ] || continue
+    case "$image" in
+        ./images/manage-service-*.tar.gz|./images/manage-frontend-*.tar.gz) ;;
+        *) echo "未登记的离线镜像：$image" >&2; exit 1 ;;
+    esac
+    awk -v path="$image" '$2 == path { found=1 } END { exit !found }' sha256sums.txt
+done
 VERIFY_EOF
 
 # ---- 5. 校验和清单（最后一步生成，覆盖上面全部产物）----
