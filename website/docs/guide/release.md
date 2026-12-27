@@ -174,12 +174,20 @@ CI 接入：`.github/workflows/ci.yaml` 的 `release-manifest` job（结构校�
 | 制品签名 / 验签（keyless） | [scripts/sign-artifacts.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/sign-artifacts.sh)，文件 + 镜像，附 sha256 校验和清单 | cosign v2+ |
 | Helm chart OCI 推送 | [scripts/push-helm-oci.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/push-helm-oci.sh)，lint → package → push，版本可参数化 | helm v3.8+ |
 | 离线安装包组装 | [scripts/build-offline-bundle.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/build-offline-bundle.sh)：镜像 tar + chart tgz + agent 二进制 + 一键部署 install-offline.sh + sha256sums/verify.sh | docker（镜像在本地）+ helm（缺失自动跳过 chart） |
-| 一键串联 | `.github/workflows/dist.yaml`（**仅 workflow_dispatch 手动触发**，每步 continue-on-error；`offline_bundle=true` 组装离线包并随 artifact 上传） | syft / cosign / helm 由 workflow 安装 |
+| 一键串联 | `.github/workflows/dist.yaml`（**仅 workflow_dispatch 手动触发**，`offline_bundle=true` 要求离线包组装成功，成功后随 artifact 上传） | syft / cosign / helm 由 workflow 安装 |
 
 dist.yaml 的签名步骤需要 workflow 带 `id-token: write`（文件里已配好）；
 keyless 验签默认校验签名者身份 `^https://github.com/tuxbuddy/`（可用
 `SIGN_IDENTITY_REGEXP` 覆盖）。ci.yaml 的 `publish-chart` job 在 chart-v* tag
 上内联了同样的 package/push 步骤，push-helm-oci.sh 是其可手动复用的等价物。
+
+### 新增公开离线包的范围
+
+按 [组织制品登记](https://github.com/tuxbuddy/TuxBuddy/blob/main/docs/LICENSE-AUDIT.md) 与 [组合验证 #57](https://github.com/tuxbuddy/deploy/issues/57)，公开离线包仅导出 Manage 服务端与控制台两份镜像，可另附已核对的主机 Agent、采集插件及 Chart。ai-service、Ark 和 kubuddy-service 的制品暂不随包。历史发行及独立部署方式保留。
+
+在新输出目录执行 `bash scripts/build-offline-bundle.sh --tag <已验证标签> --out <空目录>`。先在该目录运行 `sh verify.sh`。离线 Compose 使用随包的 SQLite 配置与 Nginx 配置，仅用于新装。填写本次部署的三个独立密钥后运行 `bash install-offline.sh`，安装不构建、不拉取。服务端仅绑定本机，控制台使用 `CONSOLE_PORT`。未安装 AI 时旧的 `/ai/` 入口返回 503。不要将该包直接覆盖正在运行的同名 Compose 项目或旧数据库。
+
+执行 `python3 -B scripts/ci/test_offline_bundle.py` 可离线复验镜像选择、混杂输入、旧目录拒绝、文件变化和无镜像矩阵模式。只有完整的断网安装记录才能证明目标环境可部署。
 
 ### 仍需人工（issue #3 剩余部分）
 

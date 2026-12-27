@@ -136,12 +136,14 @@ jobs:
 
       - name: 组装离线安装包
         if: ${{ inputs.offline_bundle == 'true' }}
-        continue-on-error: true
+        env:
+          BUNDLE_TAG: ${{ inputs.image_tag }}
         run: |
-          for n in manage-service manage-frontend ai-service; do
-            docker pull "ghcr.io/tuxbuddy/$n:${{ inputs.image_tag }}"
+          set -euo pipefail
+          for n in manage-service manage-frontend; do
+            docker pull "ghcr.io/tuxbuddy/$n:$BUNDLE_TAG"
           done
-          scripts/build-offline-bundle.sh --tag "${{ inputs.image_tag }}" --out dist/offline-bundle
+          bash scripts/build-offline-bundle.sh --tag "$BUNDLE_TAG" --out dist/offline-bundle
           tar czf offline-bundle.tar.gz -C dist offline-bundle
 
       # ---- Helm OCI chart ----
