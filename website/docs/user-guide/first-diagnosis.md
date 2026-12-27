@@ -52,11 +52,9 @@ D 组用来证明：**告警恢复 ≠ 处理有效**。D 的告警在指标短�
 
 ![第一次诊断：D 组反例——告警自动恢复但服务仍慢（验证不成立）](../guide/images/first-diagnosis-alert-resolved.png)
 
-> **服务端未开启 `ALERT_AUTO_RESOLVE` 时**：D 的告警不会自行恢复，`verify`
-> 的 D 断言会以 FAIL 如实标注缺口（提示可在告警详情手动恢复后重跑），其余
-> 三组结论不受影响。替代路径：在告警详情里手动恢复 D 的告警后再跑
-> `verify`——「告警已恢复 且 验证不是 succeeded」的断言同样成立，但注意这是
-> 人工恢复，不能当成「告警自行恢复」的证据来引用。
+> D 组需要在演示服务上开启 `ALERT_AUTO_RESOLVE=true` 后重新回放。关闭开关时，
+> `verify` 会报告缺少新样本恢复记录。人工关闭记录为 `closed`，不能用来满足恢复断言。
+> C 组在缺测期间应保持 `firing`，显示 `no_data` 和最近有效样本时间，恢复时间为空。
 
 ## 从告警到证据：区分「主机整体空闲」与「容器配额受限」
 
@@ -80,7 +78,8 @@ D 组用来证明：**告警恢复 ≠ 处理有效**。D 的告警在指标短�
 
 验证窗口由人选定（告警详情 → 创建验证；演示短窗，约 3 分钟出结论）：
 
-- 指标 `cpu.cgroup_throttled_ratio`，聚合 avg，方向 decrease，min_pct 20；
+- 演示指标 `cpu.cgroup_throttled_ratio` 按节点统计，四组使用不同节点。按容器复测请使用带 `container_id` 的 `container_cpu_throttled`。
+- 本演示选择聚合 avg，方向 decrease，min_pct 20；
 - 基线窗 120s / verify_after 60s / 验证窗 120s。
 
 操作顺序（A 组）：
@@ -116,8 +115,8 @@ bash scripts/e2e/first-diagnosis.sh verify
 - 等诊断任务回报与四组验证结论（上限 600s，整轮约 8–10 分钟）；
 - **只凭 ID** 核对告警 / 诊断 / 验证与主机、任务的关联（rule_id + agent_id +
   resource_id + diagnosis_task_id），不按名字或时间猜；
-- 断言：A `succeeded`、B `failed`、C `inconclusive`、D 非 `succeeded` 且
-  「告警已恢复 且 验证不是 succeeded」；
+- 核对 A `succeeded`、B `failed`、C `inconclusive` 且告警仍开口，
+  D 必须有 `resolution_reason=observed` 的恢复记录且验证结论为非 `succeeded`。
 - 产物：UTC 时间线 + 人读结论 + `first-diagnosis-summary.json`
   （`scripts/e2e/out/first-diagnosis-<ts>/`）。查不到的环节如实标注缺口，不硬凑。
 
@@ -154,7 +153,7 @@ deploy@583ff52 与 deploy@23dc8a3）。**声明：这两轮由熟悉系统的执
 补充实测：演示中断后直接 `down` 可清残留（含收敛开口告警）；同一服务端
 连续 `up`/`down` 三次幂等。耗时受两个旋钮影响：告警触发段取决于评估周期
 （`ALERT_EVAL_INTERVAL_SEC`，缺省 60s），D 组等待段取决于回落窗时长
-（feeder 时间线 150s + 240s，为「连续 2 轮评估未命中 → 自动恢复」留裕量）。
+（feeder 时间线 150s + 240s，为「连续两轮收到新的正常样本后自动恢复」留裕量）。
 
 ## 停止与清理（down）/ 复跑
 
@@ -163,7 +162,7 @@ bash scripts/e2e/first-diagnosis.sh down   # 停 feeder + 删示例资源（含�
 bash scripts/e2e/first-diagnosis.sh up     # 复跑（幂等，从零再来一轮）
 ```
 
-`down` 停止回放 feeder（只杀归属本演示的 feeder 进程）、resolve 全部开口
+`down` 停止回放 feeder（只杀归属本演示的 feeder 进程）、人工关闭全部开口
 告警、删除示例项目 / 4 个演示节点 / 演示告警规则，并移除状态文件
 `state.json`；其下告警/验证/诊断记录随项目删除后不再可达。状态目录本身
 （默认 `${TMPDIR:-/tmp}/manage-first-diagnosis-<--server 的 sha256 前 8 位>`，

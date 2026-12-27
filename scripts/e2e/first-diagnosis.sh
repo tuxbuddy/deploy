@@ -111,7 +111,7 @@ ALERT_THRESHOLD=20      # 告警阈值（above，%）
 
 # ---- D 节点时间线（feeder 内部，秒）：限流 → 短暂回落 → 回到限流 ----
 D_THROTTLE0_SEC=150     # 开局限流时长（等告警触发并确认）
-D_DIP_SEC=240           # 回落时长（≥2 轮评估未命中 → 告警自动恢复）
+D_DIP_SEC=240           # 回落时长（连续两轮有新的正常样本 → 告警自动恢复）
 
 SERVER="${FIRST_DIAG_SERVER:-http://127.0.0.1:18080}"
 ADMIN_USER="${FIRST_DIAG_ADMIN_USER:-admin}"
@@ -809,7 +809,11 @@ lst = json.load(sys.stdin)
 rule = int("'"$RULE_ID"'")
 hit = [a for a in lst if int(a.get("rule_id", 0)) == rule]
 res = {str(a.get("resource_id")) for a in hit}
-print(json.dumps({"n": len(hit), "states": sorted({a.get("state", "") for a in hit}),
+gap = bool(hit) and all(a.get("state") == "firing" and a.get("evaluation_status") == "no_data"
+                       and a.get("last_sample_unix", 0) > 0 and not a.get("resolved_at") for a in hit)
+observed = any(a.get("state") == "resolved" and a.get("resolution_reason") == "observed"
+               and a.get("resolved_at") for a in hit)
+print(json.dumps({"gap": gap, "observed": observed, "n": len(hit), "states": sorted({a.get("state", "") for a in hit}),
                   "resource_ok": all(r == "'"$_uuid"'" for r in res) if res else False}))')"
         local _n _states _res_ok
         _n="$(printf '%s' "$_alert_hit" | jget n)"
@@ -852,17 +856,21 @@ print(json.dumps({"agent_id": t.get("agent_id"), "resource_id": t.get("resource_
         case "$_role" in
             A) [ "$_v" = "succeeded" ] && ok "A（改善组）结论 succeeded ✓" || fail "A（改善组）应为 succeeded，实际 ${_v:-无}" ;;
             B) [ "$_v" = "failed" ] && ok "B（对照组）结论 failed ✓" || fail "B（对照组）应为 failed，实际 ${_v:-无}" ;;
-            C) [ "$_v" = "inconclusive" ] && ok "C（缺测组）结论 inconclusive ✓" || fail "C（缺测组）应为 inconclusive，实际 ${_v:-无}" ;;
+            C)
+                [ "$(printf '%s' "$_alert_hit" | jget gap)" = "True" ] \
+                    && ok "C 缺测时告警保持 firing，标记 no_data 且保留最后样本时间" \
+                    || fail "C 缺测时告警应为 firing + no_data，且无恢复时间"
+                [ "$_v" = "inconclusive" ] && ok "C（缺测组）结论 inconclusive ✓" || fail "C（缺测组）应为 inconclusive，实际 ${_v:-无}" ;;
             D)
                 [ -n "$_v" ] && [ "$_v" != "succeeded" ] && ok "D（反例组）结论非 succeeded（${_v}）✓" \
                     || fail "D（反例组）不应为 succeeded，实际 ${_v:-无}（若该任务的验证窗落在回落期之内，属创建时机错误——先 down 清理再 up 重跑；verify 只在 feeder 进入 phase3（d_back 旗标）后才创建 D 的验证）"
                 # D 额外断言：告警已恢复 且 验证不是 succeeded。
                 local _resolved_n
                 _resolved_n="$(alerts_for_agent "$_aid" resolved | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))')"
-                if [ "${_resolved_n:-0}" -ge 1 ]; then
+                if [ "${_resolved_n:-0}" -ge 1 ] && [ "$(printf '%s' "$_alert_hit" | jget observed)" = "True" ]; then
                     ok "D：告警已恢复（resolved 命中 $_resolved_n 条）且验证结论非 succeeded ——「只凭告警恢复不得判定处理有效」成立"
                 else
-                    fail "D：告警未恢复（服务端 ALERT_AUTO_RESOLVE 未开启时无法演示自行恢复；可在告警详情手动恢复后重跑 verify）"
+                    fail "D 缺少新样本恢复记录。请开启 ALERT_AUTO_RESOLVE 并重新回放，人工关闭不能代替恢复"
                 fi
                 ;;
         esac
@@ -962,7 +970,7 @@ print(hit[0] if hit else "")')"
         require_auth
         PROJECT_ID="$(state_get project_id)"
     fi
-    # 告警先收敛（resolve 全部开口告警），再删规则 → 节点 → 项目。
+    # 先人工关闭全部开口告警，再删规则 → 节点 → 项目。
     local _open_ids
     _open_ids="$(api GET "/api/v1/projects/$PROJECT_ID/alerts?state=firing&page_size=100" | python3 -c '
 import json, sys
@@ -971,7 +979,7 @@ print(" ".join(str(a["id"]) for a in (d.get("data") or {}).get("list") or []))' 
     for _id in $_open_ids; do
         api POST "/api/v1/alerts/$_id/resolve" >/dev/null 2>&1 || true
     done
-    [ -n "${_open_ids// /}" ] && ok "开口告警已收敛（resolve：${_open_ids}）" || ok "无开口告警"
+    [ -n "${_open_ids// /}" ] && ok "开口告警已人工关闭（${_open_ids}）" || ok "无开口告警"
     # 删除演示规则（按固定名，含上次中断残留）。
     local _rule_ids
     _rule_ids="$(api GET "/api/v1/projects/$PROJECT_ID/alert-rules?page_size=100" | python3 -c '
