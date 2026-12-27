@@ -233,7 +233,7 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - `cf359f2`（[manage-service#150](https://github.com/tuxbuddy/manage-service/issues/150)）：告警自动恢复不再把「评估窗口内无样本」计为未命中；缺测时告警保持告警中并在摘要末尾标注「数据缺失」。
   - `83e49b7`（[manage-service#156](https://github.com/tuxbuddy/manage-service/issues/156)）：rollup 聚合只按 `ts_unix` 过滤，而它位于覆盖索引第三列，SQLite 上每出一个 5 分钟桶就把整个覆盖索引扫一遍（1480 万行 16–17 秒，磁盘争用时一次 94 秒）；长读钉住 WAL，随后的 checkpoint 持写锁 7.6 秒，两笔 agent 上报等满 `busy_timeout` 后 500（`SQLITE_BUSY`）。修法是把只有 MySQL 分支才有的 `ts` 范围条件提到所有方言。
   - `8fa26c3`（[manage-service#157](https://github.com/tuxbuddy/manage-service/issues/157)）：rollup 巡检每分钟的过期清理 `DELETE FROM metric_rollups WHERE step_sec = ? AND bucket < ?` 用不上唯一索引的前缀，是全表扫描（152 万行约 1 秒）且一进入就持写锁，每分钟两次；撞上 checkpoint 时 3–5 秒，同一分钟的后台语句各等 1.8–4.3 秒，并出现一次 `health check failed`。新增索引 `idx_metric_rollup_step_bucket(step_sec, bucket)`。
-  - `786b120`（#152 后续）：`8561033` 的分批清理在本环境首轮实测暴露缺陷——批间只让 20ms，清理占写锁 95% 以上（agent 上报 500）；清理自己撞锁即放弃本轮（27 秒退场）；与同一秒触发的其它小时级清理互相撞锁。现在批间至少让出与上一批等长的时间、撞锁退避重试、首次触发错开整点 5 分钟、批量从 250 行起步。
+  - `786b120`（#152 后续）：`8561033` 的分批清理在本环境首轮实测暴露缺陷——批间只让 20ms，清理占写锁 95% 以上（agent 上报 500）；清理自己撞锁即放弃本轮（27 秒退场）；与同一秒触发的其它小时级清理互相撞锁。现在批间至少让出与上一批等长的时间、撞锁退避重试、首次触发错开整点 5 分钟、批量从 250 行起步。后续 `5955289` 给批量加了本轮上限（排在 v0.9.0 之后）：完整一轮里批量在 2000↔1000 之间振荡，刷了 46 条 `batch shrunk` 告警。
 - 镜像（linux/arm64，Harbor tag → digest；本机交叉编译后经 Registry v2 API 在 v0.7.0 镜像上追加二进制层，做法见 [20-env-image-build.md](20-env-image-build.md)）：
   - `tuxbuddy/manage-service:release-8561033` → `sha256:cae4fe9d3c7ef0587b3fafb31a1ae66e78a5b45f03a12405cfbde034b3638225`（`/version=v0.7.0-2-g8561033`）
   - `tuxbuddy/manage-service:release-cf359f2` → `sha256:683cd4f0ecd43637a88da33900ffd09f16b5ccc93f6c8a023790848a02909afd`（`/version=v0.7.0-3-gcf359f2`）
@@ -245,7 +245,7 @@ Manage 后端继续使用 `1cb3342`（修订 17）。Ark 和 Manage 前端按下
   - #150：演示 C 组节点停报后，其告警在 7 分钟内多轮评估保持告警中并带「数据缺失」标注（12-25 同一演示在 `b199e12` 上约 2.5 分钟即被误判为已恢复）；四组结论与 ID 关联核对全过。
   - #156：升级后 12 分钟内 5m rollup 聚合低于 200ms 的 slow SQL 记录阈值（升级前每桶 16–17.5 秒），1h 桶 3.0 秒；ERROR 与 `database is locked` 均为 0，游标正常推进。
   - #157：升级后 11 分钟内 `DELETE FROM metric_rollups` 的 slow SQL 为 0（升级前 49 分钟 14 条，0.77–5.2 秒）；slow SQL 总量从每 2 分钟 20–50 条降到 11 分钟共 52 条（基本只剩约 230ms 的批量 INSERT）；ERROR 与 `database is locked` 均为 0。
-  - #152：清理在工作——旧节流的首轮删了约 1.4 万行后放弃；节流版的首轮在 13:13 触发。超窗存量约 1050 万行，按 250 行一批约 0.7 秒、占空比一半估算要十几个小时才清完；「最老样本 ≈ 48 小时前」与「库文件停止日增」要清完后才能核对，进度跟踪在 manage-service#152。
+  - #152：旧节流的首轮（11:55）删了约 1.4 万行后放弃。节流版在 v0.9.0 的 Pod（14:15 启动）上于 15:20:58–16:07:53 完整跑完一轮：删除 11,098,462 行（约 3,980 行/秒），清理后最老样本 `2026-12-25 07:21:01Z`，落在本轮截止点上；清理期间 4,330 个请求最大 648ms、没有一个超过 1 秒，`SQLITE_BUSY` 与 ERROR 均为 0。库文件 11.5 GiB，其中空闲页约 3.45 GiB 待后续写入复用（文件不会自动变小）；「日增归零」需再观察一两天。
 
 ## 2026-12-27 Manage v0.8.2 正式镜像与 SDK v0.2.0 验收
 
