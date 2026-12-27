@@ -207,7 +207,10 @@ if [ -d "$AGENT_DIST" ] && ls "$AGENT_DIST"/* >/dev/null 2>&1; then
     for bin in "$AGENT_DIST"/*; do
         case "${bin##*/}" in
             manage-agent|manage-agent-linux-amd64|manage-agent-linux-arm64|manage-collectors-linux-amd64.tar.gz|manage-collectors-linux-arm64.tar.gz|ebpf_sensor|ebpf_sensor.yml)
-                [ -f "$bin" ] && [ ! -L "$bin" ] || { echo "agent 制品必须是普通文件：$bin" >&2; exit 1; }
+                if [ ! -f "$bin" ] || [ -L "$bin" ]; then
+                    echo "agent 制品必须是普通文件：$bin" >&2
+                    exit 1
+                fi
                 cp "$bin" "$OUT/agent/" ;;
             *) echo "note: 跳过未登记的 agent 制品：${bin##*/}" >&2 ;;
         esac
