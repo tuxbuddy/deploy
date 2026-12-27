@@ -16,7 +16,7 @@ CI 校验其结构与声明版本的可解析性。
 ```yaml
 schema: release-manifest/v1   # 清单自身格式版本
 release: 0.4.2                # 组织级组合版本，与任一组件版本解耦
-updated: "2026-12-20"         # 最近一次人工核对各仓版本事实的日期
+updated: "2026-12-27"         # 最近一次人工核对各仓版本事实的日期
 repos:                        # 每个纳入组合发行的仓库一条
   - repo: manage-agent
     role: agent               # control-plane | agent | frontend | ai | observability | docs
@@ -46,10 +46,10 @@ compatibility:                # 协议级兼容矩阵
 
 | 仓库 | 角色 | 版本来源 | 当前版本 | 备注 |
 | --- | --- | --- | --- | --- |
-| manage-service | control-plane | VERSION 文件 | [0.8.2](https://github.com/tuxbuddy/manage-service/releases/tag/v0.8.2) | 增加项目只读权限和集群过滤，优化指标聚合与清理。升级前备份，首次建立指标索引时为迁移留出时间。 |
+| manage-service | control-plane | VERSION 文件 | [0.9.0](https://github.com/tuxbuddy/manage-service/releases/tag/v0.9.0) | 分开记录诊断结果、观测恢复和人工关闭。按告警对象复测，分批评估全部启用规则。 |
 | manage-agent | agent | Makefile `VERSION ?=` | 0.6.0（tag v0.6.0） | 增加默认关闭的基线采集插件，修复自更新续传、事件补报及任务结果去重。 |
 | manage-plugins | agent | git tag（根 tag） | 0.2.0（tag v0.2.0；模块 tag protocol/v0.2.0、sdk/v0.1.0 等） | 自 manage-agent/plugins 拆出的独立插件仓：sdk / protocol / bpfevent / policy + 10 个内置插件；v0.2.0 移除未使用的 tms 来源旧协议包。 |
-| manage-frontend | frontend | package.json | 0.6.0（tag v0.6.0） | 支持部门切换和统一退出，修复跨部门操作、异步响应和流式会话处理。 |
+| manage-frontend | frontend | package.json | [0.7.0](https://github.com/tuxbuddy/manage-frontend/releases/tag/v0.7.0) | 告警详情显示最近样本、复测范围和关闭原因，规则页显示评估覆盖情况。 |
 | ai-service | ai | git tag + 发布脚本 `APP_VERSION` | 0.3.0（tag v0.3.0） | 支持受授权的资产上下文查询和部门续查，修复 MCP 连接与附件处理。 |
 | ai-agent | ai | VERSION 文件 | 2.2.0（tag v2.2.0） | 2026-12-18 VERSION/CHANGELOG/tag 三处一致 |
 | system-monitor | observability | Cargo.toml workspace version | 0.15.0（tag v0.15.0） | MCP 2025-06-18 / bpf-event/v1 |
@@ -57,6 +57,12 @@ compatibility:                # 协议级兼容矩阵
 | deploy/ai | 独立安装 | ai/k8s/ai/Chart.yaml | 0.2.0 | 与 Manage 分开升级，使用独立凭据和持久卷 |
 | TuxBuddy | docs | — | — | 组织介绍与品牌资源 |
 | tuxbuddy.github.io | docs | — | — | GitHub Pages 静态站点 |
+
+### 告警中心升级
+
+从旧版升级时先做一致性备份，在恢复副本上验证迁移和历史记录。先升级控制面，确认健康检查、规则覆盖率和告警详情可读，再切换控制台。新版本在 `alert_rules` 和 `alert_instances` 中增加评估、目标与关闭信息，保留历史状态。旧告警可能缺少目标或恢复依据。若从尚未建立 `idx_metric_rollup_step_bucket` 的版本升级，需为 `metric_rollups` 表首次建索引预留时间和空间。
+
+核查时要同时查看诊断结果、目标的最新样本和复测结论。缺测时应保留最近一次有效样本的时间，人工关闭单独记录关闭人和原因。规则覆盖率统计最近两个评估周期内尝试过的启用规则，仍需单独关注缺测、无节点和评估失败。详见[告警中心](../user-guide/alerts.md)。本次的备份、迁移、可用性和隔离回放结果见 [20 环境记录](20-deploy-log.md)和 [43 环境记录](43-deploy-log.md)。
 
 ### Manage SDK 独立版本
 
