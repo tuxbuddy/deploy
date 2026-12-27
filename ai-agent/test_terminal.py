@@ -3,6 +3,7 @@ from contextlib import redirect_stderr
 import io
 import json
 import os
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -99,6 +100,41 @@ class TerminalTest(unittest.TestCase):
                         raise RuntimeError("disconnect")
                 cleanup.assert_called_once()
                 self.assertEqual(cleanup.call_args[0][1], owner)
+
+    def test_read_recovers_without_replaying_create(self):
+        client = t.Terminal("test")
+        interrupted = subprocess.CalledProcessError(1, ["kubectl"], stderr=b"TLS handshake timeout")
+        timeout = subprocess.TimeoutExpired(["kubectl"], 28)
+        replies = [interrupted, timeout, b'{"items":[]}']
+        with patch("subprocess.check_output", side_effect=replies) as run, \
+                patch("time.sleep") as backoff, redirect_stderr(io.StringIO()):
+            self.assertEqual(client.call("get", "pods"), {"items": []})
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual([c[0][0] for c in backoff.call_args_list], [1, 2])
+            self.assertTrue(all("--request-timeout=24s" in c[0][0] for c in run.call_args_list))
+        for failure in (interrupted, timeout):
+            with patch("subprocess.check_output", side_effect=failure) as run, patch("time.sleep") as wait:
+                with self.assertRaises(type(failure)):
+                    client.call("create", "-f", "-", payload=t.job("example"))
+                run.assert_called_once()
+                wait.assert_not_called()
+
+    def test_read_limit_and_permanent_failures(self):
+        client = t.Terminal("test")
+        for message, count in ((b"connection reset by peer", 3), (b"Forbidden", 1),
+                               (b"Unauthorized", 1), (b"x509: certificate expired", 1),
+                               (b"NotFound", 1), (b"invalid command", 1)):
+            error = subprocess.CalledProcessError(1, ["kubectl"], stderr=message)
+            with self.subTest(message=message), patch("subprocess.check_output", side_effect=error) as run, \
+                    patch("time.sleep"), redirect_stderr(io.StringIO()):
+                with self.assertRaises((RuntimeError, subprocess.CalledProcessError)) as raised:
+                    client.call("get", "configmap", t.RUNTIME)
+                self.assertEqual(run.call_count, count)
+                self.assertEqual("连续三次" in str(raised.exception), count == 3)
+        with patch("subprocess.check_output", return_value=b"not-json") as run:
+            with self.assertRaises(ValueError):
+                client.call("get", "pods")
+            run.assert_called_once()
 
     def test_cleanup_never_deletes_replacement(self):
         client = t.Terminal("test")

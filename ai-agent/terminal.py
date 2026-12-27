@@ -90,10 +90,35 @@ class Terminal:
         self.env = {k: v for k, v in os.environ.items() if k != "MANAGE_SERVICE_TOKEN"}
 
     def call(self, *args, payload=None):
-        data = json.dumps(payload).encode() if payload is not None else b""
-        raw = subprocess.check_output([*self.cmd, *args, "-o", "json"], input=data,
-                                      timeout=90, env=self.env)
-        return json.loads(raw)
+        command = [*self.cmd, *args, "-o", "json"]
+        if args[0] != "get" or payload is not None:
+            # The API may have accepted a create even if the response was lost.
+            data = json.dumps(payload).encode() if payload is not None else b""
+            return json.loads(subprocess.check_output(command, input=data, timeout=90, env=self.env))
+
+        # Only repeat a read, never an exec, a login or a write. Keep all three
+        # attempts inside the previous 90 second per-command budget.
+        transient = (b"timeout", b"timed out", b"deadline exceeded", b"connection reset",
+                     b"connection refused", b"serviceunavailable", b"too many requests",
+                     b"toomanyrequests", b"unexpected eof", b": eof")
+        for attempt in range(3):
+            try:
+                raw = subprocess.check_output([*command, "--request-timeout=24s"], input=b"",
+                                              stderr=subprocess.PIPE, timeout=28, env=self.env)
+            except subprocess.CalledProcessError as exc:
+                reason = (exc.stderr or b"").lower()
+                if any(word in reason for word in (b"forbidden", b"unauthorized", b"x509:", b"notfound")):
+                    raise RuntimeError("无法读取终端资源，请核对集群登录、权限和配置版本") from exc
+                if not any(word in reason for word in transient):
+                    raise
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                return json.loads(raw)
+            if attempt == 2:
+                raise RuntimeError("连续三次读取终端资源失败，请检查集群连接后重试")
+            print("集群读取暂时失败，正在重试", file=sys.stderr, flush=True)
+            time.sleep(2 ** attempt)
 
     def verify(self):
         cfg = self.call("config", "view", "--minify")
