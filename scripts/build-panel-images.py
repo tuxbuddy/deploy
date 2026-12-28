@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from panel_release import check
+from panel_release import check, public_service_base
 
 
 def unpack(archive, dest):
@@ -31,7 +31,7 @@ def unpack(archive, dest):
         raise ValueError("missing index.html")
 
 
-def build(channel, artifacts, registry):
+def build(channel, artifacts, registry, public_base=False, builder=None):
     if not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*", registry):
         raise ValueError("invalid image registry")
     record = check()[channel]
@@ -54,11 +54,14 @@ def build(channel, artifacts, registry):
             else:
                 unpack(payload, work / "dist")
                 payload.unlink()
-            (work / "Dockerfile").write_text(f"FROM {item['base']}\n{dockerfile}\n")
+            base = public_service_base(item["base"]) if public_base and name == "manage-service" else item["base"]
+            (work / "Dockerfile").write_text(f"FROM {base}\n{dockerfile}\n")
             for p in work.rglob("*"):
                 p.chmod(0o755 if p.is_dir() or p.name == "server" else 0o644)
                 os.utime(p, (0, 0))
-            subprocess.run(["docker", "build", "--network=none", "--platform=linux/arm64",
+            cmd = (["docker", "buildx", "build", "--builder", builder, "--load"]
+                   if builder else ["docker", "build"])
+            subprocess.run([*cmd, "--network=none", "--platform=linux/arm64",
                             "--build-arg", "SOURCE_DATE_EPOCH=0", "--provenance=false",
                             "--pull=false", "-t", image, "."], cwd=work, check=True)
             print(image, flush=True)
@@ -69,5 +72,8 @@ if __name__ == "__main__":
     parser.add_argument("channel", choices=["stable", "candidate"])
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--registry", required=True)
+    parser.add_argument("--builder", help="explicit local buildx builder; load the output into Docker")
+    parser.add_argument("--public-base", action="store_true",
+                        help="use the digest-verified OCI representation of the locked Alpine base")
     args = parser.parse_args()
-    build(args.channel, args.artifacts, args.registry)
+    build(args.channel, args.artifacts, args.registry, args.public_base, args.builder)

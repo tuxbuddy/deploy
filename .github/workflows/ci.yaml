@@ -25,6 +25,20 @@ jobs:
           python3 -B scripts/ci/b08/verify.py scripts/ci/b08/sample.json
           python3 -B -m unittest discover -s scripts/ci/b08 -p 'test_*.py'
 
+  c02-evidence:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check archived worker-loss records offline
+        run: |
+          python3 -B scripts/ci/c02/verify.py
+          python3 -B -m unittest discover -s scripts/ci/c02 -p 'test_*.py'
+
   # 脚本兼容性：ubuntu 双版本。bash 3.2 基线不在 CI 跑（macOS runner 计费 10x，
   # 私有仓库费时）——需要时在本机跑 bash scripts/ci/selftest.sh 即同环境。
   # selftest.sh 覆盖 bash -n / shellcheck / 错误路径 / stdout-stderr 纪律。
@@ -60,6 +74,7 @@ jobs:
           python3 -B scripts/check-release-consistency.py
           python3 -B scripts/panel_release.py
           python3 -B scripts/ci/test_panel_release.py
+          python3 -B scripts/ci/test_panel_review.py
 
   # service-dist 默认配置防漂移（issue #48）：Dockerfile.service 把
   # service-dist/configs/ COPY 进镜像 /app/etc，未挂载 CONFIG_PATH 的运行

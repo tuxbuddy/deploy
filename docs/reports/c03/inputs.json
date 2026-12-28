@@ -1,0 +1,142 @@
+{
+  "inputs": {
+    "stable": "0.4.2",
+    "candidate": "0.4.3-rc.1",
+    "platform": "linux/arm64",
+    "source_archives": [
+      {
+        "channel": "stable",
+        "repo": "manage-service",
+        "ref": "v0.4.2",
+        "commit": "4529f68f57a53f40dd2bd24ee5aac6edff4ecb3e",
+        "archive_sha256": "fee3da0ced0b11ffb5152fa8dccf3a06bc798ea758a41815ac0eabf3550e38e8"
+      },
+      {
+        "channel": "stable",
+        "repo": "manage-frontend",
+        "ref": "v0.6.0",
+        "commit": "d1dffe2d7592786840d45b4fc6af0a7f9aecdb22",
+        "archive_sha256": "01e2a5cacfb9c5d1a3e28be4a188908f17d3324166df15bb931c688145076dc1"
+      },
+      {
+        "channel": "stable",
+        "repo": "manage-agent",
+        "ref": "v0.6.0",
+        "commit": "04c5d7417d66405c2c00a3f22e127b0b1fd0c981",
+        "archive_sha256": "c56fa848ddc64d6961777d993abbd191583e3a7d4631f53f04bf365e642fe9f0"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-service",
+        "ref": "v0.9.0",
+        "commit": "2ba74293b723f689224e5a9be7e9fbae681aee4d",
+        "archive_sha256": "4c8c8f4dd87192a828a4737982265eb01ddef19b3c388030e310f6f62cd8ac53"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-frontend",
+        "ref": "v0.7.0",
+        "commit": "99c951d6c068e388a7eafb9336bf51cceeea4e27",
+        "archive_sha256": "7c8f620476820e71bfe0a98c4be547fd250a3e17656b0bb0699a4a9ca4c48447"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-agent",
+        "ref": "3fd5fa4e7f36489c665470d687939839525467a5",
+        "commit": "3fd5fa4e7f36489c665470d687939839525467a5",
+        "archive_sha256": "377a512b45196cce0abbb3c622d0ca744f95bdd0703999b470fc85aaa9687853"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-plugins",
+        "ref": "v0.2.0",
+        "commit": "b32677ab576eef64aec79cc4867ed03dc6e16a34",
+        "archive_sha256": "8ab10edb5a82ce3ba99165103cf5c5465f50a21e5bc3db3e7641cfa63d0c3f3b"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-plugins",
+        "ref": "bpfevent/v0.1.0",
+        "commit": "de7eca9eaac43f907aef920acca95bb67b6cdd18",
+        "archive_sha256": "59d0e5d8268f83fab37991aa4a9a3eac84c49bd1aba10c162942e9ec9cd5ad85"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-plugins",
+        "ref": "policy/v0.1.0",
+        "commit": "de7eca9eaac43f907aef920acca95bb67b6cdd18",
+        "archive_sha256": "59d0e5d8268f83fab37991aa4a9a3eac84c49bd1aba10c162942e9ec9cd5ad85"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-plugins",
+        "ref": "protocol/v0.2.0",
+        "commit": "b32677ab576eef64aec79cc4867ed03dc6e16a34",
+        "archive_sha256": "8ab10edb5a82ce3ba99165103cf5c5465f50a21e5bc3db3e7641cfa63d0c3f3b"
+      },
+      {
+        "channel": "candidate",
+        "repo": "manage-plugins",
+        "ref": "sdk/v0.1.0",
+        "commit": "de7eca9eaac43f907aef920acca95bb67b6cdd18",
+        "archive_sha256": "59d0e5d8268f83fab37991aa4a9a3eac84c49bd1aba10c162942e9ec9cd5ad85"
+      }
+    ],
+    "release_assets": [
+      {
+        "url": "https://github.com/tuxbuddy/deploy/releases/download/release-v0.4.2/release.yaml",
+        "sha256": "75b49f19958949f191cfe62f4be0f09a874e3a3526de5a0792d1292dd1bedbc2"
+      },
+      {
+        "url": "https://github.com/tuxbuddy/deploy/releases/download/release-v0.4.2/component-artifacts.sha256",
+        "sha256": "c4b42531aecc673349f16becb3d19e0668b59a4d96d8e8f6f099225ce4ed3ded"
+      },
+      {
+        "url": "https://github.com/tuxbuddy/manage-service/releases/download/v0.4.2/manage-service-linux-arm64",
+        "sha256": "0239e017af96f7f574afea354296638575dc68b9db612438c3bfed4cdafbdadb"
+      },
+      {
+        "url": "https://github.com/tuxbuddy/manage-frontend/releases/download/v0.6.0/manage-frontend-v0.6.0.tar.gz",
+        "sha256": "6e24ff368fd1060604c54b7227963d98eabbb57487f6a47a355f41374a3f0b3e"
+      },
+      {
+        "url": "https://github.com/tuxbuddy/manage-agent/releases/download/v0.6.0/manage-agent-linux-arm64",
+        "sha256": "aa23c2696659f608861872a9237e5b666173afb6284d4891665cdadb6e4e4ddf"
+      },
+      {
+        "url": "https://github.com/tuxbuddy/manage-agent/releases/download/v0.6.0/manage-collectors-linux-arm64.tar.gz",
+        "sha256": "043c618b58ca87661d9667ecb5ced1deb5f04dde4a14cce6121a104bfdf69da2"
+      },
+      {
+        "url": "https://github.com/tuxbuddy/manage-service/releases/download/v0.9.0/manage-service-linux-arm64",
+        "sha256": "2136bd0f5760d6e714a3832e940eff9075fc9f8621ac64d2f0d70d83a94f0018"
+      },
+      {
+        "url": "https://github.com/tuxbuddy/manage-frontend/releases/download/v0.7.0/manage-frontend-v0.7.0.tar.gz",
+        "sha256": "5bdbed4beedea35139e2fec8092e327ca1ef4cd04d684f791b5d3ad9c2d37161"
+      }
+    ],
+    "input_files_sha256": {
+      "release.yaml": "75b49f19958949f191cfe62f4be0f09a874e3a3526de5a0792d1292dd1bedbc2",
+      "release.candidate.yaml": "426af4cacb89ab46e5e0b90b734faf35c793d856a8ea1b5da0aca64b3642675b",
+      "releases/component-artifacts.sha256": "c4b42531aecc673349f16becb3d19e0668b59a4d96d8e8f6f099225ce4ed3ded",
+      "releases/stable.json": "b1e8bd2dab56ae231f280b5199baad8d99d2404f441f5fd66c05c01eb3c566a0",
+      "releases/candidate.json": "4269ca2d5758ad17aabdfade2ebcfb00e030672ca38259eb4c04a7f903e400ee",
+      "docker/compose.offline.yaml": "596ebeb26570d56c17c1d0196c5227f9896a88ce44231a6e894a39e6667a872b",
+      "nginx/manage-console.conf": "6e37700a61d49750dfa2d012c56833716e573a290344600d5c338c1d76756074",
+      "configs/manage-service.yaml": "03bb0d210641de3d0fbdaf9104c2172717f887055024e764d161f6f4617e6802"
+    }
+  },
+  "measured_bytes": [
+    8693,
+    1838,
+    63373472,
+    1049894,
+    18879432,
+    4267394,
+    63635616,
+    1058809
+  ],
+  "deploy_release_commit": "e45eb76b3685fcae51302e48db426e48d9cb42a9",
+  "checked_at": "2026-12-28T12:42:56+00:00"
+}

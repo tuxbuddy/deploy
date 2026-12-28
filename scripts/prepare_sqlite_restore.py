@@ -55,6 +55,8 @@ def metadata(item, name):
     info.uid, info.gid = item.uid, item.gid
     info.mtime, info.mode = int(item.mtime), item.mode & 0o777
     if item.isdir():
+        if name == ".":
+            require(info.mode & 0o111, "备份卷根缺少目录搜索权限")
         info.type = tarfile.DIRTYPE
     elif item.issym() or item.islnk():
         info.type = item.type
@@ -134,10 +136,21 @@ def snapshot(work, header, dest, manifest):
     with contextlib.closing(sqlite3.connect(work / "app.db")) as db:
         rows = check_database(db)
         with contextlib.closing(sqlite3.connect(path)) as other:
+            # Only the brand-new destination is private to us. Set this before
+            # backup copies a WAL header so SQLite never needs a shared index
+            # there, even on platforms that retain -shm after switching modes.
+            require(other.execute("PRAGMA locking_mode=EXCLUSIVE").fetchone() == ("exclusive",),
+                    "无法独占新建的离线副本")
             db.backup(other)
-            other.execute("PRAGMA journal_mode=DELETE")
-            require(check_database(other) == rows, "独立副本行数不一致")
+            require(other.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",),
+                    "无法将副本转换为独立数据库")
     require(not any(work.glob("standalone.db-*")), "副本仍依赖外部日志")
+    # Re-open the exact bytes we will package. This file is closed and will
+    # never change. Ignore all sidecars instead of letting a read repair it.
+    with path.open("rb") as f:
+        require(f.read(20)[18:20] == b"\x01\x01", "副本仍为 WAL 格式")
+    with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as other:
+        require(check_database(other) == rows, "独立副本行数不一致")
     header.size = path.stat().st_size
     with path.open("rb") as f:
         dest.addfile(header, f)
