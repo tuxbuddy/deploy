@@ -1,0 +1,58 @@
+name: C03 panel trial
+on:
+  pull_request:
+    paths:
+      - .github/workflows/c03-trial.yml
+permissions:
+  contents: read
+jobs:
+  exported-panel:
+    if: github.repository == 'tuxbuddy/deploy' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/phase-c-candidate-review'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [stable, candidate]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Rebuild locked image pair and verify every exported layer
+        env:
+          SLOT: ${{ matrix.slot }}
+        run: |
+          set -euo pipefail
+          umask 077
+          uname -msr
+          git rev-parse HEAD
+          docker version --format '{{.Server.Version}}'
+          docker buildx version
+          docker buildx inspect | grep -i buildkit || true
+          python3 -B scripts/panel_release.py
+          lock="releases/$SLOT.json"
+          tag="$(jq -r .tag "$lock")"
+          mkdir "$RUNNER_TEMP/input"
+          cd "$RUNNER_TEMP/input"
+          for component in manage-service manage-frontend; do
+            item="$(jq -c --arg k "$component" '.components[$k]' "$GITHUB_WORKSPACE/$lock")"
+            ref="$(jq -r .ref <<<"$item")"
+            asset="$(jq -r .asset <<<"$item")"
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 --retry-all-errors --max-time 300 \
+              -o "$asset" "https://github.com/tuxbuddy/$component/releases/download/$ref/$asset"
+            echo "$(jq -r .sha256 <<<"$item")  $asset" | sha256sum -c -
+          done
+          cd "$GITHUB_WORKSPACE"
+          python3 -B scripts/build-panel-images.py "$SLOT" --artifacts "$RUNNER_TEMP/input" --registry local/tuxbuddy
+          for name in manage-service manage-frontend; do
+            docker image inspect --format '{{.Architecture}} {{.Id}} {{.RootFS.Layers}}' "local/tuxbuddy/$name:$tag"
+          done
+          bash scripts/build-offline-bundle.sh --registry local/tuxbuddy --tag "$tag" --out "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          cmp panel-inputs.json "$GITHUB_WORKSPACE/$lock"
+          sh verify.sh
+          wc -l sha256sums.txt
+          sha256sum panel-inputs.json sha256sums.txt
+          test -z "$(find agent -type f)"
+          test ! -f .env
