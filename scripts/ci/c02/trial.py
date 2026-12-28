@@ -85,7 +85,7 @@ def seed(lab, result):
     result["versions"] = dict(postgres=sql(lab, "db-first", "SHOW server_version"),
         redis=next(s.split(":")[1] for s in cache(lab, "cache-first", "INFO", "server").splitlines()
                    if s.startswith("redis_version:")))
-    refs = result["objects"] = a.files(project, session)
+    refs = result["objects"] = a.files(project, session, corrected="source_test" in result)
     manifest = sql(lab, "db-first", "SELECT manifest_sha256 FROM repository_revisions")
     require(len(manifest) == 64, "no unique revision metadata")
     result["revision"] = manifest
@@ -211,6 +211,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("layout", choices=["local", "shared"])
     ap.add_argument("output", type=Path)
+    ap.add_argument("--source", type=Path, nargs=2, metavar=("BASE", "FIX"),
+                    help="Use a non-release test build from the two pinned local service checkouts")
     args = ap.parse_args()
     os.umask(0o077)
     require(not args.output.exists(), "fresh output required")
@@ -219,7 +221,7 @@ def main():
         lab = Lab(Path(wd), args.layout, result)
         os.environ["KUBECONFIG"] = lab.config
         try:
-            lab.prepare()
+            lab.prepare(args.source)
             clients, peer, backup, project, agent = seed(lab, result)
             with Monitor(clients["pool"], result["history"], result["traffic"]) as watch:
                 peer = app_fault(lab, result, clients, peer, backup, watch)

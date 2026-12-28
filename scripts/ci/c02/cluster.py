@@ -81,7 +81,7 @@ class Lab:
     def create(self, spec):
         self.k("create", "-f", "-", data=json.dumps(spec).encode())
 
-    def prepare(self):
+    def prepare(self, source=None):
         require(os.getenv("C02_DISPOSABLE") == "yes" and os.uname().sysname == "Linux"
                 and os.uname().machine == "aarch64", "requires a disposable Linux arm64 runner")
         require(os.getuid() > 0 and os.getgid() > 0, "use an unprivileged runner")
@@ -95,10 +95,18 @@ class Lab:
         require(lock["release"] == "0.4.3-rc.1" and lock["platform"] == "linux/arm64"
                 and lock["components"]["manage-service"]["sha256"] == SERVICE
                 and sha(conf.read_bytes()) == CONFIG, "candidate inputs changed")
-        print("fetch verified release and ARM images", flush=True)
-        run("curl", "-fsSL", "--retry", "4", "--max-time", "300", "-o", str(dest / "app"),
-            "https://github.com/tuxbuddy/manage-service/releases/download/v0.9.0/manage-service-linux-arm64", timeout=600)
-        require(sha((dest / "app").read_bytes()) == SERVICE, "service binary changed")
+        if source:
+            import retest
+            print("build isolated service control from fixed inputs", flush=True)
+            binary = retest.build(source, dest / "app")
+            require(binary != SERVICE, "source test must not use the release binary")
+            self.result.update(candidate=None, binary=binary, source_test=retest.inputs())
+        else:
+            print("fetch verified release and ARM images", flush=True)
+            run("curl", "-fsSL", "--retry", "4", "--max-time", "300", "-o", str(dest / "app"),
+                "https://github.com/tuxbuddy/manage-service/releases/download/v0.9.0/manage-service-linux-arm64", timeout=600)
+            require(sha((dest / "app").read_bytes()) == SERVICE, "service binary changed")
+            self.result.update(candidate=lock["release"], binary=SERVICE)
         shutil.copyfile(conf, dest / "config.yaml")
         (dest / "app").chmod(0o555)
         (dest / "config.yaml").chmod(0o444)
@@ -138,7 +146,7 @@ class Lab:
         self.create(obj("Secret", "ephemeral", stringData={
             "DB_PASSWORD": secrets.token_hex(24), "AUTH_JWT_SECRET": secrets.token_hex(36),
             "ADMIN_INITIAL_PASSWORD": self.password}))
-        self.result.update(candidate=lock["release"], binary=SERVICE, template=CONFIG, images=SOURCES,
+        self.result.update(template=CONFIG, images=SOURCES,
             kind_image=KINDEST, kind_version=run("kind", "version").decode().strip(), kernel=os.uname().release,
             source=run("git", "-C", str(ROOT), "rev-parse", "HEAD").decode().strip(),
             local_images={k: run("docker", "inspect", "--format", "{{.Id}}", v).decode().strip()

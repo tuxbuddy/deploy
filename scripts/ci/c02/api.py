@@ -114,7 +114,7 @@ class Client:
         except (KeyError, TypeError, ValueError):
             return -3
 
-    def files(self, project, session):
+    def files(self, project, session, *, corrected=False):
         art = self.api("/artifacts", *upload("trial.txt", ART, project))["artifact"]
         note = self.api(f"/ai/sessions/{session}/attachments", *upload("note.txt", NOTE))["attachment"]
         require(art["sha256"] == sha(ART) and note["sha256"] == sha(NOTE), "upload mismatch")
@@ -134,9 +134,10 @@ class Client:
         doc = ElementTree.fromstring(repomd[1])
         require(doc.findtext(".//{*}checksum") == sha(primary[1]), "generated metadata checksum")
         xml = ElementTree.fromstring(gzip.decompress(primary[1]))
-        require(xml.findtext(".//{*}checksum") == sha(PACKAGE)
-                and xml.find(".//{*}location").attrib["href"] == pkg["location"], "repository link broken")
+        advertised = xml.find(".//{*}location").attrib["href"]
         require(pkg["location"] == f"uploads/{sha(PACKAGE)[:12]}-{FILENAME}", "unexpected object key")
+        require(xml.findtext(".//{*}checksum") == sha(PACKAGE)
+                and advertised == ("packages/" if corrected else "") + pkg["location"], "repository link broken")
         return {
             "artifact": dict(path=f"/api/v1/artifacts/{art['id']}/download", sha256=sha(ART)),
             "attachment": dict(path=f"/api/v1/ai/attachments/{note['id']}/download", sha256=sha(NOTE)),
@@ -144,7 +145,7 @@ class Client:
             "primary": dict(path=root + "repodata/primary.xml.gz", sha256=sha(primary[1])),
             # Check the client-facing link even if the separate storage probe
             # below succeeds. Never count a successful direct read as a valid index.
-            "advertised": dict(path=root + pkg["location"], sha256=sha(PACKAGE)),
+            "advertised": dict(path=root + advertised, sha256=sha(PACKAGE)),
             "payload": dict(path=root + "packages/" + pkg["location"], sha256=sha(PACKAGE)),
         }
 
