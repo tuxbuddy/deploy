@@ -1,0 +1,301 @@
+{
+  "pins": {
+    "manage-plugins": "b658f60d116a057f1a1c890b5c0919df815367d0",
+    "manage-agent": "2f20a1d5f0c50f0c181cf167a7e024a999da3ca5",
+    "manage-service": "c21315fd76807af4df52e2fb62aab287f4092354",
+    "manage-frontend": "cdcb5bd3fdf4e171572b13e85a1dce48b98c6a59",
+    "deploy": "e24f4a341b906a82491f5e984f1968c95b9b1002"
+  },
+  "release": "0.4.3-rc.1",
+  "candidate_plugin": "b32677ab576eef64aec79cc4867ed03dc6e16a34",
+  "packaged": false,
+  "manifest": "1864e5de6501fe03e3128861dc82ef7c89ad9fac5bd566f308ad9411b19a4670",
+  "standalone": "50ded508fa96d3e56293741251f8b6ae4c260715cec851f23881ea10abeccc14",
+  "binary": "62d5557efd1d9182088230e2574a0fd349c33b25ce4d438b8544f90b10bdc3a8",
+  "engine_pin": null,
+  "rule_pin": null,
+  "sample": "9f3aacd4c1a9cea33629156edeb08e8b138d5c9c24f339f40a75485a41a5a7ed",
+  "frames": "5d5dc78e580df56a0f812e0dfd7ee18c9c2137e802089f8578ab9364306bcd25",
+  "visible": "46cabcf29cf3ae43dbb46d866c4ad66306bdcd81e0b1f2059043cd1fc7266568",
+  "idle": [
+    {
+      "mode": "disabled",
+      "release": "7.0.14-linuxkit",
+      "platform": "linux/arm64",
+      "peak_rss_bytes": 4538368,
+      "exit": 0,
+      "max_5min_core_percent": 0.0,
+      "stdout_bytes": 0,
+      "diagnostic": [
+        "security_sensor.enabled=false：内层开关关闭，空转驻留（零检测零上报）"
+      ]
+    },
+    {
+      "mode": "degraded",
+      "release": "7.0.14-linuxkit",
+      "platform": "linux/arm64",
+      "peak_rss_bytes": 4747264,
+      "exit": 0,
+      "max_5min_core_percent": 0.0,
+      "stdout_bytes": 0,
+      "diagnostic": [
+        "doctor: tier=none reason=kernel ≥5.8 但 tier A 前提缺失：falco 二进制（捆绑目录与 PATH 均未寻到，可安装后重测）",
+        "无可用引擎，等待复测"
+      ]
+    }
+  ],
+  "deliveries": [
+    {
+      "event_id": "S101",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:00:31Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.alpha",
+        "severity": "high",
+        "observed_at": "2026-12-20T10:00:30Z",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S102",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:00:40Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.beta",
+        "severity": "low",
+        "observed_at": "2026-12-20T10:00:38Z",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S103",
+      "node": "node-b",
+      "received_at": "2026-12-20T10:00:43Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.gamma",
+        "severity": "medium",
+        "observed_at": "2026-12-20T10:00:40Z",
+        "engine": "auditd"
+      }
+    },
+    {
+      "event_id": "S101",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:00:49Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.alpha",
+        "severity": "high",
+        "observed_at": "2026-12-20T10:00:30Z",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S104",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:01:05Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.alpha",
+        "severity": "critical",
+        "observed_at": "2026-12-20T10:00:05Z",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S105",
+      "node": "node-c",
+      "received_at": "2026-12-20T10:01:07Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.delta",
+        "severity": "high",
+        "observed_at": "2026-12-20T10:01:05Z",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S104",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:01:12Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.alpha",
+        "severity": "critical",
+        "observed_at": "2026-12-20T10:00:05Z",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S106",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:01:21Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.alpha",
+        "severity": "urgent",
+        "observed_at": "2026-12-20T10:01:20Z",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S107",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:01:23Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.beta",
+        "severity": "low",
+        "observed_at": "unknown",
+        "engine": "falco"
+      }
+    },
+    {
+      "event_id": "S108",
+      "node": "node-b",
+      "received_at": "2026-12-20T10:01:27Z",
+      "event": {
+        "schema": "unknown",
+        "kind": "fixture.gamma",
+        "severity": "low",
+        "observed_at": "2026-12-20T10:01:25Z",
+        "engine": "auditd"
+      }
+    },
+    {
+      "event_id": "S109",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:01:29Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.alpha",
+        "severity": "high",
+        "observed_at": "2026-12-20T10:01:28Z",
+        "engine": "falco",
+        "resource_id": "node-c"
+      }
+    },
+    {
+      "event_id": "S101",
+      "node": "node-a",
+      "received_at": "2026-12-20T10:01:35Z",
+      "event": {
+        "schema": "security-event/v1",
+        "kind": "fixture.alpha",
+        "severity": "low",
+        "observed_at": "2026-12-20T10:00:30Z",
+        "engine": "falco"
+      }
+    }
+  ],
+  "nodes": {
+    "node-a": {
+      "project": "ops",
+      "tier": "A",
+      "engine": "falco",
+      "reason": "BTF and engine present"
+    },
+    "node-b": {
+      "project": "ops",
+      "tier": "B",
+      "engine": "auditd",
+      "reason": "audit tools and daemon present"
+    },
+    "node-c": {
+      "project": "other",
+      "tier": "A",
+      "engine": "falco",
+      "reason": "BTF and engine present"
+    },
+    "node-d": {
+      "project": "ops",
+      "tier": "C",
+      "engine": "none",
+      "reason": "engine missing"
+    }
+  },
+  "projection": {
+    "degraded": {
+      "node": "node-d",
+      "reason": "engine missing",
+      "tier": "C"
+    },
+    "rows": [
+      {
+        "event_id": "S103",
+        "node": "node-b",
+        "received_at": "2026-12-20T10:00:43Z",
+        "event": {
+          "schema": "security-event/v1",
+          "kind": "fixture.gamma",
+          "severity": "medium",
+          "observed_at": "2026-12-20T10:00:40Z",
+          "engine": "auditd"
+        },
+        "tier": "B"
+      },
+      {
+        "event_id": "S102",
+        "node": "node-a",
+        "received_at": "2026-12-20T10:00:40Z",
+        "event": {
+          "schema": "security-event/v1",
+          "kind": "fixture.beta",
+          "severity": "low",
+          "observed_at": "2026-12-20T10:00:38Z",
+          "engine": "falco"
+        },
+        "tier": "A"
+      },
+      {
+        "event_id": "S101",
+        "node": "node-a",
+        "received_at": "2026-12-20T10:00:31Z",
+        "event": {
+          "schema": "security-event/v1",
+          "kind": "fixture.alpha",
+          "severity": "high",
+          "observed_at": "2026-12-20T10:00:30Z",
+          "engine": "falco"
+        },
+        "tier": "A",
+        "alert_ref": "sample-S101",
+        "external_severity": "warning"
+      },
+      {
+        "event_id": "S104",
+        "node": "node-a",
+        "received_at": "2026-12-20T10:01:05Z",
+        "event": {
+          "schema": "security-event/v1",
+          "kind": "fixture.alpha",
+          "severity": "critical",
+          "observed_at": "2026-12-20T10:00:05Z",
+          "engine": "falco"
+        },
+        "tier": "A",
+        "alert_ref": "sample-S104",
+        "external_severity": "critical"
+      }
+    ]
+  },
+  "browser": {
+    "browser": "159.0.8154.113",
+    "ids": [
+      "S103",
+      "S102",
+      "S101",
+      "S104"
+    ],
+    "links": [
+      "S101",
+      "S104"
+    ],
+    "mobile": true,
+    "lateDisclosure": 0,
+    "externalRequests": 0
+  }
+}

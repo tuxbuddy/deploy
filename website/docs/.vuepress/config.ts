@@ -75,7 +75,7 @@ export default defineUserConfig({
         },
         {
           text: '运维与开发',
-          items: ['/guide/runbook', '/guide/incident-duty', '/guide/20-deploy-log', '/guide/development'],
+          items: ['/guide/runbook', '/guide/incident-duty', '/guide/security-events', '/guide/20-deploy-log', '/guide/development'],
         },
         {
           text: 'FAQ',
