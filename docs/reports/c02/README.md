@@ -1,5 +1,7 @@
 # C02 · 工作节点失效和恢复
 
+下文保留 v0.9.0 原包结果。[修复后的独立复测](retest/README.md) 只叠加上传索引修复，重复两种布局。新二进制按发布索引取包在独立卷组 3/5、共用目录组 5/5。对端分卷仍不能直接读取，恢复后仍各丢一条已确认写入。
+
 **2026-12-28 UTC 的结论为暂缓高可用。** 当前分卷布局跨副本读取 0/5，换空卷还原后 5/5。数据库恢复仍丢失备份后确认的 1 条写入。单机面板以 [A10](../../panel-recovery.md) 的实测边界为准。此处没有改变线上配置，也没有得出生产 RTO、RPO 承诺。
 
 [原任务 #28](https://github.com/tuxbuddy/deploy/issues/28) · [C01 进程切换](https://github.com/tuxbuddy/manage-service/issues/118) · [C09 门槛 11](https://github.com/tuxbuddy/TuxBuddy/issues/36) · [C03 交付核验](https://github.com/tuxbuddy/deploy/issues/57)

@@ -8,10 +8,12 @@ import re
 
 from api import ART, NOTE, PACKAGE, FILENAME
 from cluster import CONFIG, KINDEST, ROOT, SERVICE, SOURCES, require, sha
+import retest
 
 ARCHIVE = ROOT / "docs/reports/c02"
 PHYSICAL = ("artifact", "attachment", "repomd", "primary", "payload")
 LAYOUTS = ("local", "shared")
+RETEST_SHA = "6b4df7ba28edc9742101f6b0e19ea74a4fddce06ac7e1b880c827b445e3bf8c2"
 
 
 def digest(value):
@@ -48,7 +50,8 @@ def files(result):
         require(refs[name]["sha256"] == sha(content), "wrong fixture")
     location = f"uploads/{sha(PACKAGE)[:12]}-{FILENAME}"
     prefix = "/repo/1/current/"
-    require(refs["advertised"]["path"] == prefix + location
+    href = ("packages/" if "source_test" in result else "") + location
+    require(refs["advertised"]["path"] == prefix + href
             and refs["payload"]["path"] == prefix + "packages/" + location
             and refs["repomd"]["path"] == prefix + "repodata/repomd.xml"
             and refs["primary"]["path"] == prefix + "repodata/primary.xml.gz"
@@ -64,7 +67,8 @@ def files(result):
         count = counts[stage] = sum(observations[k]["matches"] for k in PHYSICAL)
         if stage in ("writer", "after_file_recovery", "after_database"):
             require(count == len(PHYSICAL), "incomplete baseline or restoration")
-    return dict(storage_matches=counts, advertised_http={k: row["advertised"]["http"] for k, row in checks.items()})
+    return dict(storage_matches=counts, advertised_http={k: row["advertised"]["http"] for k, row in checks.items()},
+                advertised_matches=sum(row["advertised"]["matches"] for row in checks.values()))
 
 
 def verify_tasks(result):
@@ -123,8 +127,12 @@ def timing(record, fields):
 
 
 def summarize(result):
-    require(result["layout"] in LAYOUTS and result["candidate"] == "0.4.3-rc.1"
-            and result["binary"] == SERVICE and result["template"] == CONFIG
+    if "source_test" in result:
+        require(result["source_test"] == retest.inputs() and result["candidate"] is None
+                and digest(result["binary"]) and result["binary"] != SERVICE, "mixed source control and release")
+    else:
+        require(result["candidate"] == "0.4.3-rc.1" and result["binary"] == SERVICE, "wrong release")
+    require(result["layout"] in LAYOUTS and result["template"] == CONFIG
             and result["images"] == SOURCES and result["kind_image"] == KINDEST
             and result["nodes"] == ["v1.31.0"] * 4 and result["kind_version"].endswith("linux/arm64")
             and result["versions"] == {"postgres": "16.16", "redis": "7.4.12"}, "mixed candidate or platform")
@@ -165,17 +173,23 @@ def summarize(result):
                 all_traffic=traffic(rows, rows[0][0], rows[-1][1]+1))
 
 
-def archive():
-    index = json.loads((ARCHIVE / "index.json").read_text())
+def archive(*, source=False):
+    root = ARCHIVE / "retest" if source else ARCHIVE
+    index = json.loads((root / "index.json").read_text())
     require(set(index) == set(LAYOUTS), "both layouts required")
     summaries = {}
+    builds = set()
     for key in LAYOUTS:
         info = index[key]
-        data = (ARCHIVE / (key + ".json")).read_bytes()
+        data = (root / (key + ".json")).read_bytes()
         row = json.loads(data)
         require(sha(data) == info["record_sha256"] and info["head"] == row["source"]
                 and info["name"] == "c02-" + key and key == row["layout"], "mismatched archive")
+        require(("source_test" in row) == source and (not source or row["binary"] == RETEST_SHA),
+                "mislabelled source retest")
+        builds.add((row["binary"], row["source"], info["run"]))
         summaries[key] = summarize(row)
+    require(len(builds) == 1, "different builds or runs for local and shared")
     return summaries
 
 
@@ -183,4 +197,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trial", nargs="?", type=Path, help="a fresh trial JSON, otherwise check the archive")
     opts = parser.parse_args()
-    print(json.dumps(summarize(json.loads(opts.trial.read_text())) if opts.trial else archive(), indent=2))
+    report = (summarize(json.loads(opts.trial.read_text())) if opts.trial
+              else {"release": archive(), "source_retest": archive(source=True)})
+    print(json.dumps(report, indent=2))

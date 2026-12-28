@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from verify import ARCHIVE, archive, summarize
+from verify import ARCHIVE, SERVICE, archive, summarize
 
 
 class WorkerLoss(unittest.TestCase):
@@ -55,6 +55,43 @@ class WorkerLoss(unittest.TestCase):
         self.d["objects"]["advertised"] = self.d["objects"]["payload"]
         with self.assertRaises(ValueError):
             summarize(self.d)
+
+    def test_source_retest_does_not_fix_volume_replication(self):
+        before, after = archive(), archive(source=True)
+        for key in ("shared", "local"):
+            self.assertEqual(before[key]["files"]["advertised_matches"], 0)
+            self.assertEqual(before[key]["files"]["storage_matches"], after[key]["files"]["storage_matches"])
+            self.assertEqual(after[key]["tasks"]["lost_labels"], ["after-backup"])
+            self.assertTrue(after[key]["tasks"]["reused_task_id"] and after[key]["tasks"]["reused_target_id"])
+        self.assertEqual(after["shared"]["files"]["advertised_matches"], 5)
+        self.assertEqual(after["local"]["files"]["advertised_matches"], 3)
+        self.assertEqual(after["local"]["files"]["advertised_http"], {
+            "writer": 200, "peer": 404, "after_cut": 404, "after_file_recovery": 200, "after_database": 200})
+
+    def test_release_cannot_borrow_source_retest(self):
+        for field, value in (("candidate", self.d["candidate"]), ("binary", SERVICE)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "mixed source"):
+                row = json.loads((ARCHIVE / "retest/shared.json").read_text())
+                row[field] = value
+                summarize(row)
+
+    def test_retest_must_use_only_pinned_changes(self):
+        row = json.loads((ARCHIVE / "retest/local.json").read_text())
+        row["source_test"]["files"].popitem()
+        with self.assertRaisesRegex(ValueError, "mixed source"):
+            summarize(row)
+
+    def test_retest_reads_what_was_advertised(self):
+        row = json.loads((ARCHIVE / "retest/local.json").read_text())
+        row["objects"]["advertised"] = self.d["objects"]["advertised"]
+        with self.assertRaisesRegex(ValueError, "wrong probe"):
+            summarize(row)
+
+    def test_retest_checks_bytes_not_only_http_status(self):
+        row = json.loads((ARCHIVE / "retest/shared.json").read_text())
+        row["file_checks"]["after_cut"]["advertised"]["sha256"] = "f" * 64
+        with self.assertRaisesRegex(ValueError, "byte verification"):
+            summarize(row)
 
     def test_old_worker_returned(self):
         self.d["database"]["failed_workers_stayed_off"] = False
