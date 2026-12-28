@@ -186,7 +186,10 @@ if [ "$LIVE" = 1 ]; then live_plan; die "实跑档未实现（本次交付回放
 AUTH=""
 api() { # <method> <path> [body] → 响应体；4xx/5xx 抛错（set -e 接管）
     local _m="$1" _p="$2" _b="${3:-}"
-    if [ -n "$_b" ]; then
+    if [ "$_m" = GET ] && [ -z "$_b" ] && [ "${FIRST_DIAG_LOCAL_LAB:-}" = 1 ]; then
+        # 独立试用面板短暂繁忙时只重试读取。拒绝访问、登录和写入均不重放。
+        curl -fsS --retry 2 --retry-delay 1 --retry-max-time 65 -X GET "$SERVER$_p" -H "$AUTH"
+    elif [ -n "$_b" ]; then
         curl -fsS -X "$_m" "$SERVER$_p" -H "$AUTH" -H 'Content-Type: application/json' -d "$_b"
     else
         curl -fsS -X "$_m" "$SERVER$_p" -H "$AUTH"
