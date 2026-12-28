@@ -44,7 +44,7 @@ for arg in "$@"; do
         --yes) YES=1 ;;
         --check-only) CHECK_ONLY=1 ;;
         -*) usage ;;
-        *) [ -z "$STAMP" ] && [[ "$arg" =~ ^[0-9A-Za-z_.-]+$ ]] || usage
+        *) if [ -n "$STAMP" ] || ! [[ "$arg" =~ ^[0-9A-Za-z_.-]+$ ]]; then usage; fi
            STAMP="$arg" ;;
     esac
 done

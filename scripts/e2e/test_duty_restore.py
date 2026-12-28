@@ -91,8 +91,12 @@ class VolumeTest(unittest.TestCase):
             db = self.root / "readback.db"
             db.write_bytes(tar.extractfile("app.db").read())
         self.assertEqual(restore.sha(db), info["sqlite_sha256"])
-        with contextlib.closing(sqlite3.connect(db)) as conn:
+        self.assertEqual(db.read_bytes()[18:20], b"\x01\x01")
+        with contextlib.closing(sqlite3.connect(db.as_uri() + "?immutable=1&mode=ro", uri=True)) as conn:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
             self.assertEqual(conn.execute("SELECT id FROM alert_instances ORDER BY id").fetchall(), [(11,), (12,)])
+        self.assertFalse(any(db.parent.glob(db.name + "-*")))
+        self.assertEqual(restore.sha(db), info["sqlite_sha256"])
         files = (self.dst / "files.sha256").read_text()
         self.assertIn(info["sqlite_sha256"] + "  ./app.db\n", files)
         self.assertIn(hashlib.sha256(b"package").hexdigest() + "  ./cache/item\n", files)
