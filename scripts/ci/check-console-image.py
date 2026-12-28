@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from console_replacement import test_replacement
+
 
 ROOT = Path(__file__).resolve().parents[2]
 INDEX = b'<script src="/assets/app-abc123.js"></script>'
@@ -61,12 +63,14 @@ def verify(port):
     assert status == 404 and headers.get_all("Cache-Control") == ["no-store"]
 
 
-def verify_routes(image, config, upstream, legacy, entrypoint=None, command=()):
+def verify_routes(image, config, upstream, legacy, entrypoint=None, command=(), renderer=None):
     args = ["run", "-d", "--rm", "-p", "127.0.0.1::80", "--add-host", f"{upstream}:127.0.0.1"]
     if config:
         args.extend(["-v", f"{config}:/etc/nginx/nginx.conf:ro"])
     if legacy:
         args.extend(["--add-host", "ai-service:127.0.0.1"])
+    if renderer:
+        args.extend(["-v", f"{renderer}:/etc/nginx/manage-compose.sh:ro"])
     if entrypoint:
         args.extend(["--entrypoint", entrypoint[0]])
         command = [*entrypoint[1:], *command]
@@ -114,9 +118,11 @@ def verify_compose(image):
         assert ("ai-service" in services) == bool(expected)
         frontend = services["manage-frontend"]
         mount = next(v for v in frontend["volumes"] if v["target"] == "/etc/nginx/nginx.conf")
-        assert mount["read_only"]
+        renderer = next(v for v in frontend["volumes"] if v["target"] == "/etc/nginx/manage-compose.sh")
+        assert mount["read_only"] and renderer["read_only"]
+        assert frontend["command"] == (["without-ai"] if edge else ["legacy-ai"])
         verify_routes(image, mount["source"], "manage-service", not edge,
-                      frontend.get("entrypoint"), frontend.get("command") or [])
+                      frontend["entrypoint"], frontend["command"], renderer["source"])
 
 
 def verify_helm(image, context):
@@ -145,6 +151,7 @@ def main():
         image = docker("build", "--quiet", "--network=none", "-f", str(ROOT / "Dockerfile.frontend"), tmp)
         verify_routes(image, None, "manage-service", True)
         verify_compose(image)
+        test_replacement(image, context, compose(edge=True)["manage-frontend"])
         verify_helm(image, context)
         print("Console passed HTML, gzip, ETag, missing asset and AI route checks for Compose, Edge and Helm")
 

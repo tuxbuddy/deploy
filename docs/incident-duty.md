@@ -38,6 +38,25 @@
 
 `ALERT_CONSOLE_ORIGIN` 填控制台的 HTTP 或 HTTPS 源地址，例如 `https://manage.example.org`。留空生成相对链接。Compose 参考 `docker/.env.example`，Helm 在 `service.extraEnv` 中设置字符串，Kustomize 在所选环境覆盖层设置，systemd 使用 `/etc/manage-service/manage-service.env`。避免在回链中加入登录凭据。回放 D 组要求打开 `ALERT_AUTO_RESOLVE`，请在隔离服务上验证。
 
+## 核对复测口径和旧记录
+
+从告警创建复测时，每个选定的统计量须有且只有一个阈值。独立任务仍可附带参考指标。负基线采用绝对值作分母，响应以 `delta_basis=absolute_baseline` 标记。若改善百分比超出数值范围，或基线为零，判为证据不足。
+
+当前轮和归档轮的 `review_reason` 非空时，先由值班人复核。接口保留原有 `status` 和 `evidence`，不要从这些字段单独推断恢复。交班工具应先检查 `review_reason`。
+
+| 复核原因 | 处置 |
+| --- | --- |
+| `legacy_signed_baseline` | 旧算法可能反转改善方向。核对原始前后值，发起独立复测。 |
+| `incomplete_criteria` | 校对每个指标和统计量的方向及阈值，再重新取证。 |
+| `missing_evidence` | 结论缺少可核对的原始证据或引用不一致。保留原记录，检查存储和备份。 |
+
+## 验证控制台切换副本
+
+1. 使用本组合的 Nginx 镜像，同时更新 Compose 清单、`nginx/manage-console.conf` 和 `nginx/manage-compose.sh`。宿主机将两份文件只读挂载。Compose 和 Edge 在容器内生成配置，离线发行包在构建时生成配置。动态解析仅用于 Docker 自定义网络。Helm 和 Kustomize 保持 Service 地址，宿主机面板使用安装时指定的地址。
+2. 在隔离环境创建三个服务副本，使用共享数据库。记录每批上报的回执和任务编号。停掉评估主副本，检查新租约、原任务证据、派单数和审计。再用新地址恢复副本，确认控制台无需重启即可把流量分给它。单副本自身停机仍会中断请求。
+3. 控制台 `/api/` 每次建连最多等待 350 毫秒。连接错误或超时才尝试其他上游，最多三次，重试时限 1.2 秒。此限制不缩短正常业务响应的读取时间。请在跨网段部署前核对实际建连耗时，避免把健康的远端误判为不可达。
+4. 对已经发往上游的 POST，入口不会强行跨副本重放。收到 503 时保留响应和批次标识。提交后断开时先查派单记录、认领人或写入回执，再决定是否重试，避免重复处置。用 `python3 -B scripts/ci/check-console-image.py` 复测地址替换、请求中断和明确拒收。该命令需要本机 Docker、Helm 和 PyYAML。
+
 ## 为滚动升级预留数据库连接
 
 本次候选版的 Manage 服务每个进程默认最多打开 20 个 MySQL 或 PostgreSQL 连接。三副本加一个临时替换副本，按上限合计需要 80 个连接。还要扣除数据库保留、其他业务、迁移和备份所需连接。将剩余可用连接数除以同时运行的最大进程数，向下取整，按实际负载调低或调高上限。如果每个进程分不到一个连接，先减少副本或扩充数据库容量。
