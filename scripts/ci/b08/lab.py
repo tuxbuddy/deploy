@@ -303,13 +303,17 @@ class Control:
                     "expected explicit observer revocation")
             return {"code": 40101}
         if credential:
-            require(p.returncode != 0 and not p.stdout.strip(), "unexpected cross-registration result")
-            return {"rejected": True}
+            require(p.returncode != 0 and "snapshot rejected: credential" in p.stderr
+                    and not p.stdout.strip(), "expected explicit credential refusal")
+            return {"rejected": True, "reason": "credential"}
         if p.returncode:
             # Do not log server text, client files or credentials.
             import re
-            code = re.search(r"rpc code ([0-9]+)", p.stderr)
-            print("observation unavailable", cluster.site, code.group(1) if code else "no-chain", flush=True)
+            code = re.search(r"(?:rpc code |snapshot rejected: )([a-z0-9-]{1,20})", p.stderr)
+            reason = code.group(1) if code else "client-exit-" + str(p.returncode)
+            if getattr(cluster, "reason", None) != reason:
+                print("observation unavailable", cluster.site, reason, flush=True)
+            cluster.reason = reason
             return None
         return json.loads(p.stdout)
 

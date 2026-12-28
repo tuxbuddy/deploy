@@ -66,10 +66,14 @@ def ready(api, cluster):
     def check():
         nonlocal attempts
         attempts += 1
+        if attempts in (1, 15, 30):
+            pods = json.loads(cluster.k("get", "pods", "-o", "json"))["items"]
+            print("warmup", cluster.site, attempts, "pods", len(pods),
+                  "running", sum(p["status"]["phase"] == "Running" for p in pods), flush=True)
         row = api.observe(cluster)
         return row and row["root_uid"] == cluster.get("deployment", ROOT)["metadata"]["uid"]
 
-    wait(check, "cache not ready on " + cluster.site, 260)
+    wait(check, "cache not ready on " + cluster.site, 150)
     return attempts
 
 
