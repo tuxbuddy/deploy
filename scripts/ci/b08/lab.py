@@ -150,17 +150,27 @@ apiServer:
         self.put({"apiVersion": "apps/v1", "kind": "ReplicaSet",
                   "metadata": {"name": "panel-rs", "ownerReferences": [owner]},
                   "spec": {"replicas": 1, "selector": {"matchLabels": self.labels}, "template": self.template}})
-        self.k("wait", "pod/" + POD, "--for=condition=Ready", "--timeout=90s")
+        try:
+            self.k("wait", "pod/" + POD, "--for=condition=Ready", "--timeout=90s")
+        except RuntimeError:
+            status = self.get("pod", POD)["status"]
+            print("pod phase", status.get("phase"), [
+                entry.get("reason") for item in status.get("containerStatuses", [])
+                for entry in item["state"].values()], flush=True)
+            raise
         wait(lambda: self.get("pod", POD)["metadata"].get("ownerReferences"), "adoption", 45)
         print("ready", self.site, node, flush=True)
 
     def replace(self, node, root=False):
         self.k("delete", "deployment" if root else "replicaset", ROOT if root else "panel-rs",
                "--cascade=foreground", "--wait=true", "--timeout=60s")
+        require(not self.k("get", "pod", POD, "--ignore-not-found", "-o", "name"), "pod still present")
+        deleted = time.time_ns()
         if root:
             self.create_root()
         else:
             self.place(node)
+        return deleted
 
     def api_config(self):
         internal = run("kind", "get", "kubeconfig", "--name", self.name, "--internal")

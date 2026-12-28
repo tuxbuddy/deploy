@@ -52,7 +52,8 @@ def read_once(api, c, name, pulse=False):
     current = api.observe(c)
     final = sample(reference)
     require(reference == truth(c), "object changed during sample")
-    result = dict(case=name, site=c.site, start_ns=start, end_ns=time.time_ns(),
+    birth = c.get("pod", POD)["metadata"]["creationTimestamp"]
+    result = dict(case=name, site=c.site, start_ns=start, end_ns=time.time_ns(), created_at=birth,
                   expected=reference, before=initial, node=final, sdk=current)
     print(name, "observer", bool(current), "throttle delta",
           final["nr_throttled"] - initial["nr_throttled"], flush=True)
@@ -108,9 +109,12 @@ def exercise(work):
         # This root is removed immediately after sampling its short-lived Pod.
         b.replace(b.plane)
         cases.append(read_once(api, b, "short"))
-        b.replace(b.plane, root=True)
+        report["short_deleted_ns"] = b.replace(b.plane, root=True)
         warmup["new-root"] = ready(api, b)
         cases.append(read_once(api, b, "new-root"))
+        # Deliver the buffered sample only after verifying the old Pod has
+        # disappeared and the same names have been reused by a new root.
+        report["late"] = {"received_ns": time.time_ns(), "old": cases[-2]["node"], "current": truth(b)}
         report["cross_registration"] = api.observe(a, credential=b.client)
         api.allow("b")
         report["revoked"] = api.observe(a, revoked=True)
@@ -144,6 +148,9 @@ def prepare(work):
     context.mkdir()
     run("go", "build", "-trimpath", "-o", context / "fixture", base / "fixture/main.go",
         env={"GOWORK": "off", "CGO_ENABLED": "0"}, timeout=180)
+    # Only the scratch payload must be executable by the unprivileged UID.
+    # Credentials and other binaries retain the operator's private umask.
+    (context / "fixture").chmod(0o555)
     (context / "Dockerfile").write_text('FROM scratch\nCOPY fixture /fixture\nENTRYPOINT ["/fixture"]\n')
     run("docker", "build", "--network=none", "-t", IMAGE, context)
 
