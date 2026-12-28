@@ -68,6 +68,7 @@ export default defineUserConfig({
             '/reference/api-overview',
             '/reference/data-model',
             '/guide/release',
+            '/guide/panel-recovery',
             '/guide/migration',
           ],
         },

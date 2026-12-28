@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "channel": "candidate",
+  "release": "0.4.3-rc.1",
+  "tag": "0.4.3-rc.1",
+  "platform": "linux/arm64",
+  "components": {
+    "manage-service": {
+      "ref": "v0.9.0",
+      "commit": "2ba74293b723f689224e5a9be7e9fbae681aee4d",
+      "source_sha256": "4c8c8f4dd87192a828a4737982265eb01ddef19b3c388030e310f6f62cd8ac53",
+      "asset": "manage-service-linux-arm64",
+      "sha256": "2136bd0f5760d6e714a3832e940eff9075fc9f8621ac64d2f0d70d83a94f0018",
+      "base": "alpine:3.25.1@sha256:e9828e4aeabb69c33cfc1dca9622e8996b9a3de0d7d31d7914d9e6637ad2e549",
+      "image_config_sha256": "fada6cac1ee47937578c8d2def9c0c5d2345b0e8d993346b3486611b67cf16d8"
+    },
+    "manage-frontend": {
+      "ref": "v0.7.0",
+      "commit": "99c951d6c068e388a7eafb9336bf51cceeea4e27",
+      "source_sha256": "7c8f620476820e71bfe0a98c4be547fd250a3e17656b0bb0699a4a9ca4c48447",
+      "asset": "manage-frontend-v0.7.0.tar.gz",
+      "sha256": "5bdbed4beedea35139e2fec8092e327ca1ef4cd04d684f791b5d3ad9c2d37161",
+      "base": "nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
+      "image_config_sha256": "94b9955f44d72eab61b471c852936b2531adf77886ed290d32ed08599d532af5"
+    },
+    "manage-agent": {
+      "ref": "3fd5fa4e7f36489c665470d687939839525467a5",
+      "commit": "3fd5fa4e7f36489c665470d687939839525467a5",
+      "source_sha256": "377a512b45196cce0abbb3c622d0ca744f95bdd0703999b470fc85aaa9687853"
+    },
+    "manage-plugins": {
+      "ref": "v0.2.0",
+      "commit": "b32677ab576eef64aec79cc4867ed03dc6e16a34",
+      "source_sha256": "8ab10edb5a82ce3ba99165103cf5c5465f50a21e5bc3db3e7641cfa63d0c3f3b",
+      "host_modules": {
+        "bpfevent": {
+          "ref": "bpfevent/v0.1.0",
+          "commit": "de7eca9eaac43f907aef920acca95bb67b6cdd18",
+          "source_sha256": "59d0e5d8268f83fab37991aa4a9a3eac84c49bd1aba10c162942e9ec9cd5ad85"
+        },
+        "policy": {
+          "ref": "policy/v0.1.0",
+          "commit": "de7eca9eaac43f907aef920acca95bb67b6cdd18",
+          "source_sha256": "59d0e5d8268f83fab37991aa4a9a3eac84c49bd1aba10c162942e9ec9cd5ad85"
+        },
+        "protocol": {
+          "ref": "protocol/v0.2.0",
+          "commit": "b32677ab576eef64aec79cc4867ed03dc6e16a34",
+          "source_sha256": "8ab10edb5a82ce3ba99165103cf5c5465f50a21e5bc3db3e7641cfa63d0c3f3b"
+        },
+        "sdk": {
+          "ref": "sdk/v0.1.0",
+          "commit": "de7eca9eaac43f907aef920acca95bb67b6cdd18",
+          "source_sha256": "59d0e5d8268f83fab37991aa4a9a3eac84c49bd1aba10c162942e9ec9cd5ad85"
+        }
+      }
+    }
+  },
+  "manifest_sha256": "426af4cacb89ab46e5e0b90b734faf35c793d856a8ea1b5da0aca64b3642675b"
+}

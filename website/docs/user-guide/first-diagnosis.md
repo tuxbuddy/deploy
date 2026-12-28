@@ -110,9 +110,9 @@ bash scripts/e2e/first-diagnosis.sh verify
 - 补建缺失的验证任务（与控制台同款 API，等价于「告警详情显式创建」；
   `--no-create` 关闭）、自动撤除 A 的限制（`--no-lift` 关闭）；
 - 等诊断任务回报与四组验证结论（上限 600s，整轮约 8–10 分钟）；
-- 核对项目、规则、节点编号、资源身份、原始告警和复测指标。每组复测用自己的 `case_ref=alert:<原告警编号>`，刷新后仍能从原告警查看尝试记录和证据。A 组的手动诊断单独核对归属，不跨节点复用。多条记录无法唯一匹配时停止并请操作者核对。
-- 核对 A `succeeded`、B `failed`、C `inconclusive` 且告警仍开口，
-  D 必须有 `resolution_reason=observed` 的恢复记录且验证结论为非 `succeeded`。
+- 对照项目、规则、节点 ID 和资源 UUID 确认唯一告警。每条验证用 `alert:<告警编号>` 绑定，详情页可直接复访。A 的手工诊断通过项目、节点和 UUID 单独核对，并记录尝试编号。规则未开启自动诊断，其他节点不引用 A 的任务。
+- 核对 A 为 `succeeded`、B 为 `failed`、C 为 `inconclusive` 且告警仍打开。D 须有 `resolution_reason=observed` 的恢复记录，回到限流后有新样本且判定为 `failed`。如果 D 缺测，先保存证据、恢复上报，重试原任务后再验收。
+- 已有绑定只复用已登记的复测编号。同一告警新增复测后，从历史列表核对原任务。补建前须核对完整列表、复测对象、指标、聚合方式和下降 20% 的门槛。旧演练的 `first-diagnosis:<组别>`、不完整的列表、多个匹配和错误的资源绑定会中止补建。先导出记录，在独立的演练环境重新开始。命令需配套使用同一提交下的回放程序与 `first_diagnosis_binding.py`。
 - 产物：UTC 时间线 + 人读结论 + `first-diagnosis-summary.json`
   （`scripts/e2e/out/first-diagnosis-<ts>/`）。查不到的环节如实标注缺口，不硬凑。
 

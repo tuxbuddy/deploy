@@ -33,9 +33,9 @@ on:
         required: false
         default: "false"
       image_tag:
-        description: "离线包镜像 tag（offline_bundle=true 时生效，留空 latest）"
+        description: "离线包镜像 tag（offline_bundle=true 时生效，仅限 releases/ 中锁定的面板标签）"
         required: false
-        default: "latest"
+        default: "0.4.3-rc.1"
 
 permissions:
   contents: read
@@ -125,23 +125,28 @@ jobs:
           fi
           scripts/sign-artifacts.sh checksums "${files[@]}"
 
-      # ---- 离线安装包（issue #3）----
-      # 镜像经 GITHUB_TOKEN 拉取（package 私有）；agent 二进制不在本仓检出内，
-      # 由 build-offline-bundle.sh 自动跳过并在产物中注明，需要时本地带
-      # --agent-dist 重跑。打包成单 tar.gz 方便作为 release 资产上传。
-      - name: 登录 ghcr（离线包拉取镜像）
-        if: ${{ inputs.offline_bundle == 'true' }}
-        continue-on-error: true
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
+      # ---- 仅按公开资产和输入锁重建面板，不发布镜像或标签 ----
       - name: 组装离线安装包
         if: ${{ inputs.offline_bundle == 'true' }}
-        continue-on-error: true
+        env:
+          BUNDLE_TAG: ${{ inputs.image_tag }}
         run: |
-          for n in manage-service manage-frontend ai-service; do
-            docker pull "ghcr.io/tuxbuddy/$n:${{ inputs.image_tag }}"
+          set -euo pipefail
+          channel=$(python3 -B scripts/panel_release.py --tag "$BUNDLE_TAG")
+          if [ -z "$channel" ]; then
+            echo "分发工作流只接受 releases/ 中的面板演练标签" >&2
+            exit 1
+          fi
+          inputs_dir=$(mktemp -d)
+          for n in manage-service manage-frontend; do
+            ref=$(jq -er --arg repo "$n" '.components[$repo].ref' "releases/$channel.json")
+            asset=$(jq -er --arg repo "$n" '.components[$repo].asset' "releases/$channel.json")
+            curl -fLsS --retry 3 -o "$inputs_dir/$asset" \
+              "https://github.com/tuxbuddy/$n/releases/download/$ref/$asset"
           done
-          scripts/build-offline-bundle.sh --tag "${{ inputs.image_tag }}" --out dist/offline-bundle
+          python3 -B scripts/build-panel-images.py "$channel" --registry local/tuxbuddy --artifacts "$inputs_dir"
+          bash scripts/build-offline-bundle.sh --registry local/tuxbuddy --tag "$BUNDLE_TAG" --out dist/offline-bundle
+          test -s dist/offline-bundle/panel-inputs.json
           tar czf offline-bundle.tar.gz -C dist offline-bundle
 
       # ---- Helm OCI chart ----
