@@ -43,10 +43,11 @@ class VolumeTest(unittest.TestCase):
         self.files = [("./app.db", self.raw), ("./app.db-wal", self.wal),
                       ("app.db-shm", b"stale"), ("publish/revisions/r1/data", b"package")]
 
-    def pack(self, files):
+    def pack(self, files, root_mode=0o700):
         with tarfile.open(self.archive, "w:gz") as dst:
             root = tarfile.TarInfo("./")
             root.type = tarfile.DIRTYPE
+            root.mode = root_mode
             dst.addfile(root)
             for name, content in files:
                 info = tarfile.TarInfo(name)
@@ -106,6 +107,15 @@ class VolumeTest(unittest.TestCase):
         p = subprocess.run(["sh", str(STAGE), str(self.dst), str(mount), seal],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode == 0, expect_ok, p.stderr)
+
+    def test_reject_inaccessible_root_before_unpacking(self):
+        # GNU tar restores the root mode as well. A regular file's default
+        # mode would leave an unprivileged operator unable to enter the mount.
+        before = self.pack(self.files, root_mode=0o644)
+        with self.assertRaisesRegex(ValueError, "搜索权限"):
+            restore.prepare(self.archive, before, self.dst)
+        self.assertFalse(self.dst.exists())
+        self.assertEqual(restore.sha(self.archive), before)
 
     def test_stage_requires_matching_copy_and_empty_volume(self):
         target = self.root / "detached volume"

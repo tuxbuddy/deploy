@@ -67,7 +67,12 @@ http {{
     }}
 }}
 """)
-        cmd = [NGINX, "-e", "stderr", "-p", str(root) + "/", "-c", str(conf)]
+        # Ubuntu 22.04's nginx lacks -e. The config above always directs
+        # server logs into the temporary prefix. Keep the same live assertions.
+        help_text = subprocess.run([NGINX, "-h"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, timeout=15, check=True).stdout
+        startup_log = ["-e", "stderr"] if "-e " in help_text else []
+        cmd = [NGINX, *startup_log, "-p", str(root) + "/", "-c", str(conf)]
         validation = subprocess.run([*cmd, "-t"], capture_output=True, text=True, timeout=15)
         self.assertEqual(validation.returncode, 0, validation.stderr)
         self.proc = subprocess.Popen([*cmd, "-g", "daemon off;"])

@@ -55,6 +55,8 @@ def metadata(item, name):
     info.uid, info.gid = item.uid, item.gid
     info.mtime, info.mode = int(item.mtime), item.mode & 0o777
     if item.isdir():
+        if name == ".":
+            require(info.mode & 0o111, "备份卷根缺少目录搜索权限")
         info.type = tarfile.DIRTYPE
     elif item.issym() or item.islnk():
         info.type = item.type
