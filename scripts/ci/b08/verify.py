@@ -70,7 +70,7 @@ def evaluate(report):
     check(set(sites) == set(report["audit"]) == {"a", "b"}, "sites")
     for field in ("anchor", "registration"):
         distinct((x[field] for x in sites.values()), field)
-    check(present(report["source"]), "source")
+    check(present(report["source"]) and present(report["versions"]["kind"]), "source/runner")
     hosts = [x for s in sites.values() for x in s["hosts"].values()]
     check(len(sites["a"]["hosts"]) == 2 and len(sites["b"]["hosts"]) == 1, "host count")
     for field in ("node_uid", "host_ref"):
@@ -98,7 +98,8 @@ def evaluate(report):
               re.fullmatch(r"[a-f0-9]{64}", ref["container_id"]) and
               all(present(ref[k]) for k in CHAIN), name + " reference")
         birth = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
-        check(birth.tzinfo and birth.timestamp() * S <= row["start_ns"] and
+        check(positive(row["start_ns"]) and positive(row["end_ns"]) and
+              birth.tzinfo and birth.timestamp() * S <= row["start_ns"] and
               previous < row["start_ns"] < row["end_ns"], name + " bounds")
         previous = row["end_ns"]
         truth[name] = ref
@@ -133,15 +134,17 @@ def evaluate(report):
           node_matches(late["old"], truth["short"]) and not node_matches(late["old"], late["current"]),
           "late event cannot be attributed to the new Pod")
     # A negative must be explicit. An unrelated transport failure is not proof of revocation.
-    check(report["revoked"] == {"code": 40101} and
-          report["cross_registration"] == {"rejected": True, "reason": "credential"},
+    denials = {"revoked": {"code": 40101}, "cross_registration": {"rejected": True, "reason": "credential"}}
+    refused = sum(report[k] == proof for k, proof in denials.items())
+    check(refused == len(denials) and report["cross_registration"]["rejected"] is True,
           "no proof of refusal")
     outcomes = [x["result"] for x in table.values()]
     pulse = table["pulse"]["delta_throttled"]
     controls = [table[n]["delta_throttled"] for n in ("control", "control-after")]
     contrast = (pulse is not None and None not in controls and pulse > max(controls))
     return dict(expected=len(PLAN), hits=outcomes.count("hit"), missed=outcomes.count("miss"),
-                wrong=outcomes.count("wrong"), refusals=2, unauthorized=0, late_rebound=False,
+                wrong=outcomes.count("wrong"), refusals=refused, unauthorized=len(denials) - refused,
+                late_rebound=node_matches(late["old"], late["current"]),
                 short_lifetime_upper_s=round(lifetime, 3), contrast=contrast, cases=table)
 
 
