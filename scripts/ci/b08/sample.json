@@ -1,0 +1,591 @@
+{
+  "audit": {
+    "a": {
+      "get": 24,
+      "list": 55
+    },
+    "b": {
+      "get": 24,
+      "list": 63
+    }
+  },
+  "cases": [
+    {
+      "before": {
+        "at_ns": 1798446997829437697,
+        "container_id": "4373572f2951c7e7e9b01b4fa397ea3b07eb9339df49a89b8b449d6fc83ae564",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 3,
+        "pod_name": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "throttled_usec": 57765,
+        "usage_usec": 30553
+      },
+      "case": "control",
+      "created_at": "2026-12-28T08:35:52Z",
+      "end_ns": 1798446998123772102,
+      "expected": {
+        "container_id": "4373572f2951c7e7e9b01b4fa397ea3b07eb9339df49a89b8b449d6fc83ae564",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "pod": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "0a2025ca-f503-425e-a1c9-d912123df0fa",
+        "root_uid": "40a34ba2-d33e-4d0e-9fbf-6851376836cf"
+      },
+      "node": {
+        "at_ns": 1798446997935758568,
+        "container_id": "4373572f2951c7e7e9b01b4fa397ea3b07eb9339df49a89b8b449d6fc83ae564",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 3,
+        "pod_name": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "throttled_usec": 57765,
+        "usage_usec": 30553
+      },
+      "sdk": {
+        "checked_at": 1798446997,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "observed_at": 1798446997,
+        "pod": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "reason": "unpinned_image",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "0a2025ca-f503-425e-a1c9-d912123df0fa",
+        "root_uid": "40a34ba2-d33e-4d0e-9fbf-6851376836cf",
+        "synced_at": 1798446996
+      },
+      "site": "b",
+      "start_ns": 1798446997596690775
+    },
+    {
+      "before": {
+        "at_ns": 1798446998358597065,
+        "container_id": "67e705e999c9733093c721ea74413aba59f9525ed04265c4af116fb318490345",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 3,
+        "pod_name": "panel-0",
+        "pod_uid": "de3de374-4870-4199-875d-4691a3563832",
+        "throttled_usec": 112575,
+        "usage_usec": 30561
+      },
+      "case": "pulse",
+      "created_at": "2026-12-28T08:35:21Z",
+      "end_ns": 1798447002775014146,
+      "expected": {
+        "container_id": "67e705e999c9733093c721ea74413aba59f9525ed04265c4af116fb318490345",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-worker",
+        "pod": "panel-0",
+        "pod_uid": "de3de374-4870-4199-875d-4691a3563832",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "18d0e156-356b-4f86-9f00-12ac12898d45",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060"
+      },
+      "node": {
+        "at_ns": 1798447002588446342,
+        "container_id": "67e705e999c9733093c721ea74413aba59f9525ed04265c4af116fb318490345",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 44,
+        "pod_name": "panel-0",
+        "pod_uid": "de3de374-4870-4199-875d-4691a3563832",
+        "throttled_usec": 3072914,
+        "usage_usec": 359976
+      },
+      "sdk": {
+        "checked_at": 1798447002,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-worker",
+        "observed_at": 1798447002,
+        "pod": "panel-0",
+        "pod_uid": "de3de374-4870-4199-875d-4691a3563832",
+        "reason": "unpinned_image",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "18d0e156-356b-4f86-9f00-12ac12898d45",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060",
+        "synced_at": 1798446996
+      },
+      "site": "a",
+      "start_ns": 1798446998123798280
+    },
+    {
+      "before": {
+        "at_ns": 1798447003009979656,
+        "container_id": "4373572f2951c7e7e9b01b4fa397ea3b07eb9339df49a89b8b449d6fc83ae564",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 3,
+        "pod_name": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "throttled_usec": 57765,
+        "usage_usec": 30553
+      },
+      "case": "control-after",
+      "created_at": "2026-12-28T08:35:52Z",
+      "end_ns": 1798447003299650677,
+      "expected": {
+        "container_id": "4373572f2951c7e7e9b01b4fa397ea3b07eb9339df49a89b8b449d6fc83ae564",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "pod": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "0a2025ca-f503-425e-a1c9-d912123df0fa",
+        "root_uid": "40a34ba2-d33e-4d0e-9fbf-6851376836cf"
+      },
+      "node": {
+        "at_ns": 1798447003104235208,
+        "container_id": "4373572f2951c7e7e9b01b4fa397ea3b07eb9339df49a89b8b449d6fc83ae564",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 3,
+        "pod_name": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "throttled_usec": 57765,
+        "usage_usec": 30553
+      },
+      "sdk": {
+        "checked_at": 1798447003,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "observed_at": 1798447003,
+        "pod": "panel-0",
+        "pod_uid": "9942b30e-aa43-475f-a36b-1c17a69c31b4",
+        "reason": "unpinned_image",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "0a2025ca-f503-425e-a1c9-d912123df0fa",
+        "root_uid": "40a34ba2-d33e-4d0e-9fbf-6851376836cf",
+        "synced_at": 1798446996
+      },
+      "site": "b",
+      "start_ns": 1798447002775037655
+    },
+    {
+      "before": {
+        "at_ns": 1798447004830979404,
+        "container_id": "881914d2fba832b7bcd1bb1822c151d579bd5ea4eea1c0d2a333604a80ac30ee",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 3,
+        "pod_name": "panel-0",
+        "pod_uid": "6c8cd149-1050-4652-acf8-4465c3454e8e",
+        "throttled_usec": 49420,
+        "usage_usec": 32424
+      },
+      "case": "rebuilt",
+      "created_at": "2026-12-28T08:36:43Z",
+      "end_ns": 1798447005109004338,
+      "expected": {
+        "container_id": "881914d2fba832b7bcd1bb1822c151d579bd5ea4eea1c0d2a333604a80ac30ee",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-worker",
+        "pod": "panel-0",
+        "pod_uid": "6c8cd149-1050-4652-acf8-4465c3454e8e",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "1350a314-9786-4fc8-b201-d4e7a58ce10c",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060"
+      },
+      "node": {
+        "at_ns": 1798447004929959318,
+        "container_id": "881914d2fba832b7bcd1bb1822c151d579bd5ea4eea1c0d2a333604a80ac30ee",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 3,
+        "pod_name": "panel-0",
+        "pod_uid": "6c8cd149-1050-4652-acf8-4465c3454e8e",
+        "throttled_usec": 49420,
+        "usage_usec": 32424
+      },
+      "sdk": {
+        "checked_at": 1798447004,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-worker",
+        "observed_at": 1798447004,
+        "pod": "panel-0",
+        "pod_uid": "6c8cd149-1050-4652-acf8-4465c3454e8e",
+        "reason": "unpinned_image",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "1350a314-9786-4fc8-b201-d4e7a58ce10c",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060",
+        "synced_at": 1798446996
+      },
+      "site": "a",
+      "start_ns": 1798447004600327640
+    },
+    {
+      "before": {
+        "at_ns": 1798447007734916284,
+        "container_id": "ce767c7575f4f7f8fd1820c0576805e2509280be93aeedf9ee073a4b19c5b017",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "throttled_usec": 0,
+        "usage_usec": 30875
+      },
+      "case": "rescheduled",
+      "created_at": "2026-12-28T08:36:46Z",
+      "end_ns": 1798447008014982486,
+      "expected": {
+        "container_id": "ce767c7575f4f7f8fd1820c0576805e2509280be93aeedf9ee073a4b19c5b017",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-control-plane",
+        "pod": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "07038b60-4fbf-4082-9d49-5f6ea34eabb1",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060"
+      },
+      "node": {
+        "at_ns": 1798447007827681453,
+        "container_id": "ce767c7575f4f7f8fd1820c0576805e2509280be93aeedf9ee073a4b19c5b017",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "throttled_usec": 0,
+        "usage_usec": 30875
+      },
+      "sdk": {
+        "checked_at": 1798447007,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-control-plane",
+        "observed_at": 1798447007,
+        "pod": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "reason": "unpinned_image",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "07038b60-4fbf-4082-9d49-5f6ea34eabb1",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060",
+        "synced_at": 1798446996
+      },
+      "site": "a",
+      "start_ns": 1798447007519751262
+    },
+    {
+      "before": {
+        "at_ns": 1798447010110083778,
+        "container_id": "88c62f483bb5fa1ca022e3992044b60dd8521a1a806cdf513a822030c0914418",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "6582d4b7-ea7d-43df-a94c-49da379de8ec",
+        "throttled_usec": 0,
+        "usage_usec": 31680
+      },
+      "case": "short",
+      "created_at": "2026-12-28T08:36:49Z",
+      "end_ns": 1798447010398867066,
+      "expected": {
+        "container_id": "88c62f483bb5fa1ca022e3992044b60dd8521a1a806cdf513a822030c0914418",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "pod": "panel-0",
+        "pod_uid": "6582d4b7-ea7d-43df-a94c-49da379de8ec",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "b3401d27-8008-421a-8852-b08e7248eace",
+        "root_uid": "40a34ba2-d33e-4d0e-9fbf-6851376836cf"
+      },
+      "node": {
+        "at_ns": 1798447010204970251,
+        "container_id": "88c62f483bb5fa1ca022e3992044b60dd8521a1a806cdf513a822030c0914418",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "6582d4b7-ea7d-43df-a94c-49da379de8ec",
+        "throttled_usec": 0,
+        "usage_usec": 31680
+      },
+      "sdk": {
+        "checked_at": 1798447010,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "observed_at": 1798447010,
+        "pod": "panel-0",
+        "pod_uid": "6582d4b7-ea7d-43df-a94c-49da379de8ec",
+        "reason": "unpinned_image",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "b3401d27-8008-421a-8852-b08e7248eace",
+        "root_uid": "40a34ba2-d33e-4d0e-9fbf-6851376836cf",
+        "synced_at": 1798446996
+      },
+      "site": "b",
+      "start_ns": 1798447009898672876
+    },
+    {
+      "before": {
+        "at_ns": 1798447027485896478,
+        "container_id": "05540a19230a1ded15627f279f2215c8f4822ad4b10818b93323d3ad7f83812d",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "throttled_usec": 0,
+        "usage_usec": 31592
+      },
+      "case": "new-root",
+      "created_at": "2026-12-28T08:36:52Z",
+      "end_ns": 1798447027774661206,
+      "expected": {
+        "container_id": "05540a19230a1ded15627f279f2215c8f4822ad4b10818b93323d3ad7f83812d",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "pod": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "2ef4a8eb-bac5-4d6e-a9af-65d62552074d",
+        "root_uid": "fc0c6a7d-ee13-4764-8627-3909be0c0ce4"
+      },
+      "node": {
+        "at_ns": 1798447027584683180,
+        "container_id": "05540a19230a1ded15627f279f2215c8f4822ad4b10818b93323d3ad7f83812d",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "throttled_usec": 0,
+        "usage_usec": 31592
+      },
+      "sdk": {
+        "checked_at": 1798447027,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "observed_at": 1798447027,
+        "pod": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "reason": "unpinned_image",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "2ef4a8eb-bac5-4d6e-a9af-65d62552074d",
+        "root_uid": "fc0c6a7d-ee13-4764-8627-3909be0c0ce4",
+        "synced_at": 1798447026
+      },
+      "site": "b",
+      "start_ns": 1798447027255299433
+    },
+    {
+      "before": {
+        "at_ns": 1798447028163089598,
+        "container_id": "05540a19230a1ded15627f279f2215c8f4822ad4b10818b93323d3ad7f83812d",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "throttled_usec": 0,
+        "usage_usec": 31592
+      },
+      "case": "still-authorized",
+      "created_at": "2026-12-28T08:36:52Z",
+      "end_ns": 1798447028445957987,
+      "expected": {
+        "container_id": "05540a19230a1ded15627f279f2215c8f4822ad4b10818b93323d3ad7f83812d",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "pod": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "2ef4a8eb-bac5-4d6e-a9af-65d62552074d",
+        "root_uid": "fc0c6a7d-ee13-4764-8627-3909be0c0ce4"
+      },
+      "node": {
+        "at_ns": 1798447028260776062,
+        "container_id": "05540a19230a1ded15627f279f2215c8f4822ad4b10818b93323d3ad7f83812d",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "throttled_usec": 0,
+        "usage_usec": 31592
+      },
+      "sdk": {
+        "checked_at": 1798447028,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-b-control-plane",
+        "observed_at": 1798447028,
+        "pod": "panel-0",
+        "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+        "reason": "unpinned_image",
+        "registration": "a54lndbhcb28",
+        "replica_set_uid": "2ef4a8eb-bac5-4d6e-a9af-65d62552074d",
+        "root_uid": "fc0c6a7d-ee13-4764-8627-3909be0c0ce4",
+        "synced_at": 1798447026
+      },
+      "site": "b",
+      "start_ns": 1798447027943466572
+    },
+    {
+      "before": {
+        "at_ns": 1798447028669889898,
+        "container_id": "ce767c7575f4f7f8fd1820c0576805e2509280be93aeedf9ee073a4b19c5b017",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "throttled_usec": 0,
+        "usage_usec": 30875
+      },
+      "case": "re-enabled",
+      "created_at": "2026-12-28T08:36:46Z",
+      "end_ns": 1798447028952612267,
+      "expected": {
+        "container_id": "ce767c7575f4f7f8fd1820c0576805e2509280be93aeedf9ee073a4b19c5b017",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-control-plane",
+        "pod": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "07038b60-4fbf-4082-9d49-5f6ea34eabb1",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060"
+      },
+      "node": {
+        "at_ns": 1798447028765657054,
+        "container_id": "ce767c7575f4f7f8fd1820c0576805e2509280be93aeedf9ee073a4b19c5b017",
+        "container_name": "app",
+        "disabled_resolved": false,
+        "namespace": "phase-b",
+        "nr_throttled": 0,
+        "pod_name": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "throttled_usec": 0,
+        "usage_usec": 30875
+      },
+      "sdk": {
+        "checked_at": 1798447028,
+        "health": "drift",
+        "namespace": "phase-b",
+        "node": "tb-b08-dd301c-a-control-plane",
+        "observed_at": 1798447028,
+        "pod": "panel-0",
+        "pod_uid": "cd0e0e65-e453-4b81-a3bb-2173ca18b71b",
+        "reason": "unpinned_image",
+        "registration": "a54lnd1rqio0",
+        "replica_set_uid": "07038b60-4fbf-4082-9d49-5f6ea34eabb1",
+        "root_uid": "a1c6d2ee-ed00-4d73-bfcc-d59f49592060",
+        "synced_at": 1798447026
+      },
+      "site": "a",
+      "start_ns": 1798447028446291452
+    }
+  ],
+  "cleaned": true,
+  "cross_registration": {
+    "reason": "credential",
+    "rejected": true
+  },
+  "late": {
+    "current": {
+      "container_id": "05540a19230a1ded15627f279f2215c8f4822ad4b10818b93323d3ad7f83812d",
+      "namespace": "phase-b",
+      "node": "tb-b08-dd301c-b-control-plane",
+      "pod": "panel-0",
+      "pod_uid": "5f824197-b328-4868-a57c-81dc9561a2fc",
+      "registration": "a54lndbhcb28",
+      "replica_set_uid": "2ef4a8eb-bac5-4d6e-a9af-65d62552074d",
+      "root_uid": "fc0c6a7d-ee13-4764-8627-3909be0c0ce4"
+    },
+    "old": {
+      "at_ns": 1798447010204970251,
+      "container_id": "88c62f483bb5fa1ca022e3992044b60dd8521a1a806cdf513a822030c0914418",
+      "container_name": "app",
+      "disabled_resolved": false,
+      "namespace": "phase-b",
+      "nr_throttled": 0,
+      "pod_name": "panel-0",
+      "pod_uid": "6582d4b7-ea7d-43df-a94c-49da379de8ec",
+      "throttled_usec": 0,
+      "usage_usec": 31680
+    },
+    "received_ns": 1798447027774685351
+  },
+  "revoked": {
+    "code": 40101
+  },
+  "schema": "b08/v1",
+  "short_deleted_ns": 1798447011932183335,
+  "sites": {
+    "a": {
+      "anchor": "08f01de4-be63-4843-9986-8817068afb8d",
+      "hosts": {
+        "tb-b08-dd301c-a-control-plane": {
+          "host_ref": "84d55f5d-bc47-424e-99e3-4bf0160c4eff",
+          "kernel": "7.0.0-1018-aws",
+          "node_uid": "76bac5aa-761c-4657-8008-c8c9fcd5ad60",
+          "runtime": "containerd://1.7.18"
+        },
+        "tb-b08-dd301c-a-worker": {
+          "host_ref": "9bc60c66-1344-4bf9-9caa-a1c2365bcde7",
+          "kernel": "7.0.0-1018-aws",
+          "node_uid": "0844767a-20e6-45a3-8996-0c561e895769",
+          "runtime": "containerd://1.7.18"
+        }
+      },
+      "registration": "a54lnd1rqio0"
+    },
+    "b": {
+      "anchor": "893acb1e-f630-42ab-a19e-9875acc6719a",
+      "hosts": {
+        "tb-b08-dd301c-b-control-plane": {
+          "host_ref": "dce3c720-9e75-420b-9553-8aaaff244f12",
+          "kernel": "7.0.0-1018-aws",
+          "node_uid": "bfbc4a76-391e-45d1-9465-2f393997203b",
+          "runtime": "containerd://1.7.18"
+        }
+      },
+      "registration": "a54lndbhcb28"
+    }
+  },
+  "source": "c211e4a9-6423-479f-bfa1-70d8bdbf421d",
+  "versions": {
+    "deploy": "2c0914c354d59f516eed5e08f7610cafebbf2edf",
+    "kind": "kind v0.24.0 go1.27.5 linux/amd64",
+    "nodes": "kindest/node:v1.31.0@sha256:25a3504b2b340954595fa7a6ed1575ef2edadf5abd83c0776a4308b64bf47c93",
+    "plugin": "f4f5bb3f46bee6a3d950fdfa3d1f3497836746e1",
+    "postgres": "postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
+    "sdk": "01ba2062ff79e4663dc13fc67b7bd8839deaa8d0",
+    "service": "ghcr.io/tuxbuddy/ku-service@sha256:63457c04ca354b17865018bcdeae92478c8fcdba2bee6c444110ff3d5bc5d0b3"
+  },
+  "warmup": {
+    "a": 20,
+    "b": 1,
+    "new-root": 8
+  }
+}

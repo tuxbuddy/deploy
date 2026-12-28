@@ -11,6 +11,20 @@ permissions:
   packages: write
 
 jobs:
+  b08-evidence:
+    # Offline proof only. The two live clusters require a disposable runner.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 双集群归属对账与反例
+        run: |
+          python3 -B scripts/ci/b08/verify.py scripts/ci/b08/sample.json
+          python3 -B -m unittest discover -s scripts/ci/b08 -p 'test_*.py'
+
   c02-evidence:
     permissions:
       contents: read
