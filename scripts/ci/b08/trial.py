@@ -7,7 +7,7 @@ import secrets
 import tempfile
 import time
 
-from lab import Cluster, Control, KIND_NODE, CONTROL, NS, POD, POSTGRES, ROOT, IMAGE, require, run, wait
+from lab import Cluster, Control, KIND_NODE, CONTROL, NS, POD, POSTGRES, ROOT, IMAGE, SAMPLER, require, run, wait
 
 
 def owner(item, kind):
@@ -39,7 +39,7 @@ def sample(t):
     status = json.loads(run("docker", "exec", node, "crictl", "inspect", cid))
     require(status["status"]["id"] == cid, "unexpected CRI ID")
     pid = str(int(status["info"]["pid"]))
-    return json.loads(run("docker", "exec", node, "/tmp/node-sample", pid))
+    return json.loads(run("docker", "exec", node, SAMPLER, pid))
 
 
 def read_once(api, c, name, pulse=False):

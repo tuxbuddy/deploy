@@ -14,6 +14,7 @@ CONTROL = "ghcr.io/tuxbuddy/ku-service@sha256:63457c04ca354b17865018bcdeae92478c
 POSTGRES = "postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
 KIND_NODE = "kindest/node:v1.31.0@sha256:25a3504b2b340954595fa7a6ed1575ef2edadf5abd83c0776a4308b64bf47c93"
 IMAGE = "docker.io/local/b08-fixture:1"
+SAMPLER = "/usr/local/bin/b08-node-sample"
 NS, ROOT, POD = "phase-b", "panel-api", "panel-0"
 
 
@@ -120,7 +121,9 @@ apiServer:
             self.hosts[name] = {"node_uid": node["metadata"]["uid"], "host_ref": str(uuid.uuid4()),
                                 "kernel": node["status"]["nodeInfo"]["kernelVersion"],
                                 "runtime": node["status"]["nodeInfo"]["containerRuntimeVersion"]}
-            run("docker", "cp", self.work / "node-sample", name + ":/tmp/node-sample")
+            run("docker", "cp", self.work / "node-sample", name + ":" + SAMPLER)
+            run("docker", "exec", name, "chmod", "0700", SAMPLER)
+            run("docker", "exec", name, "test", "-x", SAMPLER)
         self.create_root()
 
     def create_root(self):
