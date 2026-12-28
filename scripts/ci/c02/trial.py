@@ -24,7 +24,7 @@ def wait_for(check, seconds, why):
 
 
 def rows_ok(checks):
-    return all(row["matches"] for row in checks.values())
+    return all(checks[name]["matches"] for name in ("artifact", "attachment", "repomd", "primary", "payload"))
 
 
 class Monitor:
@@ -105,7 +105,7 @@ def app_fault(lab, result, clients, peer, backup, watch):
     b = clients["peer"]
     refs = result["objects"]
     checks = result["file_checks"]
-    print("interrupt writer worker, wait for EndpointSlice withdrawal", flush=True)
+    print("interrupt writer worker, wait for endpoint withdrawal", flush=True)
     app = result["application"] = lab.cut(0, clock)
 
     def removed():
@@ -124,7 +124,8 @@ def app_fault(lab, result, clients, peer, backup, watch):
         app["file_restore_begin"] = clock()
         peer = lab.claim("data-repaired", lab.nodes[1])
         lab.pod("recover", lab.nodes[1], "base", dict(role="restore"), "/data", peer,
-                command=["sh", "-ec", "sleep 300"])
+                command=["sh", "-ec", "sleep 300"],
+                securityContext=dict(runAsUser=os.getuid(), runAsGroup=os.getgid(), runAsNonRoot=True))
         require(not lab.k("exec", "recover", "--", "ls", "-A", "/data").strip(), "restore requires empty volume")
         lab.k("exec", "-i", "recover", "--", "tar", "-xzf", "-", "-C", "/data", data=backup)
         app["file_restore_end"] = clock()

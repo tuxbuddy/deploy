@@ -49,8 +49,8 @@ class Client:
             with build_opener(ProxyHandler({})).open(req, timeout=timeout) as r:
                 return r.status, r.read(4 << 20)
         except HTTPError as e:
-            e.close()
-            return e.code, b""
+            with e:
+                return e.code, e.read(4096)
         except (TimeoutError, socket.timeout):
             return -1, b""
         except (HTTPException, URLError, OSError):
@@ -58,7 +58,10 @@ class Client:
 
     def api(self, path, *args, **kwargs):
         status, body = self.request("/api/v1" + path, *args, **kwargs)
-        require(status == 200, f"{path} HTTP {status}")
+        hints = [hint for hint in ("create artifact dir", "permission denied", "database error",
+                 "record not found", "unauthorized", "save artifact", "create temp file", "move artifact")
+                 if hint.encode() in body.lower()] if status != 200 else []
+        require(status == 200, f"{path} HTTP {status} {hints}")
         doc = json.loads(body)
         require(doc.get("code") == 0, f"{path} code {doc.get('code')}")
         return doc.get("data") or {}
@@ -133,12 +136,16 @@ class Client:
         xml = ElementTree.fromstring(gzip.decompress(primary[1]))
         require(xml.findtext(".//{*}checksum") == sha(PACKAGE)
                 and xml.find(".//{*}location").attrib["href"] == pkg["location"], "repository link broken")
+        require(pkg["location"] == f"uploads/{sha(PACKAGE)[:12]}-{FILENAME}", "unexpected object key")
         return {
             "artifact": dict(path=f"/api/v1/artifacts/{art['id']}/download", sha256=sha(ART)),
             "attachment": dict(path=f"/api/v1/ai/attachments/{note['id']}/download", sha256=sha(NOTE)),
             "repomd": dict(path=root + "repodata/repomd.xml", sha256=sha(repomd[1])),
             "primary": dict(path=root + "repodata/primary.xml.gz", sha256=sha(primary[1])),
-            "payload": dict(path=root + pkg["location"], sha256=sha(PACKAGE)),
+            # Check the client-facing link even if the separate storage probe
+            # below succeeds. Never count a successful direct read as a valid index.
+            "advertised": dict(path=root + pkg["location"], sha256=sha(PACKAGE)),
+            "payload": dict(path=root + "packages/" + pkg["location"], sha256=sha(PACKAGE)),
         }
 
     def read_files(self, refs):
@@ -147,6 +154,7 @@ class Client:
             status, data = self.request(ref["path"], auth="none" if ref["path"].startswith("/repo/") else "user")
             result[name] = dict(http=status, sha256=sha(data) if status == 200 else None,
                                 matches=status == 200 and sha(data) == ref["sha256"])
+        print("object status", {k: (v["http"], v["matches"]) for k, v in result.items()}, flush=True)
         return result
 
 

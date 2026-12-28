@@ -84,6 +84,7 @@ class Lab:
     def prepare(self):
         require(os.getenv("C02_DISPOSABLE") == "yes" and os.uname().sysname == "Linux"
                 and os.uname().machine == "aarch64", "requires a disposable Linux arm64 runner")
+        require(os.getuid() > 0 and os.getgid() > 0, "use an unprivileged runner")
         require(not os.environ.get("DOCKER_HOST") and run("docker", "context", "show").strip() == b"default",
                 "use the VM's local Docker only")
         require(self.name not in run("kind", "get", "clusters").decode().splitlines(), "cluster name conflict")
@@ -165,6 +166,8 @@ class Lab:
         else:
             path = "/mnt/" + name
             run("docker", "exec", node, "mkdir", "-p", path)
+            if name.startswith("data-"):
+                run("docker", "exec", node, "chown", f"{os.getuid()}:{os.getgid()}", path)
             spec["local"] = {"path": path}
             spec["nodeAffinity"] = {"required": {"nodeSelectorTerms": [{"matchExpressions": [
                 {"key": "kubernetes.io/hostname", "operator": "In", "values": [node]}]}]}}
@@ -227,7 +230,10 @@ class Lab:
         print("starting", side, claim, flush=True)
         self.pod(side, self.nodes[0 if side == "writer" else 1], "app", dict(role="app", side=side), "/data", claim,
             envFrom=[dict(secretRef=dict(name="ephemeral"))], env=[dict(name=k, value=v) for k, v in env.items()],
-            securityContext=dict(allowPrivilegeEscalation=False, capabilities={"drop": ["ALL"]}),
+            # Same non-root identity in both layouts. The private bind mount
+            # is 0700 and owned by the runner, as are the fresh local PVs.
+            securityContext=dict(allowPrivilegeEscalation=False, capabilities={"drop": ["ALL"]},
+                                 runAsNonRoot=True, runAsUser=os.getuid(), runAsGroup=os.getgid()),
             readinessProbe=dict(httpGet=dict(path="/health", port=18080), periodSeconds=2, timeoutSeconds=1))
 
     def cut(self, index, clock):
