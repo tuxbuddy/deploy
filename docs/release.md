@@ -8,6 +8,8 @@ TuxBuddy 是**多仓组合交付**：控制面（manage-service）、agent（man
 
 ## 稳定版、候选与现场记录
 
+**2026-12-28 · 暂缓新增分发。** [交付核验与回退条件](panel-readiness.md) 记录本次可用范围。历史重建与候选的服务镜像摘要均未通过原锁。下列命令用于核查原输入。若基础镜像不可取、摘要不符或打包失败，停止并保留记录，不执行安装。不得用新摘要覆盖原锁。
+
 [稳定清单](https://github.com/tuxbuddy/deploy/blob/main/release.yaml) 保留 v1 读取入口，内容与 [release-v0.4.2 发布附件](https://github.com/tuxbuddy/deploy/releases/tag/release-v0.4.2) 逐字节相同。稳定清单记录历史组合，不表示今天可继续分发其中每项制品。历史附件中的 [组件校验表](https://github.com/tuxbuddy/deploy/blob/main/releases/component-artifacts.sha256) 只保存摘要。
 
 [面板候选](https://github.com/tuxbuddy/deploy/blob/main/release.candidate.yaml) 单独编号，限定 Linux/arm64、SQLite、无 AI 单机演练。它是未发布的验证输入。限定组合已完成[单机安装、直升与恢复演练](panel-recovery.md)，其他数据库、架构和生产升级须独立评估。下表中两份 JSON 保存完整提交和 SHA-256。
@@ -27,9 +29,12 @@ TuxBuddy 是**多仓组合交付**：控制面（manage-service）、agent（man
 
 ### 重建与核验
 
+先用 `python3 -B docs/reports/c03/check.py` 在[核验提交](https://github.com/tuxbuddy/deploy/blob/cbbc92b001cfb4fd186023356f8e7cf2d3ea8f52/docs/reports/c03/rebuild.md)复算历史结果。只在干净的演练机上重建，确保没有同名镜像。历史 Alpine 描述符无法直接拉取时，可在构建命令显式加 `--public-base` 核验等价 OCI 来源。`--builder` 可指定独立的 buildx 构建器。两者均保留导出时的原锁检查。诊断导出的新摘要不得用于下列打包命令。
+
 在 deploy 根目录执行。校验只需 Python 3.10 以上。可选的源码核对要求四个管理仓带标签，位于同一父目录。源码摘要按 Git 默认 tar 格式对锁定提交计算，不使用当前检出的文件。构建与导出需要 Docker、BuildKit、Bash、gzip、sha256sum。每个通道使用独立的空目录，从相应仓的 Release 下载 JSON 指定的服务端二进制和控制台归档。
 
 ```bash
+set -eu
 python3 -B scripts/check-release-consistency.py --manifest release.yaml
 python3 -B scripts/check-release-consistency.py
 python3 -B scripts/panel_release.py
