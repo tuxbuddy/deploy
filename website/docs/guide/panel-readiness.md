@@ -2,14 +2,14 @@
 
 **2026-12-28 UTC · 这次没有可新增分发的组合。** 两版服务镜像均未通过原锁检查。对已安装的面板保留原配置、可用镜像和停写备份，不据此升级或自动回退。没有引入新版本号，也没有修改两份锁、兼容配对或部署默认值。
 
-[交付任务 #57](https://github.com/tuxbuddy/deploy/issues/57) · [版本与摘要](release.md) · [镜像复核及复跑](https://github.com/tuxbuddy/deploy/blob/cbbc92b001cfb4fd186023356f8e7cf2d3ea8f52/docs/reports/c03/rebuild.md) · [组织证据 C09](https://github.com/tuxbuddy/TuxBuddy/blob/059fd430f3a836c5a18264997ce76df843a35721/docs/plans/2027/phase-c-p0.md)
+[交付任务 #57](https://github.com/tuxbuddy/deploy/issues/57) · [版本与摘要](release.md) · [镜像复核及复跑](https://github.com/tuxbuddy/deploy/blob/cbbc92b001cfb4fd186023356f8e7cf2d3ea8f52/docs/reports/c03/rebuild.md) · [组织证据 C09](https://github.com/tuxbuddy/TuxBuddy/blob/bc9601f68bbedc834c1cc58d89f632df8a67c899/docs/plans/2027/phase-c-p0.md)
 
 ## 各种部署能交给谁使用
 
 | 部署范围 | 结论 | 已验证的边界 | 再次评估的条件 |
 | --- | --- | --- | --- |
 | 无 AI 单机 | 仅限试点 | 已持有且核验过的 Linux ARM64、Compose、SQLite 隔离副本可复查 A10。缺失原镜像时停止 | 用独立编号重新锁定可复现镜像，补复测、权限和索引修复，同组重做新装、迁移与两种回退 |
-| 集中部署 | 仅限试点 | 专用测试机可重放千节点模拟流量、核对三副本接管。首轮两种数据库各一次 | 修复切换期写入失败与突发超标，验证实际部署的队列和告警接收端，补真实主机清点，换独立负载机复测 |
+| 集中部署 | 仅限试点 | 专用测试机可重放千节点模拟流量、核对三副本接管。两种数据库各两轮，另测失联 | 修复切换期写入失败与突发超标，补领取确认，核验实际告警渠道，补真实主机清点，换独立负载机复测 |
 | 跨节点高可用 | 暂缓 | 独立卷上的文件在对端不可见，停机后须恢复。共用宿主目录不能证明机器失效后可用 | 用目标存储验证跨副本一致、恢复后一致、发布包可读、数据库最坏丢失窗口和稳定流量 |
 | 可选联动 | 暂缓 | 演练只运行管理服务和控制台。新组合不承诺跨产品跳转、自动建议或安全事件采集 | 各项接口、身份、分发依据和实测分别通过后再议。停用时仍能人工诊断和复测 |
 
@@ -26,7 +26,7 @@
 
 [来源及输入记录](https://github.com/tuxbuddy/deploy/blob/cbbc92b001cfb4fd186023356f8e7cf2d3ea8f52/docs/reports/c03/inputs.json) 中 11/11 组源码归档和 8/8 份公开附件摘要相符。历史发布标签没有保存当时的 OCI 摘要。控制台配置摘要两组均相符，服务镜像 0/2。打包在服务镜像检查处拒绝。固定导出时间后，本机和独立 ARM64 作业各两次得到一致的新摘要，仍与旧锁不符。见[四轮构建记录](https://github.com/tuxbuddy/deploy/blob/cbbc92b001cfb4fd186023356f8e7cf2d3ea8f52/docs/reports/c03/rebuilds.json)。不要覆盖旧锁、重打历史标签或分发失败目录。
 
-候选 `agent_control_plane` 与 `control_api` 仍是 HTTP v1，两个 `verified_pairs` 都为空。A10 仅覆盖下列小库路径。C01 和 C02 固定同一个 v0.9.0 服务二进制，各自更换拓扑和数据库，不能拿来补录面板兼容表。v0.9.0 不包含[复测校正](https://github.com/tuxbuddy/manage-service/pull/163)及[上传包索引修复](https://github.com/tuxbuddy/manage-service/pull/171)。源代码上的测试不能替代交付版本复验。
+候选 `agent_control_plane` 与 `control_api` 仍是 HTTP v1，两个 `verified_pairs` 都为空。A10 仅覆盖下列小库路径。C01 与 C02 首轮固定同一个 v0.9.0 服务二进制，各自更换拓扑和数据库，不能拿来补录面板兼容表。v0.9.0 不包含[复测校正](https://github.com/tuxbuddy/manage-service/pull/163)及[上传包索引修复](https://github.com/tuxbuddy/manage-service/pull/171)。源代码上的测试不能替代交付版本复验。
 
 ## 遇到故障如何处理
 
@@ -41,14 +41,22 @@
 ## 再次提交发行评审前
 
 - 按 [A03](https://github.com/tuxbuddy/TuxBuddy/blob/059fd430f3a836c5a18264997ce76df843a35721/docs/LICENSE-AUDIT.md) 核对实际交付字节。分发依据未决的 ai-service、Ark、ku-service 继续排除。面板离线包不加入可选 Agent、插件或额外镜像，另行验证的宿主组合不能自动进入安装范围。
-- [C09 的 12 项门槛](https://github.com/tuxbuddy/TuxBuddy/blob/059fd430f3a836c5a18264997ce76df843a35721/docs/plans/2027/phase-c-p0.md) 中，03 仅在限定模拟范围通过，6 项失败，5 项缺证据。容量、活跃中继开销、审批、发布校验、容灾和模型引用质量均有反例。A09 保持暂停。C04、C07 缺完整归属与授权验证，C05、C08 缺接口评审及可靠的建议证据，C06 缺真实内核、性能及事件接收验证，均不进入本候选。
+- [C09 的 12 项门槛](https://github.com/tuxbuddy/TuxBuddy/blob/bc9601f68bbedc834c1cc58d89f632df8a67c899/docs/plans/2027/phase-c-p0.md) 中，03 仅在单独停主的模拟范围通过，7 项失败，4 项缺证据。容量、活跃中继开销、任务终态、审批、发布校验、容灾和模型引用质量均有反例。A09 保持暂停。C04、C07 缺完整归属与授权验证，C05、C08 缺接口评审及可靠的建议证据，C06 缺真实内核、性能及事件接收验证，均不进入本候选。
 - 下一组需保留可获取的基础镜像描述符、平台、构建器、配置及有序层摘要，验证独立重建、离线安装、签名、SBOM、权限负例和回退。记录构建时的实际提交及运行环境。
 
 ## 如何解读后续验证
 
 [原全链路作业](https://github.com/tuxbuddy/deploy/runs/161752595808) 未能下载服务构建依赖。[服务主线更新](https://github.com/tuxbuddy/manage-service/commit/6411dfe33a8ed7568bcbe71558faecca0a9ba675) 后，[同一交付提交的复跑](https://github.com/tuxbuddy/deploy/runs/161765729008) 通过了源码构建、安装、升级、备份和恢复。它使用了服务源码 6411dfe 和 CI 的升级样例，没有复现上述两个原锁镜像，不能用于批准分发。
 
-[进程接管复测](https://github.com/tuxbuddy/manage-service/issues/118) 和 [工作节点复测](https://github.com/tuxbuddy/deploy/issues/28) 单独记录变更和观测。更换入口、监测方式或服务二进制后，保留首轮数值，按实际测试输入另列结果。
+## 复测后哪些操作仍需暂停
+
+| 复测输入 | 与首轮相比 | 处理建议 |
+| --- | --- | --- |
+| [存活进程轮询与隔离监控](https://github.com/tuxbuddy/manage-service/blob/2e4b1050b84146c77d3d86ba0ecef94cfa5db7d8/docs/reports/c01/observed/README.md) | 停主快照核对 150/150、149/149。两档稳态审计队列均无积压或丢弃告警，但各丢一次遥测。突发最高成功 P99 为 3,871.371、4,377.546 ms | 不扩大容量承诺。MySQL 创建返回 500 时先查原任务是否落库。PostgreSQL 有两个目标在排空后仍未确认，先查节点结果 |
+| [创建、领取和回执失联](https://github.com/tuxbuddy/manage-service/blob/2e4b1050b84146c77d3d86ba0ecef94cfa5db7d8/docs/reports/c01/delivery/README.md) | 两档只补发原回执均能完成。截断领取响应后，约 710 秒首次读到 unknown，重试被拒绝，两次对账仍未确认 | 保留未知状态与审计。不能凭 409 判定已执行，不能凭缺回执判定未执行。禁止盲重试 |
+| [独立构建的索引修复](https://github.com/tuxbuddy/deploy/blob/5dce13c6c5216cd36dc5fe5227ff0e0158c41dbd/docs/reports/c02/retest/README.md) | 按索引读取及核对摘要，独立卷 3/5 个时点成功，共用目录 5/5。写入节点停机后，独立卷对端仍读不到五个对象。两种布局冷恢复仍各只保住 2/3 条已确认任务 | 不能把索引修复当作跨节点同步。新候选重发索引并复核存储与恢复窗口，原交付锁不变 |
+
+[首轮评审](https://github.com/tuxbuddy/TuxBuddy/blob/059fd430f3a836c5a18264997ce76df843a35721/docs/plans/2027/phase-c-p0.md)中门槛 07 缺证据。新增的失联对照表明，两档都不能从已丢失的领取响应确定执行结果，按[复测评审](https://github.com/tuxbuddy/TuxBuddy/blob/bc9601f68bbedc834c1cc58d89f632df8a67c899/docs/plans/2027/phase-c-p0.md#gate-07)记为失败。未发现重复模拟执行。真实主机上的命令和探针残留仍未核验。
 - 重新评估时以 [#57](https://github.com/tuxbuddy/deploy/issues/57)、[进程接管 #118](https://github.com/tuxbuddy/manage-service/issues/118) 和[节点恢复 #28](https://github.com/tuxbuddy/deploy/issues/28) 串起原记录。任一版本、基础层、权限或存储变化都需重审对应范围。
 
 在本次提交的 deploy 根目录复核归档和恢复相关反例。下列命令不触发发布。
