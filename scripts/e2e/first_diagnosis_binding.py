@@ -1,4 +1,4 @@
-"""Match first-diagnosis resources without relying on labels or list order."""
+"""Resolve a replay alert and a specific attempt from their original identities."""
 import json
 import sys
 
@@ -8,56 +8,90 @@ def require(condition, reason):
         raise SystemExit(reason)
 
 
+def valid_id(value):
+    return type(value) is int and value > 0
+
+
 def identity(state, role, row):
     node = state["agents"][role]
-    return (row.get("project_id"), row.get("agent_id"), row.get("resource_id")) == (
-        state["project_id"], node["id"], node["uuid"])
+    return (
+        valid_id(row.get("project_id")) and row["project_id"] == state["project_id"]
+        and valid_id(row.get("agent_id")) and row["agent_id"] == node["id"]
+        and bool(node["uuid"]) and row.get("resource_id") == node["uuid"]
+    )
 
 
 def alert_id(state, role, rows):
     pin = state.get("alert_ids", {}).get(role)
-    hits = [a for a in rows if identity(state, role, a) and a.get("rule_id") == state["rule_id"]
-            and a.get("kind") == state["replay"]["metric_throttle"] and (not pin or a["id"] == pin)]
-    require(len(hits) == 1, f"{role} 缺少唯一的演练告警，请检查规则和已保存的编号")
-    ident = hits[0]["id"]
-    require(type(ident) is int and ident > 0, "invalid alert id")
-    return ident
+    require(pin is None or valid_id(pin), "已登记的告警编号无效")
+    hits = [
+        row for row in rows
+        if identity(state, role, row)
+        and valid_id(row.get("rule_id")) and row["rule_id"] == state["rule_id"]
+        and row.get("kind") == state["replay"]["metric_throttle"]
+        and row.get("source") == "metric"
+        and not row.get("target_label") and not row.get("target_value")
+        and (pin is None or row.get("id") == pin)
+    ]
+    require(len(hits) == 1 and valid_id(hits[0].get("id")), f"{role} 组没有唯一匹配的演示告警，请核对原告警编号和资源")
+    return hits[0]["id"]
 
 
 def task_id(state, role, data):
-    pin = state["verification_task_ids"].get(role)
-    ref = f'alert:{state["alert_ids"][role]}'
-    rows = data["list"] or []
-    require(data["total"] == len(rows), "演示项目任务列表不完整，停止以免重复创建")
-    matches = [t for t in rows if t.get("case_ref") in (ref, f"first-diagnosis:{role}") or
-               (pin and t["id"] == pin)]
-    if not matches and not pin:
-        return None
-    require(len(matches) == 1, f"{role} 的验证编号缺失或不唯一，请核对后继续")
-    t = matches[0]
-    require(type(t["id"]) is int and t["id"] > 0 and (not pin or pin == t["id"]), "invalid task id")
-    require(t.get("case_ref") == ref and identity(state, role, t) and not t.get("diagnosis_task_id"),
-            f"{role} 旧任务未绑定当前告警或节点，保留旧记录，请在独立演练环境复跑")
+    """Verify the whole list before creating a task. Never substitute a later attempt."""
+    pin = state.get("verification_task_ids", {}).get(role)
+    if type(pin) is int and pin == 0:
+        pin = None
+    require(pin is None or valid_id(pin), "已登记的复测编号无效")
+    alert = state["alert_ids"][role]
+    require(valid_id(alert), "原始告警编号无效")
+    ref = f"alert:{alert}"
+    rows = data["list"] if data["list"] is not None else []
+    require(isinstance(rows, list) and type(data["total"]) is int and data["total"] == len(rows),
+            "演示项目任务列表不完整，停止以免重复创建")
+    if pin is not None:
+        matches = [t for t in rows if t.get("id") == pin]
+    else:
+        matches = [t for t in rows if t.get("case_ref") in (ref, f"first-diagnosis:{role}")]
+        if not matches:
+            return None
+    require(len(matches) == 1, f"{role} 组验证编号缺失或不唯一，请检查原任务")
+    task = matches[0]
+    require(valid_id(task.get("id")), "复测编号无效")
+    require(task.get("case_ref") == ref and identity(state, role, task) and not task.get("diagnosis_task_id"),
+            f"{role} 组旧任务未绑定当前告警或节点，请保留原记录，在独立演练项目复跑")
     name = state["replay"]["metric_throttle"]
-    sel = t.get("selectors") or []
-    rules = t.get("thresholds") or []
-    require(len(sel) == 1 and sel[0].get("name") == name and sel[0].get("source") == "metric"
-            and sel[0].get("agg") == "avg" and not sel[0].get("target_label")
-            and not sel[0].get("target_value"), "复测目标或聚合方式不符")
-    require(len(rules) == 1 and rules[0].get("selector") == f"metric:{name}:avg"
+    selectors = task.get("selectors") or []
+    rules = task.get("thresholds") or []
+    require(isinstance(selectors, list) and len(selectors) == 1 and isinstance(selectors[0], dict),
+            "缺少唯一复测指标")
+    sel = selectors[0]
+    require(sel.get("name") == name and sel.get("source") == "metric" and sel.get("agg") == "avg"
+            and not sel.get("target_label") and not sel.get("target_value"), "复测目标或聚合方式不符")
+    require(isinstance(rules, list) and len(rules) == 1 and isinstance(rules[0], dict)
+            and rules[0].get("selector") == f"metric:{name}:avg"
             and rules[0].get("direction") == "decrease" and rules[0].get("min_pct") == 20,
             "复测阈值不符")
-    return t["id"]
+    return task["id"]
+
+
+def main():
+    command, path, group = sys.argv[1:]
+    with open(path, encoding="utf-8") as file:
+        state = json.load(file)
+    payload = json.load(sys.stdin)
+    if command == "alert":
+        print(alert_id(state, group, payload))
+    elif command == "task":
+        print(task_id(state, group, payload["data"]) or "")
+    elif command == "detail":
+        print(task_id(state, group, {"list": [payload["data"]["task"]], "total": 1}) or "")
+    else:
+        raise SystemExit("未知的核对类型")
 
 
 if __name__ == "__main__":
-    command, path, group = sys.argv[1:]
-    with open(path, encoding="utf-8") as f:
-        saved = json.load(f)
-    payload = json.load(sys.stdin)
-    if command == "alert":
-        print(alert_id(saved, group, payload))
-    elif command == "task":
-        print(task_id(saved, group, payload["data"]) or "")
-    else:
-        raise SystemExit("unknown command")
+    try:
+        main()
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        sys.exit(f"演示关联核对失败，{exc}")

@@ -13,6 +13,22 @@
 {{- end -}}
 {{- end -}}
 
+{{/* Explicit existing claims are referenced only. Preserve the default for an old values file. */}}
+{{- define "manage.dataClaim" -}}
+{{- $claim := get .Values.service.storage "restoreClaim" -}}
+{{- if not (kindIs "string" $claim) -}}
+{{- fail "service.storage.restoreClaim must be a PVC name" -}}
+{{- else if eq $claim "" -}}
+{{- printf "%s-data" (include "manage.fullname" .) -}}
+{{- else if eq $claim (printf "%s-data" (include "manage.fullname" .)) -}}
+{{- fail "service.storage.restoreClaim must be different from the original PVC" -}}
+{{- else if or (gt (len $claim) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $claim)) -}}
+{{- fail "service.storage.restoreClaim must be a valid PVC name" -}}
+{{- else -}}
+{{- $claim -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "manage.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

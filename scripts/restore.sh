@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # manage compose 部署一键恢复（backup.sh 的逆操作）。
-# 用法：./scripts/restore.sh <备份目录> [时间戳] [--yes]
+# 用法：./scripts/restore.sh <备份目录> [时间戳] [--yes | --check-only]
 #   备份目录  backup.sh 的输出目录（默认 <仓库根>/backups）
 #   时间戳    缺省自动取目录里最新的 manage-data-*.tgz
+#   --check-only  离线核对备份和批次摘要，不操作容器或数据卷
 #   --yes     跳过交互确认（CI / 脚本化场景必须带，非 tty 无确认直接拒绝）
 #
 # 步骤（与 docs/deploy-docker.md 第 7 节保持单一真相源：文档引用本脚本）：
@@ -16,39 +17,45 @@
 # 校验必须发生在停服务/清卷之前：坏备份不得先把现有数据毁掉再发现救不回来
 # （现网曾有 113MB 损坏件 + 0 字节件混在交付目录，见 issue #13）。
 #
-# 已知取舍：ClickHouse 指标不在备份内，恢复后为空库；agent 会重新上报重建，
-# 重建窗口约等于指标保留时长内的上报频率（见 backup.sh 头注释）。
+# ClickHouse 历史指标需要单独备份与恢复。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # ENV_FILE：技术栈用自定义 env 文件拉起时（如 CI），恢复必须传同一份，
 # 否则 up -d 会把 DB_* 等变量落回 compose 默认值（例如 mysql 变体退回 SQLite）
-COMPOSE="docker compose -f $ROOT/docker/compose.yaml"
-[ -n "${ENV_FILE:-}" ] && COMPOSE="$COMPOSE --env-file $ENV_FILE"
+COMPOSE=(docker compose -f "$ROOT/docker/compose.yaml")
+[ -n "${ENV_FILE:-}" ] && COMPOSE+=(--env-file "$ENV_FILE")
 # COMPOSE_PROJECT / MANAGE_DATA_VOLUME / ENV_FILE：非默认项目名部署（如 CI 隔离
 # 演练）时三个一起传，保证 stop/up 与 mysql 探测都落在同一套栈上
-[ -n "${COMPOSE_PROJECT:-}" ] && COMPOSE="$COMPOSE -p $COMPOSE_PROJECT"
+[ -n "${COMPOSE_PROJECT:-}" ] && COMPOSE+=(-p "$COMPOSE_PROJECT")
 # 卷名与 backup.sh 同规则：<compose 项目名>_manage-data，自定义项目名时传同名变量
 DATA_VOLUME="${MANAGE_DATA_VOLUME:-manage_manage-data}"
 SERVICE_PORT_HOST="${SERVICE_PORT:-18080}"
 
-usage() { echo "用法：$0 <备份目录> [时间戳] [--yes]" >&2; exit 2; }
+usage() { echo "用法：$0 <备份目录> [时间戳] [--yes | --check-only]" >&2; exit 2; }
 
 [ $# -ge 1 ] || usage
 BACKUP_DIR="$1"; shift
 STAMP=""
 YES=0
+CHECK_ONLY=0
 for arg in "$@"; do
     case "$arg" in
         --yes) YES=1 ;;
-        *) STAMP="$arg" ;;
+        --check-only) CHECK_ONLY=1 ;;
+        -*) usage ;;
+        *) [ -z "$STAMP" ] && [[ "$arg" =~ ^[0-9A-Za-z_.-]+$ ]] || usage
+           STAMP="$arg" ;;
     esac
 done
 
 [ -d "$BACKUP_DIR" ] || { echo "备份目录不存在：$BACKUP_DIR" >&2; exit 1; }
 
+[ "$YES" != 1 ] || [ "$CHECK_ONLY" != 1 ] || usage
+BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd)"
+
 # 破坏性操作守卫：非交互必须显式 --yes（放最前，拒绝路径不留任何 stdout 输出）
-if [ "$YES" != 1 ] && [ ! -t 0 ]; then
+if [ "$CHECK_ONLY" != 1 ] && [ "$YES" != 1 ] && [ ! -t 0 ]; then
     echo "非交互环境拒绝执行：覆盖恢复请显式加 --yes" >&2
     exit 1
 fi
@@ -82,6 +89,14 @@ sha256_of() {
         return 1
     fi
 }
+BATCH="$DATA_TGZ.batch.sha256"
+if [ -f "$BATCH" ]; then
+    # 只读取已知文件名。普通的单文件 .sha256 仍可给旧版本做校验。
+    if [ ! -s "$DATA_TGZ.sha256" ] || { [ -n "$MYSQL_DUMP" ] && [ ! -s "$MYSQL_DUMP.sha256" ]; }; then
+        echo "备份校验失败：批次缺少校验文件" >&2
+        exit 1
+    fi
+fi
 if [ -f "$DATA_TGZ.sha256" ]; then
     want="$(awk '{print $1}' "$DATA_TGZ.sha256" 2>/dev/null || true)"
     [ -n "$want" ] || { echo "备份校验失败：$DATA_TGZ.sha256 不可读——未做任何改动" >&2; exit 1; }
@@ -94,12 +109,46 @@ if [ -f "$DATA_TGZ.sha256" ]; then
         exit 1
     fi
 fi
-if ! tar -tzf "$DATA_TGZ" >/dev/null 2>&1; then
+if ! gzip -t "$DATA_TGZ" 2>/dev/null || ! tar -tzf "$DATA_TGZ" >/dev/null 2>&1; then
     echo "备份校验失败：tar -tzf 无法完整列出 ${DATA_TGZ}（备份损坏）——未做任何改动" >&2
     exit 1
 fi
-if [ -n "$MYSQL_DUMP" ] && ! gzip -t "$MYSQL_DUMP" 2>/dev/null; then
-    echo "备份校验失败：mysql dump 非合法 gzip（${MYSQL_DUMP}）——未做任何改动" >&2
+if [ -f "$BACKUP_DIR/mysql-$STAMP.sql.gz.sha256" ]; then
+    want="$(awk '{print $1}' "$BACKUP_DIR/mysql-$STAMP.sql.gz.sha256")"
+    if [ -z "$MYSQL_DUMP" ] || [ -z "$want" ] || ! got="$(sha256_of "$MYSQL_DUMP" | awk '{print $1}')" || [ "$got" != "$want" ]; then
+        echo "备份校验失败：MySQL dump 缺失或 sha256 不匹配，未做任何改动" >&2
+        exit 1
+    fi
+fi
+if [ -n "$MYSQL_DUMP" ] && { ! bytes="$(gzip -dc "$MYSQL_DUMP" 2>/dev/null | wc -c)" || [ "$bytes" -eq 0 ]; }; then
+    echo "备份校验失败：mysql dump 为空或非合法 gzip（${MYSQL_DUMP}）——未做任何改动" >&2
+    exit 1
+fi
+
+if [ -f "$BATCH" ]; then
+    if ! {
+        cat "$DATA_TGZ.sha256"
+        if [ -n "$MYSQL_DUMP" ]; then cat "$MYSQL_DUMP.sha256"; fi
+    } | cmp -s "$BATCH" -; then
+        echo "备份校验失败：批次与文件不匹配，检查是否漏传 MySQL dump 或混用了其他批次" >&2
+        exit 1
+    fi
+fi
+if [ "$CHECK_ONLY" = 1 ]; then
+    echo "离线校验通过，未连接运行环境（时间戳 ${STAMP}）"
+    exit 0
+fi
+# 内建 MySQL 不可用时不得先覆盖数据卷，也不能把部分恢复报告为成功。
+if ! RUNNING="$("${COMPOSE[@]}" --profile mysql ps --quiet --status running mysql)"; then
+    echo "无法确认 MySQL 容器状态，未做任何改动" >&2
+    exit 1
+fi
+if [ -n "$MYSQL_DUMP" ] && [ -z "$RUNNING" ]; then
+    echo "目标 MySQL 未运行，未做任何改动。请先启动对应的内建 MySQL" >&2
+    exit 1
+fi
+if [ -n "$RUNNING" ] && [ -z "$MYSQL_DUMP" ]; then
+    echo "发现运行中的内建 MySQL，备份缺少 MySQL dump，未做任何改动" >&2
     exit 1
 fi
 
@@ -126,30 +175,23 @@ wait_healthy() {
 }
 
 echo "==> 停 manage-service"
-$COMPOSE stop manage-service
+"${COMPOSE[@]}" stop manage-service
 
 echo "==> 还原 $DATA_VOLUME 卷"
-docker run --rm -v "$DATA_VOLUME":/data -v "$BACKUP_DIR":/backup:ro alpine \
-    sh -c "rm -rf /data/* && tar xzf '/backup/$(basename "$DATA_TGZ")' -C /data"
+docker run --rm --network none -v "$DATA_VOLUME":/data -v "$BACKUP_DIR":/backup:ro "${VOLUME_TOOL_IMAGE:-alpine}" \
+    sh -ec 'test -r "$1"; cd /data; rm -rf -- ./*; tar xzf "$1"' sh "/backup/$(basename "$DATA_TGZ")"
 
 if [ -n "$MYSQL_DUMP" ]; then
-    RUNNING="$($COMPOSE ps --quiet --status running mysql 2>/dev/null || true)"
-    if [ -n "$RUNNING" ]; then
-        echo "==> 还原 MySQL（重建 manage 库后导入 dump）"
-        # 两步分开：先重建库再导 dump。合并成一条管道时第一条 mysql -e 可能
-        # 提前吞掉 stdin 缓冲，dump 会被截断。变量由容器内 sh 展开，主机侧不展开；
-        # 单引号必须保留（SC2016 有意为之），禁用注解紧邻命令行以兼容旧版 shellcheck
-        # shellcheck disable=SC2016
-        $COMPOSE exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS manage; CREATE DATABASE manage;"'
-        # shellcheck disable=SC2016
-        gunzip -c "$MYSQL_DUMP" | $COMPOSE exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" manage'
-    else
-        echo "==> 跳过 MySQL 还原（mysql 容器未运行）；dump 保留在 $MYSQL_DUMP" >&2
-    fi
+    echo "==> 还原 MySQL（重建 manage 库后导入 dump）"
+    # 重建和导入分开，防止 mysql -e 提前读取 stdin 导致 dump 截断。
+    # shellcheck disable=SC2016
+    "${COMPOSE[@]}" --profile mysql exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot -e "DROP DATABASE IF EXISTS manage; CREATE DATABASE manage;"'
+    # shellcheck disable=SC2016
+    gunzip -c "$MYSQL_DUMP" | "${COMPOSE[@]}" --profile mysql exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot manage'
 fi
 
 echo "==> 重新拉起"
-$COMPOSE up -d
+"${COMPOSE[@]}" up -d
 wait_healthy
 
 echo "恢复完成（时间戳 ${STAMP}）"

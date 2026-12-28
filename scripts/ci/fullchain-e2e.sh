@@ -175,15 +175,15 @@ $C exec manage-service cat /e2e-upgrade-marker >/dev/null 2>&1 \
     && ok "新镜像容器已接管（标记文件在场）" || fail "容器未用新镜像重建"
 if agent_heartbeat "$AGENT_ID" "$AGENT_TOKEN"; then ok "升级后 agent 数据仍在"; else fail "升级后 agent 心跳失败"; fi
 
-echo "== 5. 备份 =="
-COMPOSE_PROJECT="$E2E_PROJECT" MANAGE_DATA_VOLUME="$VOLUME_NAME" \
+echo "== 5. 停写备份 =="
+$C stop manage-service >/dev/null
+ENV_FILE="$DOCKER_DIR/.env.e2e" COMPOSE_PROJECT="$E2E_PROJECT" MANAGE_DATA_VOLUME="$VOLUME_NAME" \
     bash "$ROOT/scripts/backup.sh" "$WORK/backups" \
     || { fail "backup.sh 失败"; die "无法继续"; }
 ls "$WORK/backups"/manage-data-*.tgz >/dev/null 2>&1 \
     && ok "卷备份产物在场" || fail "缺 manage-data tgz"
 
 echo "== 6. 破坏性变更（清空数据卷）=="
-$C stop manage-service >/dev/null
 docker run --rm -v "$VOLUME_NAME":/data alpine sh -c 'rm -rf /data/*'
 if [ "$FULLCHAIN_MYSQL" = 1 ]; then
     # DROP 后必须 CREATE：MYSQL_DATABASE 只在 mysql 数据目录首次初始化时生效，

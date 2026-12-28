@@ -100,32 +100,68 @@ docker compose up -d          # 滚动重建；数据库 schema 启动时自动�
 
 ## 7. 备份与恢复
 
-以下命令在 `deploy` 仓库根目录执行。备份、手工归档与恢复是独立操作。恢复会覆盖目标数据，仅在确认目标和备份后执行。
+### SQLite 升级前备份
+
+在 `deploy` 根目录执行。以下示例为默认单副本栈。先进入维护状态，确认没有其他进程正在写卷。先保存与备份对应的前后端镜像摘要、部署文件与密钥，核对 `/data` 实际使用的卷名。使用自定义项目名、覆盖文件或环境文件时始终携带同一套参数。备份含账号和其他敏感数据，限制目录权限，并另存可信摘要和异机副本。
 
 ```bash
-# 一键备份（manage-data 卷整体 + mysql profile 运行中时追加 mysqldump）
-./scripts/backup.sh              # 产物在 <仓库根>/backups/
-
-# 或手工备份（SQLite + 发布树 + 物料）；compose 项目名固定为 manage（docker/compose.yaml 的 name: 字段）
-docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
-    tar czf /backup/manage-data-$(date +%F).tgz -C /data .
-# 手工备份也要写后校验：损坏/混入杂讯时删掉重来，别交付坏件（issue #13）
-tar -tzf manage-data-$(date +%F).tgz >/dev/null \
-    || { rm -f manage-data-$(date +%F).tgz; echo "备份校验失败，已删除半成品" >&2; }
-
-# 一键恢复：停服务 → 还原卷 → （有 mysql dump 时）重建库导入 → 拉起并等 /health
-# 非交互环境（CI / 脚本）必须带 --yes；交互执行会先确认
-./scripts/restore.sh backups/                # 缺省取目录里最新的 manage-data-*.tgz
-./scripts/restore.sh backups/ <时间戳> --yes
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+echo "备份工作目录 $work"
+export VOLUME_TOOL_IMAGE="${VOLUME_TOOL_IMAGE:?请指定已验证的工具镜像}"
+app=$(docker compose -f docker/compose.yaml ps -q manage-service)
+MANAGE_DATA_VOLUME=$(docker inspect "$app" \
+  --format '{{ range .Mounts }}{{ if eq .Destination "/data" }}{{.Name}}{{ end }}{{ end }}')
+: "${MANAGE_DATA_VOLUME:?先核对实际的 /data 命名卷}"
+export MANAGE_DATA_VOLUME
+docker compose -f docker/compose.yaml stop manage-frontend manage-service
+archive=$(./scripts/backup.sh "$work")
+./scripts/restore.sh "$work" --check-only
+python3 scripts/prepare_sqlite_restore.py "$archive" \
+  --sha256 "$(awk '{print $1}' "$archive.sha256")" --output "$work/prepared"
 ```
 
-恢复步骤以 [scripts/restore.sh](../scripts/restore.sh) 为单一真相源，本文档不再复制手工步骤（避免文档与脚本漂移）；备份 → 破坏 → 恢复 → 存活校验的完整链路由 `scripts/ci/fullchain-e2e.sh` 在 CI 持续验证。
+对照 `prepared/report.json` 与维护窗口前的关键表行数。校验通过后，按升级计划继续。原始归档、SQL（如有）、每个文件的 `.sha256` 与整批的 `.tgz.batch.sha256` 一同转存到受限位置。恢复前对照独立保存的可信摘要，并在异机重跑离线校验。勿仅保留本机临时目录。
+
+### SQLite 新卷试恢复与回退
+
+通过[离线检查](../scripts/prepare_sqlite_restore.py)读取可信的停写备份，合入 WAL 中的已提交事务并检查 SQLite 完整性。下面的步骤使用上面已验证的 `work` 目录，把独立副本写入另一个空卷。选择含 `sh`、`sha256sum` 和 `tar` 的工具镜像并锁定摘要。
+
+```bash
+set -euo pipefail
+: "${work:?请指定备份工作目录}"
+: "${VOLUME_TOOL_IMAGE:?请指定已验证的工具镜像}"
+seal=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["seal_sha256"])' "$work/prepared/report.json")
+MANAGE_RESTORED_VOLUME=$(docker volume create)
+export MANAGE_RESTORED_VOLUME
+echo "恢复副本 $MANAGE_RESTORED_VOLUME"
+docker run --rm --network none -v "$work/prepared":/load:ro \
+  -v "$PWD/scripts/stage-sqlite-volume.sh":/stage.sh:ro \
+  -v "$MANAGE_RESTORED_VOLUME":/data "$VOLUME_TOOL_IMAGE" \
+  sh /stage.sh /load /data "$seal"
+docker compose -f docker/compose.yaml -f docker/compose.restore.yaml config --quiet
+```
+
+[写入脚本](../scripts/stage-sqlite-volume.sh)检查传输摘要和空卷，解包后逐文件核验。任何一步失败时保留原卷，不切换。先在隔离环境试恢复，避免触发正式通知。实际回退前停止所有写入并保存升级后数据。核实回退用的 `recovery-images.yaml` 指向与快照匹配的镜像，保留原环境文件与密钥。使用支持 `skip` 的版本时可以这样切换。
+
+```bash
+MIGRATION_MODE=skip docker compose -f docker/compose.yaml \
+  -f docker/compose.restore.yaml -f recovery-images.yaml up -d --no-build
+```
+
+恢复后把 `MANAGE_RESTORED_VOLUME`、`MIGRATION_MODE` 和覆盖文件列表固化到这套部署的配置。下次备份使用实际挂载的卷。核对登录、旧证据、复测和 Agent 之后再开放流量。保留原卷并独立处理快照后新增的记录。Edge 部署同时保留原有覆盖文件和 `console` 档位。
+
+### 原地恢复和其他数据库
+
+[scripts/restore.sh](../scripts/restore.sh) 执行覆盖式恢复。此操作会清空现有卷，并在同时提供 MySQL dump 且内建 MySQL 正在运行时重建 `manage` 库。它用于已经独立留存原数据、核对过恢复目标的场景。交互执行时确认目标，非交互仅在明确授权覆盖时传 `--yes`。涉及 MySQL 和 PostgreSQL 时，先做[一致性备份和独立试恢复](incident-duty.md)，不得将 SQLite 卷校验作为 SQL 主库的恢复证明。
 
 已知取舍：
 
-- **备份产物自带写后校验**：backup.sh 先写 `.partial` 临时名，`tar -tzf`（dump 用 `gzip -t`）通过才改名为最终产物并写 `.sha256` 旁车，失败删半成品非零退出；restore.sh 在停服务/清卷**之前**核对旁车与结构，坏备份不会先毁掉现有数据（issue #13）。
-- **ClickHouse 指标不在备份内**：指标可由 agent 重新上报重建，恢复后指标为空，重建时长 ≈ 各 agent 的常规上报周期（分钟级）；确需即时补齐按 `clickhouse-backup` 流程另行处理，不在脚本范围内。
-- **MySQL 只备份 `manage` 库**（mysqldump 单库）；恢复时 restore.sh 先重建库再导入 dump，mysql 容器未运行时跳过并保留 dump 待手工处理。
+- `backup.sh` 验证卷归档和非空 MySQL 导出，再写单文件与整批摘要，最后发布 `manage-data-*.tgz`。Compose 探测失败或已有内建 MySQL 容器停止时会退出。备份内建 MySQL 前停止应用写入，保持 MySQL 运行。
+- `./scripts/restore.sh 备份目录 时间戳 --check-only` 只做离线核对。省略时间戳时选最近归档。新批次即使同时丢失 SQL 和对应摘要也能检出。旧批次没有整批摘要时仍核对已有摘要和压缩结构，需另行核对文件清单。离线校验无法替代独立实例的试恢复。
+- **ClickHouse 指标需单独备份。** 重新上报只会产生新样本，不能保证重建历史指标。
+- **MySQL 只备份 `manage` 库**（mysqldump 单库）；恢复时 restore.sh 先重建库再导入 dump，发现 dump 但对应的内建 MySQL 未运行，或内建 MySQL 正在运行但备份缺失 dump 时，会在停服务前退出。外接数据库需独立安排一致性备份与试恢复。
 - 全链路（含升级）E2E 覆盖范围见 `scripts/ci/fullchain-e2e.sh` 头注释；Kubernetes 部署的备份恢复见 [deploy-k8s.md](deploy-k8s.md) 第 7 节。
 
 ## 8. eBPF 观测档（--profile observability）

@@ -217,10 +217,24 @@ jobs:
           set -euo pipefail
           V="--set secrets.authJwtSecret=j --set secrets.adminInitialPassword=p --set secrets.agentRegisterToken=t"
           helm template manage k8s/manage $V > /tmp/base.yaml
+          grep -Fq 'claimName: "manage-data"' /tmp/base.yaml
+          grep -Fq 'helm.sh/resource-policy: keep' /tmp/base.yaml
+          helm template manage k8s/manage $V \
+            --set-string service.storage.restoreClaim=restore.duty-1 > /tmp/restored.yaml
+          grep -Fq 'claimName: "restore.duty-1"' /tmp/restored.yaml
+          test "$(grep -c '^kind: PersistentVolumeClaim' /tmp/restored.yaml)" -eq 1
+          grep -Fq 'name: manage-data' /tmp/restored.yaml
+          grep -Fq 'helm.sh/resource-policy: keep' /tmp/restored.yaml
+          if helm template manage k8s/manage $V --set-string service.storage.restoreClaim=manage-data >/dev/null 2>&1; then exit 1; fi
+          if helm template manage k8s/manage $V --set-string service.storage.restoreClaim=bad/claim >/dev/null 2>&1; then exit 1; fi
           helm template manage k8s/manage $V \
             --set mysql.enabled=true --set secrets.mysqlRootPassword=x \
             --set clickhouse.enabled=true > /tmp/full.yaml
           helm template manage k8s/manage --set existingSecret=s > /tmp/ext.yaml
+          helm template manage k8s/manage --set existingSecret=s \
+            --set-string service.extraEnv.ALERT_CONSOLE_ORIGIN=https://manage.example.invalid > /tmp/duty.yaml
+          test "$(grep -c 'ALERT_CONSOLE_ORIGIN' /tmp/duty.yaml)" -eq 1
+          test "$(grep -c 'https://manage.example.invalid' /tmp/duty.yaml)" -eq 1
           if grep -q 'name: ARK_' /tmp/base.yaml; then
             echo 'Unexpected Ark configuration in base chart' >&2
             exit 1
@@ -332,6 +346,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: 检查值班开关的默认值和服务范围
+        run: python3 scripts/ci/check-duty-compose.py
       - name: docker compose config（默认 + mysql + clickhouse + observability profile）
         run: |
           cd docker

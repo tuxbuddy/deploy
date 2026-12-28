@@ -5,7 +5,7 @@
 # 内容：
 #   1. manage-data 卷（SQLite + 物料 + 发布树）整体打包
 #   2. mysql profile 运行中时追加 mysqldump
-#   3. ClickHouse 指标不备份（可由 agent 重新上报重建）
+#   3. ClickHouse 指标需要独立备份，重新上报仅产生新样本
 #
 # 产物纪律（issue #13：备份只写不验，现网 113MB 产物混入 218 字节 ls 输出后
 # tar -xzf 直接失败，且 0 字节件照样留在交付目录）：
@@ -22,16 +22,24 @@
 #
 # 恢复用 scripts/restore.sh（文档说明见 docs/deploy-docker.md 第 7 节）。
 set -euo pipefail
+umask 077
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-COMPOSE="docker compose -f $ROOT/docker/compose.yaml"
+COMPOSE=(docker compose -f "$ROOT/docker/compose.yaml")
+[ -n "${ENV_FILE:-}" ] && COMPOSE+=(--env-file "$ENV_FILE")
 # 卷名 = <compose 项目名>_manage-data；默认项目名固定 manage（compose.yaml 的 name:）。
 # 自定义项目名（-p）部署时传 COMPOSE_PROJECT=<项目名> MANAGE_DATA_VOLUME=<项目名>_manage-data
-[ -n "${COMPOSE_PROJECT:-}" ] && COMPOSE="$COMPOSE -p $COMPOSE_PROJECT"
+[ -n "${COMPOSE_PROJECT:-}" ] && COMPOSE+=(-p "$COMPOSE_PROJECT")
 DATA_VOLUME="${MANAGE_DATA_VOLUME:-manage_manage-data}"
 OUT="${1:-$ROOT/backups}"
 STAMP="$(date +%F-%H%M%S)"
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+# Docker -v 会自动创建不存在的卷。卷名拼错时不要生成貌似有效的空备份。
+docker volume inspect "$DATA_VOLUME" >/dev/null || {
+    echo "备份源卷不存在或无法读取：$DATA_VOLUME" >&2
+    exit 1
+}
 
 # 进度/统计一律 stderr：stdout 只留最终归档路径一行（stdout 纪律）
 log() { echo "$*" >&2; }
@@ -56,12 +64,32 @@ FINAL_SQL="$OUT/mysql-$STAMP.sql.gz"
 TMP_SQL="$OUT/.mysql-$STAMP.sql.gz.partial"
 # 半成品清理：任何失败路径（含 set -e 中断）都不得留 .partial 及其旁车半成品；
 # 改名之后临时名已不存在，rm -f 幂等
-trap 'rm -f "$TMP_TGZ" "$TMP_TGZ.sha256" "$TMP_SQL" "$TMP_SQL.sha256"' EXIT
+lock="$OUT/.manage-$STAMP.lock"
+mkdir "$lock" || { echo "相同时间戳的备份正在写入" >&2; exit 1; }
+trap 'rm -f "$TMP_TGZ" "$TMP_TGZ.sha256" "$TMP_TGZ.batch.sha256" "$TMP_SQL" "$TMP_SQL.sha256"; rmdir "$lock"' EXIT
+for target in "$FINAL_TGZ" "$FINAL_TGZ.sha256" "$FINAL_TGZ.batch.sha256" "$FINAL_SQL" "$FINAL_SQL.sha256"; do
+    [ ! -e "$target" ] || { echo "备份已存在，不覆盖 $target" >&2; exit 1; }
+done
+
+# 必须区分“未启用 MySQL”和 Compose 本身无法解析或连接。
+if ! RUNNING="$("${COMPOSE[@]}" --profile mysql ps --quiet --status running mysql)"; then
+    echo "无法确认 MySQL 容器状态，请核对 ENV_FILE、COMPOSE_PROJECT 与 Docker 上下文" >&2
+    exit 1
+fi
+
+if ! ALL_MYSQL="$("${COMPOSE[@]}" --profile mysql ps -aq mysql)"; then
+    echo "无法确认 MySQL 容器状态" >&2
+    exit 1
+fi
+if [ -z "$RUNNING" ] && [ -n "$ALL_MYSQL" ]; then
+    echo "内建 MySQL 已停止，无法生成完整备份。请先启动原库" >&2
+    exit 1
+fi
 
 log "==> 备份 $DATA_VOLUME 卷"
 # 归档在容器内直接写挂载目录的 .partial 临时名——字节流不经宿主机 stdout 重定向，
 # 宿主侧任何杂讯（ls/echo 等）都进不了归档（issue #13 的损坏形态）
-docker run --rm -v "$DATA_VOLUME":/data:ro -v "$OUT":/backup alpine \
+docker run --rm --network none -v "$DATA_VOLUME":/data:ro -v "$OUT":/backup "${VOLUME_TOOL_IMAGE:-alpine}" \
     tar czf "/backup/$(basename "$TMP_TGZ")" -C /data .
 
 # 写后校验（issue #13 判据）：空件与结构损坏都在改名之前现形
@@ -69,32 +97,38 @@ if [ ! -s "$TMP_TGZ" ]; then
     echo "备份校验失败：${FINAL_TGZ} 为空（半成品已清理，未生成最终产物）" >&2
     exit 1
 fi
-if ! tar -tzf "$TMP_TGZ" >/dev/null 2>&1; then
+if ! gzip -t "$TMP_TGZ" 2>/dev/null || ! tar -tzf "$TMP_TGZ" >/dev/null 2>&1; then
     echo "备份校验失败：tar -tzf 无法完整列出 ${FINAL_TGZ}（产物损坏，半成品已清理）" >&2
     exit 1
 fi
 # .sha256 旁车先算后发：standalone 命令失败会被 set -e 拦下（&& 形态不会），
 # 算不出就不发最终产物；restore.sh 解包前核对旁车
-sha256_of "$TMP_TGZ" > "$TMP_TGZ.sha256"
-mv -f "$TMP_TGZ" "$FINAL_TGZ"           # 校验通过才原子改名到最终路径
-mv -f "$TMP_TGZ.sha256" "$FINAL_TGZ.sha256"
-
-RUNNING="$($COMPOSE ps --quiet --status running mysql 2>/dev/null || true)"
+sha256_of "$TMP_TGZ" | awk -v name="$(basename "$FINAL_TGZ")" '{print $1 "  " name}' > "$TMP_TGZ.sha256"
+cp "$TMP_TGZ.sha256" "$TMP_TGZ.batch.sha256"
 if [ -n "$RUNNING" ]; then
     log "==> 备份 MySQL"
     # 变量由容器内 sh 展开，主机侧不展开
     # shellcheck disable=SC2016
-    $COMPOSE exec -T mysql sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --databases manage' \
-        | gzip > "$TMP_SQL"
-    if ! gzip -t "$TMP_SQL" 2>/dev/null; then
-        echo "备份校验失败：mysql dump 非合法 gzip（${FINAL_SQL}，半成品已清理）" >&2
+    if ! "${COMPOSE[@]}" --profile mysql exec -T mysql sh -c \
+        'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump -uroot --single-transaction --quick --routines --events --triggers --hex-blob --databases manage' \
+        | gzip > "$TMP_SQL"; then
+        echo "MySQL 导出失败，未发布本轮备份" >&2
         exit 1
     fi
-    sha256_of "$TMP_SQL" > "$TMP_SQL.sha256"
+    if ! bytes="$(gzip -dc "$TMP_SQL" 2>/dev/null | wc -c)" || [ "$bytes" -eq 0 ]; then
+        echo "备份校验失败：mysql dump 为空或非合法 gzip（${FINAL_SQL}，半成品已清理）" >&2
+        exit 1
+    fi
+    sha256_of "$TMP_SQL" | awk -v name="$(basename "$FINAL_SQL")" '{print $1 "  " name}' > "$TMP_SQL.sha256"
+    cat "$TMP_SQL.sha256" >> "$TMP_TGZ.batch.sha256"
     mv -f "$TMP_SQL" "$FINAL_SQL"
     mv -f "$TMP_SQL.sha256" "$FINAL_SQL.sha256"
 fi
 
+# restore.sh 用 manage-data-*.tgz 选择最新可恢复批次，最后再发布该文件。
+mv -f "$TMP_TGZ.batch.sha256" "$FINAL_TGZ.batch.sha256"
+mv -f "$TMP_TGZ.sha256" "$FINAL_TGZ.sha256"
+mv -f "$TMP_TGZ" "$FINAL_TGZ"
 log "完成："
 for f in "$FINAL_TGZ" "$FINAL_SQL"; do
     # 显式 if：缺 mysql 备份时不能因 set -e 中断（备份 tar 已成功）

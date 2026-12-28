@@ -15,7 +15,7 @@ class Binding(unittest.TestCase):
             "alert_ids": {"A": 4}, "verification_task_ids": {},
         }
         node = {"agent_id": 2, "resource_id": "origin", "project_id": 1}
-        self.alert = dict(node, rule_id=3, id=4, kind="throttle")
+        self.alert = dict(node, rule_id=3, id=4, kind="throttle", source="metric")
         self.task = dict(node, id=7, case_ref="alert:4",
                          selectors=[{"source": "metric", "name": "throttle", "agg": "avg"}],
                          thresholds=[{"selector": "metric:throttle:avg",

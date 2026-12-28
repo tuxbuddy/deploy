@@ -245,7 +245,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: {{ include "manage.fullname" . }}-data
+            claimName: {{ include "manage.dataClaim" . | quote }}
         - name: config
           configMap:
             name: {{ include "manage.fullname" . }}-config
