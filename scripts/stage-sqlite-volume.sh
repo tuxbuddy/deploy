@@ -4,7 +4,8 @@ set -eu
 unset CDPATH
 fail() { echo "$1" >&2; exit 1; }
 [ "$#" = 3 ] || fail "usage: sh stage-sqlite-volume.sh PREPARED_DIR NEW_MOUNT EXPECTED_SEAL_SHA256"
-[ -d "$1" ] && [ -d "$2" ] || fail "missing transfer or target directory"
+[ -d "$1" ] || fail "missing transfer or target directory"
+[ -d "$2" ] || fail "missing transfer or target directory"
 src=$(cd -P "$1" && pwd)
 dst=$(cd -P "$2" && pwd)
 case "$dst" in /|"") fail "invalid target" ;; esac
@@ -27,14 +28,15 @@ tar tzf volume.tgz >/dev/null
 ls -A "$dst" >/dev/null
 for entry in "$dst"/* "$dst"/.[!.]* "$dst"/..?*; do
     if [ -L "$entry" ] || [ -e "$entry" ]; then
-        [ "$entry" = "$dst/lost+found" ] && [ -d "$entry" ] && [ ! -L "$entry" ] \
-            || fail "refusing to overlay a non-empty mount"
+        if [ "$entry" != "$dst/lost+found" ] || [ ! -d "$entry" ] || [ -L "$entry" ]; then
+            fail "refusing to overlay a non-empty mount"
+        fi
         contents=$(ls -A "$entry")
         [ -z "$contents" ] || fail "found recovered files on the target"
     fi
 done
 tar xzf volume.tgz -C "$dst"
 cd "$dst"
-[ -f app.db ] && [ ! -L app.db ] || fail "missing restored database"
+if [ ! -f app.db ] || [ -L app.db ]; then fail "missing restored database"; fi
 checksum -c "$src/files.sha256" >/dev/null
 echo "OK"

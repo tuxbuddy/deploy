@@ -60,6 +60,7 @@ jobs:
           python3 -B scripts/check-release-consistency.py
           python3 -B scripts/panel_release.py
           python3 -B scripts/ci/test_panel_release.py
+          python3 -B scripts/ci/test_panel_review.py
 
   # service-dist 默认配置防漂移（issue #48）：Dockerfile.service 把
   # service-dist/configs/ COPY 进镜像 /app/etc，未挂载 CONFIG_PATH 的运行

@@ -41,6 +41,23 @@ class PanelRelease(unittest.TestCase):
         self.assertNotEqual(locks["stable"]["tag"], locks["candidate"]["tag"])
         self.assertIsNone(locks["stable"]["upstream"]["published_oci_digest"])
 
+    def test_public_oci_representation_matches_both_locks(self):
+        for lock in panel.check(self.root).values():
+            old = lock["components"]["manage-service"]["base"]
+            self.assertEqual(panel.public_service_base(old, self.root), "alpine:3.25.1@sha256:" + panel.ALPINE_OCI)
+            for bad in ("alpine:3.25.1@sha256:" + "0" * 64, old.replace("3.25.1", "latest")):
+                with self.assertRaisesRegex(ValueError, "reproduce locked Docker"):
+                    panel.public_service_base(bad, self.root)
+
+    def test_reject_altered_public_descriptor(self):
+        path = self.root / "releases/alpine-3.25.1-arm64.oci.json"
+        old = panel.check(self.root)["candidate"]["components"]["manage-service"]["base"]
+        data = json.loads(path.read_bytes())
+        data["layers"][0]["size"] += 1
+        path.write_text(json.dumps(data, indent=2))
+        with self.assertRaisesRegex(ValueError, "unrecognized OCI"):
+            panel.public_service_base(old, self.root)
+
     def test_reusing_stable_id(self):
         manifest = self.root / "release.candidate.yaml"
         original = json.loads((self.root / "releases/candidate.json").read_text())

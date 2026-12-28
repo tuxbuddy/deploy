@@ -17,6 +17,7 @@ STABLE = "0.4.2"
 STABLE_LOCK = "b1e8bd2dab56ae231f280b5199baad8d99d2404f441f5fd66c05c01eb3c566a0"
 MANIFEST = "75b49f19958949f191cfe62f4be0f09a874e3a3526de5a0792d1292dd1bedbc2"
 INVENTORY = "c4b42531aecc673349f16becb3d19e0668b59a4d96d8e8f6f099225ce4ed3ded"
+ALPINE_OCI = "b5ac4df5e99669dffdfe70f57cf3002dc86c84de66424814811c8c035428ed4a"
 
 
 def require(ok, message):
@@ -45,6 +46,31 @@ def unique(pairs):
     obj = dict(pairs)
     require(len(obj) == len(pairs), "duplicate lock key")
     return obj
+
+
+def public_service_base(locked, root=ROOT):
+    """Resolve only the exact historical Alpine Docker v2 descriptor as an OCI manifest.
+
+    Both descriptors bind the same config bytes and ordered compressed layers.
+    Retain the original lock and the independent final image and layer checks.
+    """
+    raw = (root / "releases/alpine-3.25.1-arm64.oci.json").read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == ALPINE_OCI, "unrecognized OCI manifest")
+    manifest = json.loads(raw, object_pairs_hook=unique)
+    require(manifest["schemaVersion"] == 2 and manifest["mediaType"] == "application/vnd.oci.image.manifest.v1+json",
+            "unexpected OCI schema")
+
+    def convert(entry, source_type, target_type):
+        require(entry["mediaType"] == "application/vnd.oci.image." + source_type, "unexpected media type")
+        return dict(mediaType="application/vnd.docker." + target_type, digest=entry["digest"], size=entry["size"])
+
+    docker = dict(schemaVersion=2, mediaType="application/vnd.docker.distribution.manifest.v2+json",
+                  config=convert(manifest["config"], "config.v1+json", "container.image.v1+json"),
+                  layers=[convert(layer, "layer.v1.tar+gzip", "image.rootfs.diff.tar.gzip")
+                          for layer in manifest["layers"]])
+    old = hashlib.sha256(json.dumps(docker, separators=(",", ":")).encode()).hexdigest()
+    require(locked == "alpine:3.25.1@sha256:" + old, "OCI descriptor does not reproduce locked Docker manifest")
+    return "alpine:3.25.1@sha256:" + ALPINE_OCI
 
 
 def check_source(repo, item, sources):

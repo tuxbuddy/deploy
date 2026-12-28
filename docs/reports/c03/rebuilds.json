@@ -1,0 +1,127 @@
+{
+  "stable": {
+    "registry": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52295289393/job/161728506515",
+      "head": "3ea7b04c7df2eaf399ff156da89daced58138f6d",
+      "error": "docker.io/library/alpine:3.25.1@sha256:e9828e4aeabb69c33cfc1dca9622e8996b9a3de0d7d31d7914d9e6637ad2e549: not found"
+    },
+    "default": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52296055583/job/161731030058",
+      "head": "8a8334538bcb70a3e2457e1ce23a74b9d25967c2",
+      "service": "b6df1d7e0f6a5bf9c7df7318ed72a279727fd2816d5dad0b286f8c0a8300901d",
+      "console": "03f9ab048816683b5f1689a7336aac20b1d1bf12ce6273588fbcd665fb69e466",
+      "error": "panel release: image config drift: local/tuxbuddy/manage-service:0.4.2-replay.1"
+    },
+    "pinned": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52296576467/job/161732764106",
+      "head": "6a17fccfdd0c49c2df22ee7f68c24eda4c1c2ba7",
+      "service": "c131419f2bdc0c1856992a5fd71ccf9a5ee9d33675325591d40720ac84add4d6",
+      "console": "03f9ab048816683b5f1689a7336aac20b1d1bf12ce6273588fbcd665fb69e466",
+      "error": "panel release: image config drift: local/tuxbuddy/manage-service:0.4.2-replay.1",
+      "service_diff_ids": [
+        "sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0",
+        "sha256:8b6da3bd28008659e694315022ffb9c31aa31b5840b77e8f6197872538b9473a",
+        "sha256:0010ee9f1ef9f0bbe5de5bee84c4beb3ec634277af3da9d396bac250270b7c87"
+      ]
+    },
+    "diagnostic": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52299700784/job/161743238697",
+      "head": "f789ef6b6768aa541e67e8ad97cfe5f2ca66f138",
+      "output": {
+        "channel": "stable",
+        "diagnostic_only": true,
+        "locked_config_sha256": "8404af521ea4f6fadb4e6f2856d022c29a2cd0360008d4a66e1db8057fc72eae",
+        "matches_lock": false,
+        "samples": [
+          {
+            "config_sha256": "f3b1f379c3baada174ec0931f46580b89a0a7b8fce6914db43bf542b206cacec",
+            "diff_ids": [
+              "sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0",
+              "sha256:8b6da3bd28008659e694315022ffb9c31aa31b5840b77e8f6197872538b9473a",
+              "sha256:fcccdc67e42b4738ac5a9b0d38b470389726bbf241146ead0d41ab76dc7e8c02"
+            ],
+            "server_sha256": "0239e017af96f7f574afea354296638575dc68b9db612438c3bfed4cdafbdadb"
+          },
+          {
+            "config_sha256": "f3b1f379c3baada174ec0931f46580b89a0a7b8fce6914db43bf542b206cacec",
+            "diff_ids": [
+              "sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0",
+              "sha256:8b6da3bd28008659e694315022ffb9c31aa31b5840b77e8f6197872538b9473a",
+              "sha256:fcccdc67e42b4738ac5a9b0d38b470389726bbf241146ead0d41ab76dc7e8c02"
+            ],
+            "server_sha256": "0239e017af96f7f574afea354296638575dc68b9db612438c3bfed4cdafbdadb"
+          }
+        ]
+      }
+    },
+    "local_config_sha256": [
+      "f3b1f379c3baada174ec0931f46580b89a0a7b8fce6914db43bf542b206cacec",
+      "f3b1f379c3baada174ec0931f46580b89a0a7b8fce6914db43bf542b206cacec"
+    ]
+  },
+  "candidate": {
+    "registry": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52295289393/job/161728507184",
+      "head": "3ea7b04c7df2eaf399ff156da89daced58138f6d",
+      "error": "docker.io/library/alpine:3.25.1@sha256:e9828e4aeabb69c33cfc1dca9622e8996b9a3de0d7d31d7914d9e6637ad2e549: not found"
+    },
+    "default": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52296055583/job/161731030492",
+      "head": "8a8334538bcb70a3e2457e1ce23a74b9d25967c2",
+      "service": "0b408596c6c5c6cce09c40a179e3b510c230d949342b67b743d6ecf251abcc96",
+      "console": "94b9955f44d72eab61b471c852936b2531adf77886ed290d32ed08599d532af5",
+      "error": "panel release: image config drift: local/tuxbuddy/manage-service:0.4.3-rc.1"
+    },
+    "pinned": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52296576467/job/161732764553",
+      "head": "6a17fccfdd0c49c2df22ee7f68c24eda4c1c2ba7",
+      "service": "7b57677111f6d4c00caec49d4fae94ba048e3eae102fe2ebcbb1dbe2080ee554",
+      "console": "94b9955f44d72eab61b471c852936b2531adf77886ed290d32ed08599d532af5",
+      "error": "panel release: image config drift: local/tuxbuddy/manage-service:0.4.3-rc.1",
+      "service_diff_ids": [
+        "sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0",
+        "sha256:8b6da3bd28008659e694315022ffb9c31aa31b5840b77e8f6197872538b9473a",
+        "sha256:72f1ac8ebcdfe63b0ed53a3222d682dc7549735f95befdb37fd063edf1795f4b"
+      ]
+    },
+    "diagnostic": {
+      "job": "https://github.com/tuxbuddy/deploy/actions/runs/52299700784/job/161743239091",
+      "head": "f789ef6b6768aa541e67e8ad97cfe5f2ca66f138",
+      "output": {
+        "channel": "candidate",
+        "diagnostic_only": true,
+        "locked_config_sha256": "fada6cac1ee47937578c8d2def9c0c5d2345b0e8d993346b3486611b67cf16d8",
+        "matches_lock": false,
+        "samples": [
+          {
+            "config_sha256": "09a4c0c6d50cd50f66582424dbef3c4dbffea988235442cf94a464bbb6156f53",
+            "diff_ids": [
+              "sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0",
+              "sha256:8b6da3bd28008659e694315022ffb9c31aa31b5840b77e8f6197872538b9473a",
+              "sha256:1aa063fa8f388602ed19a315985bded9d5df78ba4df3e9d751cc61c50ba75a2d"
+            ],
+            "server_sha256": "2136bd0f5760d6e714a3832e940eff9075fc9f8621ac64d2f0d70d83a94f0018"
+          },
+          {
+            "config_sha256": "09a4c0c6d50cd50f66582424dbef3c4dbffea988235442cf94a464bbb6156f53",
+            "diff_ids": [
+              "sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0",
+              "sha256:8b6da3bd28008659e694315022ffb9c31aa31b5840b77e8f6197872538b9473a",
+              "sha256:1aa063fa8f388602ed19a315985bded9d5df78ba4df3e9d751cc61c50ba75a2d"
+            ],
+            "server_sha256": "2136bd0f5760d6e714a3832e940eff9075fc9f8621ac64d2f0d70d83a94f0018"
+          }
+        ]
+      }
+    },
+    "local_config_sha256": [
+      "09a4c0c6d50cd50f66582424dbef3c4dbffea988235442cf94a464bbb6156f53",
+      "09a4c0c6d50cd50f66582424dbef3c4dbffea988235442cf94a464bbb6156f53"
+    ],
+    "control": {
+      "config_sha256": "b185860f90442d5c8124658c7e91cde01dc4f99e17f18bebdcfd421f8d04f8c6",
+      "copy_dir_mtime": 1798461924,
+      "server_mtime": 0
+    }
+  }
+}
