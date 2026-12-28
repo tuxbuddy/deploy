@@ -147,8 +147,10 @@ apiServer:
                  "uid": dep["metadata"]["uid"], "controller": True, "blockOwnerDeletion": True}
         self.put({"kind": "Pod", "metadata": {"name": POD, "labels": self.labels},
                   "spec": {**self.template["spec"], "nodeSelector": {"kubernetes.io/hostname": node}}})
+        # The Deployment matches the ReplicaSet itself, not only its Pod
+        # template. An unlabeled ReplicaSet can lose its controller reference.
         self.put({"apiVersion": "apps/v1", "kind": "ReplicaSet",
-                  "metadata": {"name": "panel-rs", "ownerReferences": [owner]},
+                  "metadata": {"name": "panel-rs", "labels": self.labels, "ownerReferences": [owner]},
                   "spec": {"replicas": 1, "selector": {"matchLabels": self.labels}, "template": self.template}})
         try:
             self.k("wait", "pod/" + POD, "--for=condition=Ready", "--timeout=90s")

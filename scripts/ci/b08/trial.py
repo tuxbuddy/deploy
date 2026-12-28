@@ -12,7 +12,8 @@ from lab import Cluster, Control, KIND_NODE, CONTROL, NS, POD, POSTGRES, ROOT, I
 
 def owner(item, kind):
     refs = [x for x in item["metadata"]["ownerReferences"] if x.get("controller")]
-    require(len(refs) == 1 and refs[0]["kind"] == kind, "ambiguous controller")
+    require(len(refs) == 1 and refs[0]["kind"] == kind and refs[0]["apiVersion"] == "apps/v1" and
+            refs[0]["name"] == ("panel-rs" if kind == "ReplicaSet" else ROOT), "ambiguous controller")
     return refs[0]["uid"]
 
 
@@ -67,6 +68,7 @@ def ready(api, cluster):
         nonlocal attempts
         attempts += 1
         if attempts in (1, 15, 30):
+            truth(cluster)
             pods = json.loads(cluster.k("get", "pods", "-o", "json"))["items"]
             print("warmup", cluster.site, attempts, "pods", len(pods),
                   "running", sum(p["status"]["phase"] == "Running" for p in pods), flush=True)
