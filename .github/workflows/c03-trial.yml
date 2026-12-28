@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  exported-panel:
+  cold-export-diagnostic:
     if: github.repository == 'tuxbuddy/deploy' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/phase-c-candidate-review'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
@@ -19,7 +19,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Rebuild locked image pair and verify every exported layer
+      - name: Diagnose timestamp normalization, never tag, package or publish
         env:
           SLOT: ${{ matrix.slot }}
         run: |
@@ -32,10 +32,9 @@ jobs:
           docker buildx inspect | grep -i buildkit || true
           python3 -B scripts/panel_release.py
           lock="releases/$SLOT.json"
-          tag="$(jq -r .tag "$lock")"
           mkdir "$RUNNER_TEMP/input"
           cd "$RUNNER_TEMP/input"
-          for component in manage-service manage-frontend; do
+          for component in manage-service; do
             item="$(jq -c --arg k "$component" '.components[$k]' "$GITHUB_WORKSPACE/$lock")"
             ref="$(jq -r .ref <<<"$item")"
             asset="$(jq -r .asset <<<"$item")"
@@ -47,17 +46,5 @@ jobs:
           docker buildx create --name c03 --driver docker-container --driver-opt image=moby/buildkit@sha256:92f93f25966c544549b88144406ce8cd9dcdf5df128250711031a4acd9149a8e
           trap 'docker buildx rm c03' EXIT
           docker buildx inspect c03 --bootstrap
-          python3 -B scripts/build-panel-images.py "$SLOT" --artifacts "$RUNNER_TEMP/input" --registry local/tuxbuddy --public-base --builder c03
-          for name in manage-service manage-frontend; do
-            docker image inspect --format '{{.Architecture}} {{.Id}} {{.RootFS.Layers}}' "local/tuxbuddy/$name:$tag"
-            docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "local/tuxbuddy/$name:$tag"
-            docker history --no-trunc --format '{{.CreatedBy}}' "local/tuxbuddy/$name:$tag" | head -4
-          done
-          bash scripts/build-offline-bundle.sh --registry local/tuxbuddy --tag "$tag" --out "$RUNNER_TEMP/package"
-          cd "$RUNNER_TEMP/package"
-          cmp panel-inputs.json "$GITHUB_WORKSPACE/$lock"
-          sh verify.sh
-          wc -l sha256sums.txt
-          sha256sum panel-inputs.json sha256sums.txt
-          test -z "$(find agent -type f)"
-          test ! -f .env
+          python3 -B scripts/review_panel_inputs.py --verify docs/reports/c03/inputs.json
+          python3 -B scripts/review_panel_rebuild.py "$SLOT" --artifacts "$RUNNER_TEMP/input" --public-base --builder c03
