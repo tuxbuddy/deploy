@@ -2,6 +2,8 @@
 
 用 Helm chart 部署 manage 套件。chart 位于 `k8s/manage/`，默认部署 service、frontend 和 ingress，使用 SQLite。Helm 版按需接入外部 AI 服务。
 
+> [C02 节点恢复演练](https://github.com/tuxbuddy/deploy/issues/28) 中，独立卷对端能读取的文件为 0/5，空卷恢复后 5/5。数据库还原丢失备份后已确认的任务。现有分卷、反亲和与 PDB 不足以承诺跨节点高可用。
+
 > 弱网 / 间歇连接 / 资源受限的 **Edge 模式**（`mode: edge`，values 预设 `k8s/manage/values-edge.yaml`）
 > 见 [deploy-edge.md](deploy-edge.md)；本文第 9 节的模式校验含 Edge 组合。
 
