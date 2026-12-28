@@ -44,7 +44,7 @@ jobs:
             echo "$(jq -r .sha256 <<<"$item")  $asset" | sha256sum -c -
           done
           cd "$GITHUB_WORKSPACE"
-          python3 -B scripts/build-panel-images.py "$SLOT" --artifacts "$RUNNER_TEMP/input" --registry local/tuxbuddy
+          python3 -B scripts/build-panel-images.py "$SLOT" --artifacts "$RUNNER_TEMP/input" --registry local/tuxbuddy --public-base
           for name in manage-service manage-frontend; do
             docker image inspect --format '{{.Architecture}} {{.Id}} {{.RootFS.Layers}}' "local/tuxbuddy/$name:$tag"
           done
