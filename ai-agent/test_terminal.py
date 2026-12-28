@@ -143,6 +143,70 @@ class TerminalTest(unittest.TestCase):
             client.cleanup("session", "owner")
             run.assert_not_called()
 
+    def test_exec_once_and_cleanup_on_each_exit(self):
+        owner = b'{"metadata":{"uid":"owner"}}'
+        ready = json.dumps({"items": [running()]}).encode()
+        for result in (0, 1, KeyboardInterrupt(), subprocess.TimeoutExpired(["kubectl"], 28)):
+            with self.subTest(result=type(result)), patch("sys.argv", ["terminal", "--check"]), \
+                    patch("sys.stdin.isatty", return_value=False), patch.object(t.Terminal, "verify"), \
+                    patch("subprocess.check_output", side_effect=[owner, ready, owner]) as calls, \
+                    patch("subprocess.call", side_effect=[result]) as execute, \
+                    patch("subprocess.run") as delete, redirect_stderr(io.StringIO()):
+                if isinstance(result, BaseException):
+                    with self.assertRaises(type(result)):
+                        t.main()
+                else:
+                    self.assertEqual(t.main(), result)
+                self.assertEqual([c.args[0][5] for c in calls.call_args_list], ["create", "get", "get"])
+                spec = json.loads(calls.call_args_list[0].kwargs["input"])
+                name = spec["metadata"]["name"]
+                self.assertIn("job-name=" + name, calls.call_args_list[1].args[0])
+                self.assertEqual(calls.call_args_list[2].args[0][5:8], ["get", "job", name])
+                execute.assert_called_once()
+                self.assertEqual(execute.call_args.args[0][5:8], ["exec", "-i", "test-pod"])
+                self.assertEqual(execute.call_args.args[0][-1], "-check-manage")
+                delete.assert_called_once()
+                self.assertEqual(delete.call_args.args[0][5:8], ["delete", "job", name])
+
+    def test_deadline_or_refusal_cleans_only_the_created_job(self):
+        refusal = subprocess.CalledProcessError(1, ["kubectl"], stderr=b"Forbidden")
+        owner = b'{"metadata":{"uid":"owner"}}'
+        for pending, reason in [(b'{"items":[]}', "就绪超时"), (refusal, "无法读取")]:
+            client = t.Terminal("test")
+            with self.subTest(reason=reason), patch.object(client, "verify"), redirect_stderr(io.StringIO()), \
+                    patch("subprocess.check_output", side_effect=[owner, pending, owner]) as calls, \
+                    patch("subprocess.run") as delete, patch("time.sleep") as wait, \
+                    patch("time.monotonic", side_effect=[0, 0, 155]):
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    with client.start():
+                        self.fail("must not execute on an unverified pod")
+                self.assertEqual([c.args[0][5] for c in calls.call_args_list], ["create", "get", "get"])
+                self.assertEqual(wait.call_count, int(pending is not refusal))
+                delete.assert_called_once()
+                self.assertEqual(delete.call_args.args[0][7], calls.call_args_list[2].args[0][7])
+
+    def test_missing_create_receipt_never_replays_or_deletes_by_name(self):
+        client = t.Terminal("test")
+        with patch.object(client, "verify"), redirect_stderr(io.StringIO()), \
+                patch("subprocess.check_output", side_effect=subprocess.TimeoutExpired(["kubectl"], 90)) as create, \
+                patch("subprocess.run") as delete, patch.object(client, "cleanup") as cleanup:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                with client.start():
+                    self.fail("no receipt")
+            create.assert_called_once()
+            self.assertEqual(create.call_args.args[0][5], "create")
+            cleanup.assert_not_called()
+            delete.assert_not_called()
+
+    def test_delete_timeout_not_replayed(self):
+        client = t.Terminal("test")
+        with patch.object(client, "call", return_value={"metadata": {"uid": "owner"}}), \
+                patch("subprocess.run", side_effect=subprocess.TimeoutExpired(["kubectl"], 45)) as delete, \
+                redirect_stderr(io.StringIO()) as errors:
+            client.cleanup("session", "owner")
+            delete.assert_called_once()
+            self.assertIn("未确认清理", errors.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
