@@ -1,0 +1,50 @@
+name: B08 isolated trial
+on:
+  pull_request:
+    paths:
+      - scripts/ci/b08/**
+      - .github/workflows/b08-trial.yml
+permissions:
+  contents: read
+jobs:
+  two-clusters:
+    if: github.repository == 'tuxbuddy/deploy' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/b08-isolated-clusters'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: deploy
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: ku-sdk
+          repository: tuxbuddy/ku-sdk
+          ref: 9bbfceb51247ebb04683455f4b4f7a3316b27d97
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: manage-plugins
+          repository: tuxbuddy/manage-plugins
+          ref: f4f5bb3f46bee6a3d950fdfa3d1f3497836746e1
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Build kind and check dependencies
+        run: |
+          go install sigs.k8s.io/kind@v0.24.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          kubectl version --client
+      - name: Compare live trees and per-container measurements
+        env:
+          B08_DISPOSABLE: "yes"
+        run: python3 -Bu deploy/scripts/ci/b08/trial.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: b08-aggregate
+          path: b08.json
+          retention-days: 2
+          if-no-files-found: error
