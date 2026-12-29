@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from console_replacement import test_replacement
+from console_replacement import check_access_lines, test_replacement
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,7 +81,19 @@ def verify_routes(image, config, upstream, legacy, entrypoint=None, command=(), 
         # No upstream listens on loopback. A 502 proves the path is proxied and
         # did not silently fall through to the SPA or the disabled legacy route.
         assert get(port, "/api/v2/ai/models")[0] == 502
-        assert get(port, "/ai/api/v1/diagnosis-tasks")[0] == (502 if legacy else 503)
+        legacy_code = 502 if legacy else 503
+        assert get(port, "/ai/api/v1/diagnosis-tasks")[0] == legacy_code
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        path = "/api/v1/agents/7/metrics"
+        try:
+            conn.request("POST", path + "?trace=omit-this-query", b"sample",
+                         headers={"Referer": "https://example.invalid/omit-this-referrer"})
+            response = conn.getresponse()
+            assert response.status == 502 and response.read() != INDEX
+        finally:
+            conn.close()
+        check_access_lines(container, {("POST", path, "502"): 1, ("GET", "/api/v2/ai/models", "502"): 1,
+                                       ("GET", "/ai/api/v1/diagnosis-tasks", str(legacy_code)): 1})
     finally:
         docker("stop", "-t", "2", container)
 

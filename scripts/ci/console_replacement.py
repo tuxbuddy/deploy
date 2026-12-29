@@ -16,6 +16,22 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True, timeout=60).strip()
 
 
+def check_access_lines(container, expected):
+    # Only stdout contains the public access log. The backend ledger independently
+    # confirms that a failed POST was never submitted to a second replica.
+    deadline = time.monotonic() + 4
+    observed = Counter()
+    while time.monotonic() < deadline:
+        output = docker("logs", container)
+        assert "omit-this-query" not in output and "omit-this-referrer" not in output
+        observed = Counter(re.findall(r'"(\S+) (\S+) HTTP/[.0-9]+" (\d+) ', output))
+        if all(observed[k] >= n for k, n in expected.items()):
+            break
+        time.sleep(0.1)
+    assert all(observed[k] == n for k, n in expected.items()), (observed, expected)
+    assert not any(path == "/50x.html" for _, path, _ in observed)
+
+
 def test_replacement(image, context, frontend):
     name = "manage-console-test-" + secrets.token_hex(6)
     label = "org.tuxbuddy.console-test=" + name
@@ -104,9 +120,10 @@ http {
 
         wait_for({"first", "second", "third"})
         # An upstream closed the socket after it saw a POST. It must not be retried.
-        assert request("abort")[0] == 502
+        assert request("abort?trace=omit-this-query")[0] == 502
         assert request("refuse")[0] == 503
         assert ledger() == Counter({("abort", "444"): 1, ("refuse", "503"): 1})
+        check_access_lines(edge, {("POST", "/api/abort", "502"): 1, ("POST", "/api/refuse", "503"): 1})
 
         # Allocate the new peer while the old address is occupied. Exercise
         # cached DNS, then verify it refreshes without restarting the console.
