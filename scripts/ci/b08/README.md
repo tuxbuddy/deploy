@@ -57,6 +57,8 @@ git clone https://github.com/tuxbuddy/deploy.git deploy
 git clone https://github.com/tuxbuddy/kubuddy-sdk.git ku-sdk
 git clone https://github.com/tuxbuddy/manage-plugins.git manage-plugins
 git -C deploy checkout --detach 2c0914c354d59f516eed5e08f7610cafebbf2edf
+# 历史脚本指向已停用的镜像路径。仅修改仓库名，保留原始摘要和样本。
+sed -i 's|ghcr.io/tuxbuddy/ku-service@|ghcr.io/tuxbuddy/kubuddy-service@|g' deploy/scripts/ci/b08/lab.py
 git -C ku-sdk checkout --detach 01ba2062ff79e4663dc13fc67b7bd8839deaa8d0
 git -C manage-plugins checkout --detach f4f5bb3f46bee6a3d950fdfa3d1f3497836746e1
 B08_DISPOSABLE=yes python3 -Bu deploy/scripts/ci/b08/trial.py

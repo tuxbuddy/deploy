@@ -10,7 +10,7 @@ import time
 import uuid
 from urllib.request import build_opener, ProxyHandler, Request
 
-CONTROL = "ghcr.io/tuxbuddy/ku-service@sha256:63457c04ca354b17865018bcdeae92478c8fcdba2bee6c444110ff3d5bc5d0b3"
+CONTROL = "ghcr.io/tuxbuddy/kubuddy-service@sha256:63457c04ca354b17865018bcdeae92478c8fcdba2bee6c444110ff3d5bc5d0b3"
 POSTGRES = "postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
 KIND_NODE = "kindest/node:v1.31.0@sha256:25a3504b2b340954595fa7a6ed1575ef2edadf5abd83c0776a4308b64bf47c93"
 IMAGE = "docker.io/local/b08-fixture:1"
@@ -253,7 +253,7 @@ class Control:
             except OSError:
                 return False
 
-        wait(live, "ku-service")
+        wait(live, "kubuddy-service")
         self.session = None
         self.session = self.call("login", "login", {"userSource": "dao", "username": "admin",
                                  "password": base64.b64encode(boot.encode()).decode()})["accessToken"]
