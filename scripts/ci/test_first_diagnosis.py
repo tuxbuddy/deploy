@@ -43,7 +43,7 @@ class Binding(unittest.TestCase):
             self.match()
 
     def test_wrong_alert(self):
-        for key in ("project_id", "rule_id", "agent_id", "resource_id", "kind"):
+        for key in ("project_id", "rule_id", "agent_id", "resource_id", "kind", "source"):
             with self.subTest(key=key), self.assertRaises(SystemExit):
                 alert_id(self.state, "A", [dict(self.alert, **{key: "other"})])
 
@@ -131,7 +131,7 @@ class Trial(unittest.TestCase):
         self.run = self.home / "fresh"
         state = dict(self.sample, agents={r: {"id": i, "uuid": r} for i, r in enumerate("ABCD", 1)},
                      alert_ids={}, verification_task_ids={})
-        alerts = [dict(id=10 + i, agent_id=i, resource_id=r, project_id=1, source="metric", kind="throttle", rule_id=3)
+        alerts = [dict(id=10 + i, agent_id=i, resource_id=r, project_id=1, kind="throttle", rule_id=3, source="metric")
                   for i, r in enumerate("ABCD", 1)]
 
         def replay(run, *_):
@@ -184,7 +184,7 @@ class Trial(unittest.TestCase):
     @staticmethod
     def control_rows():
         node = dict(project_id=1, agent_id=2, resource_id="example")
-        alert = dict(node, id=4, state="firing", source="metric", kind="throttle", rule_id=3, verification_task_id=7)
+        alert = dict(node, id=4, state="firing", kind="throttle", source="metric", rule_id=3, verification_task_id=7)
         task = dict(node, id=7, case_ref="alert:4", status="failed",
                     selectors=[dict(source="metric", name="throttle", agg="avg")],
                     thresholds=[dict(selector="metric:throttle:avg", direction="decrease", min_pct=20)])

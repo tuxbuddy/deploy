@@ -1,0 +1,24 @@
+{
+  "local": {
+    "name": "c02-local",
+    "digest": "sha256:816a0405b98f16b493268f5c2815b07f7c1f788e716a74acd1692b26f546bb09",
+    "size_in_bytes": 4564,
+    "id": 18048448578,
+    "created_at": "2026-12-28T12:14:50Z",
+    "run": 52292004942,
+    "head": "581fdd7cb816f2b3a383657c3c0f90fc876c6f2d",
+    "job": 161717596316,
+    "record_sha256": "2a08e59cc012e4451bd7f1761069292aca683eef8ea45d13d82f592a329c6c1a"
+  },
+  "shared": {
+    "name": "c02-shared",
+    "digest": "sha256:2c7411d31999f3cb648d976eefee4ec092bcacca9b52af7045b8cc17782dc250",
+    "size_in_bytes": 4331,
+    "id": 18046794962,
+    "created_at": "2026-12-28T12:15:23Z",
+    "run": 52292004942,
+    "head": "581fdd7cb816f2b3a383657c3c0f90fc876c6f2d",
+    "job": 161717595887,
+    "record_sha256": "3760869ef42c73881d3abefe7e0a19ba6c82441eb236492a6fc96053765bd4ca"
+  }
+}

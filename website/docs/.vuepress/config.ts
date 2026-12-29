@@ -68,13 +68,14 @@ export default defineUserConfig({
             '/reference/api-overview',
             '/reference/data-model',
             '/guide/release',
+            '/guide/panel-readiness',
             '/guide/panel-recovery',
             '/guide/migration',
           ],
         },
         {
           text: '运维与开发',
-          items: ['/guide/runbook', '/guide/incident-duty', '/guide/20-deploy-log', '/guide/development'],
+          items: ['/guide/runbook', '/guide/incident-duty', '/guide/security-events', '/guide/20-deploy-log', '/guide/development'],
         },
         {
           text: 'FAQ',
