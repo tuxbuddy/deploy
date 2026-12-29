@@ -1,6 +1,6 @@
 # B08 双集群只读归属对账
 
-[部署 #34](https://github.com/tuxbuddy/deploy/issues/34) · [SDK #21](https://github.com/tuxbuddy/ku-sdk/issues/21) · [受限观察样例](https://github.com/tuxbuddy/ku-sdk/tree/01ba2062ff79e4663dc13fc67b7bd8839deaa8d0/go/examples/release-pair) · [架构评审 #47](https://github.com/tuxbuddy/TuxBuddy/issues/47)
+[部署 #34](https://github.com/tuxbuddy/deploy/issues/34) · [SDK #21](https://github.com/tuxbuddy/kubuddy-sdk/issues/21) · [受限观察样例](https://github.com/tuxbuddy/kubuddy-sdk/tree/01ba2062ff79e4663dc13fc67b7bd8839deaa8d0/go/examples/release-pair) · [架构评审 #47](https://github.com/tuxbuddy/TuxBuddy/issues/47)
 
 [2026-12-28 的一次性作业](https://github.com/tuxbuddy/deploy/actions/runs/52257607039/job/161603410244) 在 Linux AMD64 7.0.0-1018-aws 上运行两套独立的 kind 集群。**9 个已授权样本全部命中，漏采 0，错绑 0。两次拒绝均无对象输出，越权展示 0。** 此处的展示指 SDK 样例输出。未接通 Manage、浏览器、跨产品兑换或事件存储。十集群和 C07 另验。
 
@@ -53,7 +53,8 @@ python3 -B -m unittest discover -s scripts/ci/b08 -p 'test_*.py'
 set -eu
 umask 077
 git clone https://github.com/tuxbuddy/deploy.git deploy
-git clone https://github.com/tuxbuddy/ku-sdk.git ku-sdk
+# 固定的旧版脚本从 ku-sdk 子目录读取样例。当前脚本也支持 kubuddy-sdk。
+git clone https://github.com/tuxbuddy/kubuddy-sdk.git ku-sdk
 git clone https://github.com/tuxbuddy/manage-plugins.git manage-plugins
 git -C deploy checkout --detach 2c0914c354d59f516eed5e08f7610cafebbf2edf
 git -C ku-sdk checkout --detach 01ba2062ff79e4663dc13fc67b7bd8839deaa8d0

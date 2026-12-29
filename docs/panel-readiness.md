@@ -40,7 +40,7 @@
 
 ## 再次提交发行评审前
 
-- 按 [A03](https://github.com/tuxbuddy/TuxBuddy/blob/059fd430f3a836c5a18264997ce76df843a35721/docs/LICENSE-AUDIT.md) 核对实际交付字节。分发依据未决的 ai-service、Ark、ku-service 继续排除。面板离线包不加入可选 Agent、插件或额外镜像，另行验证的宿主组合不能自动进入安装范围。
+- 按 [A03](https://github.com/tuxbuddy/TuxBuddy/blob/059fd430f3a836c5a18264997ce76df843a35721/docs/LICENSE-AUDIT.md) 核对实际交付字节。分发依据未决的 ai-service、Ark、kubuddy-service 继续排除。面板离线包不加入可选 Agent、插件或额外镜像，另行验证的宿主组合不能自动进入安装范围。
 - [C09 的 12 项门槛](https://github.com/tuxbuddy/TuxBuddy/blob/bc9601f68bbedc834c1cc58d89f632df8a67c899/docs/plans/2027/phase-c-p0.md) 中，03 仅在单独停主的模拟范围通过，7 项失败，4 项缺证据。容量、活跃中继开销、任务终态、审批、发布校验、容灾和模型引用质量均有反例。A09 保持暂停。C04、C07 缺完整归属与授权验证，C05、C08 缺接口评审及可靠的建议证据，C06 缺真实内核、性能及事件接收验证，均不进入本候选。
 - 下一组需保留可获取的基础镜像描述符、平台、构建器、配置及有序层摘要，验证独立重建、离线安装、签名、SBOM、权限负例和回退。记录构建时的实际提交及运行环境。
 
