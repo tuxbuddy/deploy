@@ -226,7 +226,7 @@ keyless 验签默认校验签名者身份 `^https://github.com/tuxbuddy/`（可�
 
 ### 新增公开离线包的范围
 
-按 [组织制品登记](https://github.com/tuxbuddy/TuxBuddy/blob/main/docs/LICENSE-AUDIT.md) 与 [组合验证 #57](https://github.com/tuxbuddy/deploy/issues/57)，公开离线包仅导出 Manage 服务端与控制台两份镜像，可另附已核对的主机 Agent、采集插件及 Chart。ai-service、Ark 和 ku-service（原 kubuddy-service）的制品暂不随包。离线 Nginx 配置同时核对两个仓名，避免引用未安装的服务。历史发行及独立部署方式保留。
+按 [组织制品登记](https://github.com/tuxbuddy/TuxBuddy/blob/main/docs/LICENSE-AUDIT.md) 与 [组合验证 #57](https://github.com/tuxbuddy/deploy/issues/57)，公开离线包仅导出 Manage 服务端与控制台两份镜像，可另附已核对的主机 Agent、采集插件及 Chart。ai-service、Ark 和 kubuddy-service（原 ku-service）的制品暂不随包。离线 Nginx 配置同时核对两个仓名，避免引用未安装的服务。历史发行及独立部署方式保留。
 
 在新输出目录执行 `bash scripts/build-offline-bundle.sh --tag <已验证标签> --out <空目录>`。先在该目录运行 `sh verify.sh`。离线 Compose 使用随包的 SQLite 配置与 Nginx 配置，仅用于新装。填写本次部署的三个独立密钥后运行 `bash install-offline.sh`，安装不构建、不拉取。服务端仅绑定本机，控制台使用 `CONSOLE_PORT`。未安装 AI 时旧的 `/ai/` 入口返回 503。不要将该包直接覆盖正在运行的同名 Compose 项目或旧数据库。
 
