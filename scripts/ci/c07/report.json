@@ -1,0 +1,178 @@
+{
+  "browser": "159.0.8154.113",
+  "paths": [
+    {
+      "case": "control",
+      "cluster": "b",
+      "evidence": "E01",
+      "at_ns": "1798446997935758568",
+      "object": "73ab7931f21552d3203008710c21281778b7bb026eed08592e0cfb8e8457585c",
+      "result": "ea6ebdd0eca31638d62fb7f5705a57118f54be81ed951d534ee49b97f0f041fc",
+      "returned": "73ab7931f21552d3203008710c21281778b7bb026eed08592e0cfb8e8457585c",
+      "open_ms": 83,
+      "back_ms": 91
+    },
+    {
+      "case": "pulse",
+      "cluster": "a",
+      "evidence": "E02",
+      "at_ns": "1798447002588446342",
+      "object": "6cc8794387b1269721aa3cf4239f85ccc2fe8cd1622264358f68a300e73bde76",
+      "result": "3df4124938bc83f2239551503b907d528aebea55ced146e382a06b44cc5806e9",
+      "returned": "6cc8794387b1269721aa3cf4239f85ccc2fe8cd1622264358f68a300e73bde76",
+      "open_ms": 122,
+      "back_ms": 415
+    },
+    {
+      "case": "control-after",
+      "cluster": "b",
+      "evidence": "E03",
+      "at_ns": "1798447003104235208",
+      "object": "f19b3a08c3a5794a281da734eb1bb853af668b4376d2b17c450f77662b7e584c",
+      "result": "ea6ebdd0eca31638d62fb7f5705a57118f54be81ed951d534ee49b97f0f041fc",
+      "returned": "f19b3a08c3a5794a281da734eb1bb853af668b4376d2b17c450f77662b7e584c",
+      "open_ms": 122,
+      "back_ms": 119
+    },
+    {
+      "case": "rebuilt",
+      "cluster": "a",
+      "evidence": "E04",
+      "at_ns": "1798447004929959318",
+      "object": "db7e99e42fe44a704fc1602562c9c86dd4596c070d7f45f06c6323c82a3d1f22",
+      "result": "09cdc466518bf2a86f6de0556b4d275056b22f1e967c4e91835f038ba394eca4",
+      "returned": "db7e99e42fe44a704fc1602562c9c86dd4596c070d7f45f06c6323c82a3d1f22",
+      "open_ms": 57,
+      "back_ms": 47
+    },
+    {
+      "case": "rescheduled",
+      "cluster": "a",
+      "evidence": "E05",
+      "at_ns": "1798447007827681453",
+      "object": "598dc4b7cf495846ef34609854301672916476e2218a1b98bcc7c8beeabe9952",
+      "result": "78b7c5b641aa1fdd56cc46f5f85ec0005be5b6d86a3d3d8d50529468b0c69d5e",
+      "returned": "598dc4b7cf495846ef34609854301672916476e2218a1b98bcc7c8beeabe9952",
+      "open_ms": 65,
+      "back_ms": 77
+    },
+    {
+      "case": "short",
+      "cluster": "b",
+      "evidence": "E06",
+      "at_ns": "1798447010204970251",
+      "object": "7b2c9a9f5691a23053c01fcc97ecfd6fa6f2be221a7186ab3f523d4b519bc8ab",
+      "result": "bf6948974d202e6f02162c9fb13d96e166a543ac988bda3c7745fd7517a75c5b",
+      "returned": "7b2c9a9f5691a23053c01fcc97ecfd6fa6f2be221a7186ab3f523d4b519bc8ab",
+      "open_ms": 66,
+      "back_ms": 29
+    },
+    {
+      "case": "new-root",
+      "cluster": "b",
+      "evidence": "E07",
+      "at_ns": "1798447027584683180",
+      "object": "7321bca9617a50d32416e263aba48cfa628bc817229da01c549113cae0bff76b",
+      "result": "e819976c25a3b53aae5133cca52532be3408cc271751b09b8a7261fcf3150836",
+      "returned": "7321bca9617a50d32416e263aba48cfa628bc817229da01c549113cae0bff76b",
+      "open_ms": 60,
+      "back_ms": 29
+    },
+    {
+      "case": "still-authorized",
+      "cluster": "b",
+      "evidence": "E08",
+      "at_ns": "1798447028260776062",
+      "object": "a5063b72328e72a0563188bfb7a1f56e64d90db7117572b690cc4d67af462c04",
+      "result": "e819976c25a3b53aae5133cca52532be3408cc271751b09b8a7261fcf3150836",
+      "returned": "a5063b72328e72a0563188bfb7a1f56e64d90db7117572b690cc4d67af462c04",
+      "open_ms": 97,
+      "back_ms": 69
+    },
+    {
+      "case": "re-enabled",
+      "cluster": "a",
+      "evidence": "E09",
+      "at_ns": "1798447028765657054",
+      "object": "ecbeceb84e59767c53476f488f333a964678b9a2e6f42951eff52ea471a635e3",
+      "result": "78b7c5b641aa1fdd56cc46f5f85ec0005be5b6d86a3d3d8d50529468b0c69d5e",
+      "returned": "ecbeceb84e59767c53476f488f333a964678b9a2e6f42951eff52ea471a635e3",
+      "open_ms": 49,
+      "back_ms": 33
+    }
+  ],
+  "refused": [
+    {
+      "reason": "unbound",
+      "ms": 71
+    },
+    {
+      "reason": "ambiguous",
+      "ms": 74
+    },
+    {
+      "reason": "expired",
+      "ms": 72
+    },
+    {
+      "reason": "rebuilt",
+      "ms": 77
+    },
+    {
+      "reason": "revoked",
+      "ms": 65
+    },
+    {
+      "reason": "moved",
+      "ms": 74
+    },
+    {
+      "reason": "stopped",
+      "ms": 58
+    },
+    {
+      "reason": "replay",
+      "ms": 61
+    },
+    {
+      "reason": "unavailable",
+      "ms": 62
+    },
+    {
+      "reason": "unknown",
+      "ms": 64
+    },
+    {
+      "reason": "short-id",
+      "ms": 69
+    },
+    {
+      "reason": "history",
+      "ms": 77
+    },
+    {
+      "reason": "wrong-site",
+      "ms": 68
+    }
+  ],
+  "altered": [
+    "source",
+    "registration",
+    "anchor",
+    "revision",
+    "namespace",
+    "root_uid",
+    "replica_set_uid",
+    "pod_uid",
+    "container",
+    "from_ns",
+    "at_ns",
+    "until_ns",
+    "duplicate"
+  ],
+  "lateIgnored": 2,
+  "returnRefused": 2,
+  "wrong": 0,
+  "disclosures": 0,
+  "externalRequests": 0
+}

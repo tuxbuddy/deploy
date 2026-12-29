@@ -11,6 +11,20 @@ permissions:
   packages: write
 
 jobs:
+  c07-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compare offline browser paths with sampled cluster and host identities
+        run: |
+          python3 -B scripts/ci/c07/verify.py
+          python3 -B -m unittest discover -s scripts/ci/c07
+
   c06-evidence:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -474,7 +488,7 @@ jobs:
           helm package k8s/manage
           helm push manage-*.tgz oci://ghcr.io/tuxbuddy/charts
 
-  # README 许可证声明与仓内 LICENSE / NOTICE 一致性（ADR-0001 / LICENSE-AUDIT §8）。
+  # README 许可证声明与仓内 LICENSE / NOTICE 一致性（ADR-0001 / LICENSE-AUDIT `8）。
   license-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
