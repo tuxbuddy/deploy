@@ -488,7 +488,7 @@ jobs:
           helm package k8s/manage
           helm push manage-*.tgz oci://ghcr.io/tuxbuddy/charts
 
-  # README 许可证声明与仓内 LICENSE / NOTICE 一致性（ADR-0001 / LICENSE-AUDIT `8）。
+  # README 许可证声明与仓内 LICENSE / NOTICE 一致性（ADR-0001 / LICENSE-AUDIT §8）。
   license-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
