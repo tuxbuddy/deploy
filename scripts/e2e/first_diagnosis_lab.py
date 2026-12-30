@@ -15,7 +15,7 @@ import sys
 import time
 from urllib import request
 
-from first_diagnosis_binding import alert_id
+from first_diagnosis_binding import alert_id, task_id, valid_id
 import first_diagnosis_native as native
 from first_diagnosis_assets import ALPINE, NGINX, ROOT, check, docker, local_engine, prepare, unpack
 
@@ -253,6 +253,9 @@ def verify(run, meta):
     replay(run, "verify", server, token)
     state = read(run / "state/state.json")
     check(state["alert_ids"] == meta["targets"], "复测告警与初始样本不匹配")
+    control = state.get("verification_task_ids", {}).get("B")
+    check(valid_id(control), "缺少 B 组原始复测任务，请重新开始试用")
+    meta["control_task_id"] = control
     meta["verify_s"] = round(time.monotonic() - start, 1)
     write(run / "run.json", meta)
     show_groups(run)
@@ -263,26 +266,37 @@ def close_control(run, meta):
     check("verify_s" in meta, "请先完成 verify")
     if meta.get("closed"):
         return
-    server = meta["server"]
-    token = login(server, "admin", meta["admin"])
     state = read(run / "state/state.json")
     alert = state["alert_ids"]["B"]
-    check(alert == meta["targets"]["B"], "对照告警编号已改变")
+    pin = meta.get("control_task_id")
+    current_id = state.get("verification_task_ids", {}).get("B")
+    check(valid_id(alert) and meta["targets"].get("B") == alert and state["project_id"] == meta["project"],
+          "对照告警或项目已改变")
+    check(valid_id(pin) and valid_id(current_id) and pin == current_id,
+          "缺少原复测编号或编号已更改，请重新开始试用")
+    server = meta["server"]
+    token = login(server, "admin", meta["admin"])
     path = f"/alerts/{alert}"
-    current = api(server, path, token=token)["alert"]
-    check(current["project_id"] == meta["project"] and alert_id(state, "B", [current]) == alert,
-          "对照告警不匹配")
-    if current["state"] == "firing":
+
+    def control(closed):
+        row = api(server, path, token=token)["alert"]
+        check(row["state"] in (("closed",) if closed else ("firing", "closed")) and not row.get("resolved_at")
+              and valid_id(row.get("verification_task_id")) and row["verification_task_id"] == pin,
+              "对照告警状态或当前复测任务不符合预期")
+        try:
+            check(alert_id(state, "B", [row]) == alert, "对照告警不匹配")
+            task = api(server, f"/verification-tasks/{pin}", token=token)["task"]
+            check(task_id(state, "B", {"list": [task], "total": 1}) == pin and task["status"] == "failed",
+                  "B 组必须保留原任务的失败结论")
+        except SystemExit as exc:
+            raise RuntimeError(str(exc)) from exc
+        return row
+
+    # This isolated exercise must never close an alert first and only then
+    # discover that a different attempt or object was being inspected.
+    if control(closed=False)["state"] == "firing":
         api(server, path + "/resolve", {"reason": "A09 manual control"}, token)
-    after = api(server, path, token=token)["alert"]
-    check(after["state"] == "closed" and not after.get("resolved_at") and
-          alert_id(state, "B", [after]) == alert, "人工关闭状态不符合预期")
-    task_id = state["verification_task_ids"]["B"]
-    task = api(server, f"/verification-tasks/{task_id}", token=token)["task"]
-    check(task["id"] == task_id and after["verification_task_id"] == task_id
-          and task["status"] == "failed" and task["case_ref"] == f"alert:{alert}"
-          and task["resource_id"] == after["resource_id"] and task["agent_id"] == after["agent_id"]
-          and task["project_id"] == meta["project"], "人工关闭后的复测依据不一致")
+    after = control(closed=True)
     meta["closed"] = True
     write(run / "run.json", meta)
     print(f"已核对人工关闭。请复访节点 #{after['agent_id']} 的告警并解释处理结果。")

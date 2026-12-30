@@ -26,13 +26,8 @@ services:
   # 显式 `--profile console` 可拉起（此时资源预算按 console 256m 计入）。
   manage-frontend:
     profiles: ["console"]
-    # 旧 /ai/ 直连需要在启动时解析 ai-service。Edge 只经 Manage 转发新版请求。
-    # 挂载的配置为只读，保留原件，生成仅供此容器使用的副本。
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        sed 's|proxy_pass http://ai-service:18000/;|return 503;|' /etc/nginx/nginx.conf > /tmp/manage-edge.conf
-        exec nginx -c /tmp/manage-edge.conf -g 'daemon off;'
+    # 保留主配置的动态副本解析，关闭依赖可选 ai-service 的旧直连。
+    command: ["without-ai"]
     mem_limit: 256m
     cpus: 0.25
 

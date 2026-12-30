@@ -55,6 +55,9 @@ services:
       DIAGLITE_BASE_URL: ${DIAGLITE_BASE_URL:-http://diaglite:8787}
       DIAG_AUTH_HEADER: "Authorization: Bearer ${DIAGLITE_API_TOKEN}"
       DIAGAGENT_BASE_URL: ${DIAGAGENT_BASE_URL:-}
+      DIAGAGENT_API_TOKEN: ${DIAGAGENT_API_TOKEN:-}
+      # Recheck access with the caller's JWT. Do not register the probe group.
+      DIAG_READINGS_BASE_URL: ${DIAG_EVIDENCE_BASE_URL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       MANAGER_BASE_URL: ${MANAGER_BASE_URL:-}
@@ -96,6 +99,8 @@ services:
     entrypoint: ["diagagent"]
     environment:
       DIAGAGENT_API_TOKEN: ${DIAGAGENT_API_TOKEN:-${DIAGLITE_API_TOKEN}}
+      DIAG_EVIDENCE_BASE_URL: ${DIAG_EVIDENCE_BASE_URL:-}
+      DIAG_EVIDENCE_TOKEN: ${DIAG_EVIDENCE_TOKEN:-}
       DIAGAGENT_LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
       DIAGLITE_API_TOKEN: ${DIAGLITE_API_TOKEN:?set DIAGLITE_API_TOKEN in .env}
     command: ["-config", "/etc/ai/diagagent.yaml"]

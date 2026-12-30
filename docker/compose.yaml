@@ -106,7 +106,11 @@ services:
         web: ../../manage-frontend/dist
       args:
         CONSOLE_DIST: web
+    # 仅在 Docker 网络解析动态副本。挂载输入只读，派生配置存在本容器内。
+    entrypoint: ["/bin/sh", "/etc/nginx/manage-compose.sh"]
+    command: ["legacy-ai"]
     volumes:
+      - ../nginx/manage-compose.sh:/etc/nginx/manage-compose.sh:ro
       # 覆盖镜像内 nginx 配置：代理 /api 与 /repo 到 manage-service
       - ../nginx/manage-console.conf:/etc/nginx/nginx.conf:ro
     ports:

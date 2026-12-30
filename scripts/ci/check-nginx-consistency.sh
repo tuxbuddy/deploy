@@ -27,7 +27,11 @@ proxy_http_version 1.1;
 proxy_set_header Host $http_host;
 proxy_set_header Connection "";
 proxy_set_header X-Forwarded-Proto $upstream_proto;
-proxy_request_buffering off;'
+proxy_request_buffering off;
+proxy_connect_timeout 350ms;
+proxy_next_upstream error timeout;
+proxy_next_upstream_tries 3;
+proxy_next_upstream_timeout 1200ms;'
 
 # 抽取 location /api/ { ... } 整块（花括号计数，命中第一个即止；允许行首缩进）
 extract_api_location() {
@@ -52,6 +56,10 @@ check_api_block() { # file
     if [ -z "$block" ]; then
         fail "$file 未找到 location /api/ 块"
         return
+    fi
+    if ! grep -Eq '^[[:space:]]*zone manage_service 128k;' "$file" ||
+        grep -Eq '^[[:space:]]*proxy_next_upstream .*non_idempotent' "$file"; then
+        fail "$file 必须共享上游失败状态，禁止重放已发送的非幂等请求"
     fi
     while IFS= read -r want; do
         [ -n "$want" ] || continue

@@ -56,7 +56,10 @@ esac
         self.assertEqual(compose.count("pull_policy: never"), 2)
         self.assertNotIn("ai-service:", compose)
         self.assertNotIn("http://ai-service:", (self.out / "manage-console.conf").read_text())
-        self.assertIn("return 503;", (self.out / "manage-console.conf").read_text())
+        console = (self.out / "manage-console.conf").read_text()
+        self.assertIn("return 503;", console)
+        self.assertIn("server manage-service:18080 resolve ", console)
+        self.assertIn("resolver 127.0.0.11 valid=2s;", console)
         self.assertEqual(self.verify().returncode, 0)
         stale = self.out / "images" / "ai-service-old.tar.gz"
         stale.write_bytes(b"unlisted")
@@ -75,6 +78,7 @@ esac
         shutil.copytree(ROOT / "releases", tree / "releases")
         config = tree / "nginx/manage-console.conf"
         config.parent.mkdir()
+        shutil.copyfile(ROOT / "nginx/manage-compose.sh", config.parent / "manage-compose.sh")
         source = (ROOT / "nginx/manage-console.conf").read_text()
         self.assertIn("server manage-service:18080;", source)
         for index, address in enumerate(("ku-service:9090", "kubuddy-service:9090",
