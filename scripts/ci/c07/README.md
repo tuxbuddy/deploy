@@ -1,8 +1,8 @@
 # C07 · 双集群样本与浏览器回程
 
-[部署验收 #34](https://github.com/tuxbuddy/deploy/issues/34) · [浏览器 #120](https://github.com/tuxbuddy/ku-frontend/issues/120) · [L2 #47](https://github.com/tuxbuddy/TuxBuddy/issues/47)
+[部署验收 #34](https://github.com/tuxbuddy/deploy/issues/34) · [浏览器 #120](https://github.com/tuxbuddy/kubuddy-frontend/issues/120) · [L2 #47](https://github.com/tuxbuddy/TuxBuddy/issues/47)
 
-**此处只复核既有记录，线上联动仍关闭。** [B08](../b08/README.md) 在 KuBuddy 0.6.2 和 Go SDK v0.10.1 下采集两套临时 kind 集群的真值。C04 的[来源](https://github.com/tuxbuddy/ku-service/pull/159)与[历史匹配](https://github.com/tuxbuddy/manage-service/pull/173)在本地建模。C07 在控制台 0.6.3 的[独立目录](https://github.com/tuxbuddy/ku-frontend/tree/77c0803d58a379dd7a5ae1536199faa5d71b809a/tools/c07)用 Chromium 159 回放。三次实验没有串联成现场链路。
+**此处只复核既有记录，线上联动仍关闭。** [B08](../b08/README.md) 在 KuBuddy 0.6.2 和 Go SDK v0.10.1 下采集两套临时 kind 集群的真值。C04 的[来源](https://github.com/tuxbuddy/kubuddy-service/pull/159)与[历史匹配](https://github.com/tuxbuddy/manage-service/pull/173)在本地建模。C07 在控制台 0.6.3 的[独立目录](https://github.com/tuxbuddy/kubuddy-frontend/tree/77c0803d58a379dd7a5ae1536199faa5d71b809a/tools/c07)用 Chromium 159 回放。三次实验没有串联成现场链路。
 
 ## 从集群核对主机
 
@@ -26,7 +26,7 @@
 
 ## 复跑与清理
 
-在本仓根执行。前两条仅使用 Python 标准库。第三条要求父目录下有 `ku-frontend`，额外只读比对已固定的 Git 对象。重新生成时按[浏览器步骤](https://github.com/tuxbuddy/ku-frontend/blob/77c0803d58a379dd7a5ae1536199faa5d71b809a/tools/c07/REVIEW.md)复跑，保留新的耗时分布，复核归属后再更新浏览器版本与摘要。
+在本仓根执行。前两条仅使用 Python 标准库。第三条优先读取父目录下的 `kubuddy-frontend`，也兼容原目录 `ku-frontend`，额外只读比对已固定的 Git 对象。重新生成时按[浏览器步骤](https://github.com/tuxbuddy/kubuddy-frontend/blob/77c0803d58a379dd7a5ae1536199faa5d71b809a/tools/c07/REVIEW.md)复跑，保留新的耗时分布，复核归属后再更新浏览器版本与摘要。
 
 ```sh
 python3 -B scripts/ci/c07/verify.py

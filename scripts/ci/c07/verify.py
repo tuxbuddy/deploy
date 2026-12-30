@@ -81,13 +81,16 @@ def verify(workspace=None):
     require(hashlib.sha256(source).hexdigest() == BASE_SHA, "changed B08 input")
     require(hashlib.sha256(report).hexdigest() == REPORT_SHA, "changed C07 report")
     if workspace is not None:
+        checkout = workspace / "kubuddy-frontend"
+        if not checkout.is_dir():
+            checkout = workspace / "ku-frontend"
         upstream = subprocess.check_output(
-            ["git", "-C", str(workspace / "ku-frontend"), "show", UI + ":tools/c07/report.json"])
+            ["git", "-C", str(checkout), "show", UI + ":tools/c07/report.json"])
         require(upstream == report, "browser archive differs")
     return compare(json.loads(source), json.loads(report))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", type=Path, help="also read the pinned ku-frontend git object")
+    parser.add_argument("--workspace", type=Path, help="also read the pinned kubuddy-frontend git object")
     print(json.dumps(verify(parser.parse_args().workspace), indent=2))

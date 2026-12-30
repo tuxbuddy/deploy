@@ -10,6 +10,11 @@ import time
 from lab import Cluster, Control, KIND_NODE, CONTROL, NS, POD, POSTGRES, ROOT, IMAGE, SAMPLER, require, run, wait
 
 
+def sdk_dir():
+    # The archived B08 exercise used a short-name checkout.
+    return Path("kubuddy-sdk") if Path("kubuddy-sdk").is_dir() else Path("ku-sdk")
+
+
 def owner(item, kind):
     refs = [x for x in item["metadata"]["ownerReferences"] if x.get("controller")]
     require(len(refs) == 1 and refs[0]["kind"] == kind and refs[0]["apiVersion"] == "apps/v1" and
@@ -85,7 +90,7 @@ def exercise(work):
     api = Control(work, tag)
     report = {"schema": "b08/v1", "source": api.source, "warmup": {}, "cases": [],
               "versions": {"service": CONTROL, "postgres": POSTGRES, "nodes": KIND_NODE,
-                           "kind": run("kind", "version"), "sdk": run("git", "-C", "ku-sdk", "rev-parse", "HEAD"),
+                           "kind": run("kind", "version"), "sdk": run("git", "-C", sdk_dir(), "rev-parse", "HEAD"),
                            "plugin": run("git", "-C", "manage-plugins", "rev-parse", "HEAD"),
                            "deploy": run("git", "-C", "deploy", "rev-parse", "HEAD")}}
     cases, warmup = report["cases"], report["warmup"]
@@ -136,7 +141,7 @@ def prepare(work):
     for image in (KIND_NODE, CONTROL, POSTGRES):
         print("pull", image.split("@")[0], flush=True)
         run("docker", "pull", image, timeout=240)
-    run("bash", "ku-sdk/go/examples/release-pair/build.sh", work / "client", timeout=480)
+    run("bash", sdk_dir() / "go/examples/release-pair/build.sh", work / "client", timeout=480)
     (work / "client/current").rename(work / "current")
     import shutil
     base = Path(__file__).resolve().parent
