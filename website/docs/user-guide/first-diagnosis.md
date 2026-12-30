@@ -45,6 +45,8 @@ python3 -B scripts/e2e/first_diagnosis_lab.py close-control
 python3 -B scripts/e2e/first_diagnosis_lab.py down
 ```
 
+`verify` 会保存 B 组原始复测编号。`close-control` 在操作前后都核对项目、节点、告警来源、规则、资源、任务关联、指标、阈值和失败结论。缺失原任务、关联了后一次复测或已观察到恢复时，停止操作。若提交后复核失败，先查当前状态，不要重复关闭。
+
 如果处理中断，先检查 `status`。同一轮成功后重复执行 `verify`、`close-control` 不会重复提交。回放中断、样本编号变化或服务不可用时，按“环境中断”归档，执行 `down`，重新开始一套空白数据。需要终止等待时先在复测窗口按 Ctrl+C。重复 `down` 不影响其他项目。不要把同一人的重试计成新的首次试用。
 
 ### 主持人核对表

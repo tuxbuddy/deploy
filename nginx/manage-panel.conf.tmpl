@@ -23,6 +23,7 @@ map $status $manage_asset_cache {
 # upstream + keepalive：复用到 manage-service 的 TCP 连接（manage#26）。
 # 前提：location 级 proxy_http_version 1.1 + proxy_set_header Connection ""。
 upstream manage_service {
+    zone manage_service 128k;
     server __SERVICE_ADDR__;
     keepalive 32;
 }
@@ -66,6 +67,12 @@ server {
         # agent 的 metrics/plugin-data 上报体常超默认 8k/16k 缓冲：关闭请求体
         # 临时文件缓冲（对齐 k8s/base 的 #25 修复；manage#26）。
         proxy_request_buffering off;
+        # 只在连接失败或超时后尝试下个副本，限制建连等待，保留长响应。
+        # 请求发出后禁止跨副本重播 POST，服务端 503 交给客户端按回执处理。
+        proxy_connect_timeout 350ms;
+        proxy_next_upstream error timeout;
+        proxy_next_upstream_tries 3;
+        proxy_next_upstream_timeout 1200ms;
     }
 
     # 旧 tRPC 契约：控制台旧页面（设置/项目信息、整机监控、用户管理等）直接请求

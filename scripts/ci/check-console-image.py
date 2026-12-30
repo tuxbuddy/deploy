@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from console_replacement import check_access_lines, test_replacement
+
 
 ROOT = Path(__file__).resolve().parents[2]
 INDEX = b'<script src="/assets/app-abc123.js"></script>'
@@ -61,12 +63,14 @@ def verify(port):
     assert status == 404 and headers.get_all("Cache-Control") == ["no-store"]
 
 
-def verify_routes(image, config, upstream, legacy, entrypoint=None, command=()):
+def verify_routes(image, config, upstream, legacy, entrypoint=None, command=(), renderer=None):
     args = ["run", "-d", "--rm", "-p", "127.0.0.1::80", "--add-host", f"{upstream}:127.0.0.1"]
     if config:
         args.extend(["-v", f"{config}:/etc/nginx/nginx.conf:ro"])
     if legacy:
         args.extend(["--add-host", "ai-service:127.0.0.1"])
+    if renderer:
+        args.extend(["-v", f"{renderer}:/etc/nginx/manage-compose.sh:ro"])
     if entrypoint:
         args.extend(["--entrypoint", entrypoint[0]])
         command = [*entrypoint[1:], *command]
@@ -77,7 +81,19 @@ def verify_routes(image, config, upstream, legacy, entrypoint=None, command=()):
         # No upstream listens on loopback. A 502 proves the path is proxied and
         # did not silently fall through to the SPA or the disabled legacy route.
         assert get(port, "/api/v2/ai/models")[0] == 502
-        assert get(port, "/ai/api/v1/diagnosis-tasks")[0] == (502 if legacy else 503)
+        legacy_code = 502 if legacy else 503
+        assert get(port, "/ai/api/v1/diagnosis-tasks")[0] == legacy_code
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        path = "/api/v1/agents/7/metrics"
+        try:
+            conn.request("POST", path + "?trace=omit-this-query", b"sample",
+                         headers={"Referer": "https://example.invalid/omit-this-referrer"})
+            response = conn.getresponse()
+            assert response.status == 502 and response.read() != INDEX
+        finally:
+            conn.close()
+        check_access_lines(container, {("POST", path, "502"): 1, ("GET", "/api/v2/ai/models", "502"): 1,
+                                       ("GET", "/ai/api/v1/diagnosis-tasks", str(legacy_code)): 1})
     finally:
         docker("stop", "-t", "2", container)
 
@@ -114,9 +130,11 @@ def verify_compose(image):
         assert ("ai-service" in services) == bool(expected)
         frontend = services["manage-frontend"]
         mount = next(v for v in frontend["volumes"] if v["target"] == "/etc/nginx/nginx.conf")
-        assert mount["read_only"]
+        renderer = next(v for v in frontend["volumes"] if v["target"] == "/etc/nginx/manage-compose.sh")
+        assert mount["read_only"] and renderer["read_only"]
+        assert frontend["command"] == (["without-ai"] if edge else ["legacy-ai"])
         verify_routes(image, mount["source"], "manage-service", not edge,
-                      frontend.get("entrypoint"), frontend.get("command") or [])
+                      frontend["entrypoint"], frontend["command"], renderer["source"])
 
 
 def verify_helm(image, context):
@@ -145,6 +163,7 @@ def main():
         image = docker("build", "--quiet", "--network=none", "-f", str(ROOT / "Dockerfile.frontend"), tmp)
         verify_routes(image, None, "manage-service", True)
         verify_compose(image)
+        test_replacement(image, context, compose(edge=True)["manage-frontend"])
         verify_helm(image, context)
         print("Console passed HTML, gzip, ETag, missing asset and AI route checks for Compose, Edge and Helm")
 

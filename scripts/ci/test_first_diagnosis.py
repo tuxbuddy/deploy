@@ -82,7 +82,8 @@ class Trial(unittest.TestCase):
         lab.write(self.run / "run.json", self.meta)
         (self.run / "state").mkdir()
         self.sample = {
-            "project_id": 1, "agents": {"B": {"id": 2, "uuid": "example"}},
+            "project_id": 1, "agents": {r: {"id": i, "uuid": "example" if r == "B" else r}
+                                         for i, r in enumerate("ABCD", 1)},
             "rule_id": 3, "replay": {"metric_throttle": "throttle"},
             "alert_ids": {"B": 4}, "verification_task_ids": {"B": 7},
         }
@@ -180,21 +181,75 @@ class Trial(unittest.TestCase):
             lab.verify(self.run, self.meta)
         replay.assert_not_called()
 
-    def test_manual_control_once_only_after_verification(self):
+    @staticmethod
+    def control_rows():
         node = dict(project_id=1, agent_id=2, resource_id="example")
         alert = dict(node, id=4, state="firing", kind="throttle", source="metric", rule_id=3, verification_task_id=7)
-        replies = [{"alert": alert}, {}, {"alert": dict(alert, state="closed")},
-                   {"task": dict(node, id=7, case_ref="alert:4", status="failed")}]
+        task = dict(node, id=7, case_ref="alert:4", status="failed",
+                    selectors=[dict(source="metric", name="throttle", agg="avg")],
+                    thresholds=[dict(selector="metric:throttle:avg", direction="decrease", min_pct=20)])
+        return alert, task
+
+    def test_manual_control_once_only_after_verification(self):
+        alert, task = self.control_rows()
+        replies = [{"alert": alert}, {"task": task}, {}, {"alert": dict(alert, state="closed")}, {"task": task}]
         with patch.object(lab, "api", side_effect=replies) as api, \
-                patch.object(lab, "login", return_value="host"), redirect_stdout(io.StringIO()):
+                patch.object(lab, "login", return_value="host"), patch.object(lab, "replay") as replay, \
+                redirect_stdout(io.StringIO()):
             with self.assertRaises(RuntimeError):
                 lab.close_control(self.run, self.meta)
             api.assert_not_called()
-            self.meta["verify_s"] = 200
+            lab.verify(self.run, self.meta)
+            self.assertEqual(lab.existing(self.run)["control_task_id"], 7)
+            lab.verify(self.run, lab.existing(self.run))
+            replay.assert_called_once()
             lab.close_control(self.run, self.meta)
             lab.close_control(self.run, lab.existing(self.run))
+        self.assertEqual([c.args[1] for c in api.call_args_list],
+                         ["/alerts/4", "/verification-tasks/7", "/alerts/4/resolve", "/alerts/4", "/verification-tasks/7"])
         self.assertEqual([c.args[1] for c in api.call_args_list if len(c.args) > 2], ["/alerts/4/resolve"])
         self.assertTrue(lab.existing(self.run)["closed"])
+
+    def test_manual_control_validates_before_writing(self):
+        self.meta.update(verify_s=200, control_task_id=7)
+        for kind, changes in [
+            ("alert", {"source": None}), ("alert", {"source": "external"}), ("alert", {"target_label": "pod"}),
+            ("alert", {"project_id": 2}), ("alert", {"verification_task_id": 9}), ("alert", {"id": 6}),
+            ("alert", {"state": "resolved"}), ("alert", {"resolved_at": "2026-12-27T00:00:00Z"}),
+            ("task", {"id": 8}), ("task", {"case_ref": "alert:9"}), ("task", {"project_id": 2}),
+            ("task", {"resource_id": "another"}), ("task", {"agent_id": 3}), ("task", {"status": "succeeded"}),
+            ("task", {"status": "inconclusive"}), ("task", {"diagnosis_task_id": 2}), ("task", {"selectors": []}),
+            ("task", {"thresholds": [dict(selector="metric:throttle:avg", direction="increase", min_pct=20)]}),
+        ]:
+            with self.subTest(kind=kind, fields=changes):
+                alert, task = self.control_rows()
+                (alert if kind == "alert" else task).update(changes)
+                with patch.object(lab, "api", side_effect=[{"alert": alert}, {"task": task}]) as api, \
+                        patch.object(lab, "login", return_value="host"), self.assertRaises(RuntimeError):
+                    lab.close_control(self.run, self.meta)
+                self.assertNotIn("closed", self.meta)
+                self.assertFalse(any(len(c.args) > 2 for c in api.call_args_list))
+
+    def test_drifted_control_task_in_state_blocks_network(self):
+        for previous, modified in [(None, 7), (7, 9), (7, 0), (1, True)]:
+            with self.subTest(previous=previous, modified=modified):
+                meta = dict(self.meta, verify_s=1, control_task_id=previous)
+                lab.write(self.run / "state/state.json", dict(self.sample, verification_task_ids={"B": modified}))
+                with patch.object(lab, "login") as login, patch.object(lab, "api") as api, self.assertRaises(RuntimeError):
+                    lab.close_control(self.run, meta)
+                login.assert_not_called()
+                api.assert_not_called()
+
+    def test_drifted_control_after_close_is_not_recorded_or_retried(self):
+        self.meta.update(verify_s=200, control_task_id=7)
+        alert, task = self.control_rows()
+        replies = [{"alert": alert}, {"task": task}, {}, {"alert": dict(alert, state="closed")},
+                   {"task": dict(task, status="succeeded")}]
+        with patch.object(lab, "api", side_effect=replies) as api, \
+                patch.object(lab, "login", return_value="host"), self.assertRaises(RuntimeError):
+            lab.close_control(self.run, self.meta)
+        self.assertEqual([c.args[1] for c in api.call_args_list if len(c.args) > 2], ["/alerts/4/resolve"])
+        self.assertNotIn("closed", lab.existing(self.run))
 
     def test_native_processes_stay_local(self):
         conf = lab.native.nginx_config(50100, 50200)

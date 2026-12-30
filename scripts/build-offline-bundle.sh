@@ -250,6 +250,9 @@ if grep -Eiq "^[^#]*([[:space:]\"'=]|://)(ai-service|ku(buddy)?-service|ark)([:;
     echo "离线 Nginx 配置仍依赖未打包的上游" >&2
     exit 1
 fi
+# Docker DNS must follow a replaced manage-service on the offline Compose network.
+sh "$ROOT/nginx/manage-compose.sh" without-ai --render < "$OUT/manage-console.conf" > "$OUT/manage-console.rendered"
+mv "$OUT/manage-console.rendered" "$OUT/manage-console.conf"
 cat > "$OUT/.env.example" <<'ENV_EOF'
 # 生成独立随机密钥，JWT 至少 32 字节。仅用于新的单机 SQLite 实例。
 AUTH_JWT_SECRET=

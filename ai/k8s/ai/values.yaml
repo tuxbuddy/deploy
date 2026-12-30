@@ -61,7 +61,9 @@ integration:
   manageBaseUrl: ""
   # diaglite 随本 chart 部署，默认走集群内地址
   diagliteBaseUrl: 'http://{{ include "ai.fullname" . }}-diaglite:8787'
+  # 可选的只读引用复核。同时填外部 diagagent 和 Manage 根地址。
   diagagentBaseUrl: ""
+  readingsBaseUrl: ""
 
 # ---- 密钥（required-validated，缺省给中文报错）----
 secrets:
@@ -70,6 +72,8 @@ secrets:
   llmBaseUrl: "https://api.openai.com/v1"
   llmModel: "gpt-4o-mini"
   diagliteApiToken: ""
+  # 启用引用复核时设置，或由 existingSecret 提供同名键。
+  diagagentApiToken: ""
   mysqlRootPassword: ""
   mysqlPassword: ""
   redisPassword: ""

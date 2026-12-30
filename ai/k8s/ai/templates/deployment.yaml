@@ -152,6 +152,15 @@ spec:
                 secretKeyRef: { name: {{ $secret }}, key: diagliteApiToken }
             - name: DIAG_AUTH_HEADER
               value: "Authorization: Bearer $(DIAGLITE_API_TOKEN)"
+            {{- if .Values.integration.readingsBaseUrl }}
+            - name: DIAG_READINGS_BASE_URL
+              value: {{ .Values.integration.readingsBaseUrl | quote }}
+            - name: DIAGAGENT_BASE_URL
+              value: {{ required "integration.diagagentBaseUrl is required for readings" .Values.integration.diagagentBaseUrl | quote }}
+            - name: DIAGAGENT_API_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ $secret }}, key: diagagentApiToken }
+            {{- end }}
             {{- if .Values.mysql.enabled }}
             - name: DB_PASSWORD
               valueFrom:
