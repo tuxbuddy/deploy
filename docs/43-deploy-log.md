@@ -2321,3 +2321,16 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 基线：`service-release.json` 更新为 v0.10.2 / 4e6243e / Pod imageID `sha256:a88a3402…` / db_service `manage-postgres-rw`，`service-image.tgz` 更新；旧版备份 `service-*-before-v0.10.2.*`；`service.lock` 无残留，`watch-service.sh --once` rc=0。
 - 收尾：关闭 issue #165。
 
+## 2026-12-31 分布式 manage-service 弹性扩缩容与数据上报深度测试（v0.10.3/v0.10.4）
+
+- 测试用例与结果：`.deeptest/elastic-20261231/`（`测试用例.md`、`测试报告-20261231.md`、`ec-results.json`、`rd-results.json`、`cr-results.json`）。
+- 首轮在 v0.10.2 上发现缺陷：制品上传落到 pod-2（本地 PVC）后缩容 3→2 移除 pod-2，从 pod-0/pod-1 下载返回 404；根因是 peerfs 仅按需拉取（EnsureLocal）/删除广播，写入未复制到其他副本，弹性缩容会丢失唯一持有点的文件。
+- 修复（manage-service 提交 `50b1db9`）：peerfs 新增写穿复制 `Replicate` 与 `PUT /internal/peerfs/file`（HMAC 签名、临时文件原子替换、`POD_IP` 跳过自身）；制品 CAS 保存（含 agent 制品）与分片上传完成后主动复制到所有可达副本；`k8s/base/manage-service.yaml` 增加 `POD_IP` downward API 环境；新增 peerfs/artifact 复制测试。全量 `go test ./...` 通过。
+- 发布：v0.10.3（release `b358eb4`，修复）；因新增 PUT 路由未同步契约导致 CI 契约测试失败，补生成 `docs/routes.json`/`docs/openapi.json`/`docs/PARITY.md`（提交 `8adcdc2`）并发布 v0.10.4（release `0f6603d`）。v0.10.4 CI 与 Release 流水线均 success，Release 附件齐全。
+- 重跑结果（v0.10.3 代码；v0.10.4 同代码+契约文档）：
+  - EC 8/8：2→3→2→1→2 弹性循环正常；第 3 副本落 worker02、PVC Bound；1→2 复用 data-manage-service-1（UID 不变）；2→3→2→1→2 全程探测 47/47 health=200、47/47 login=200；PG 3/3、Redis 1主2从、CH 15/15 active，Pod 0 重启。
+  - RD 12/12：指标批次 10 条三副本一致（sum=55）；host 批次跨副本重放 deduplicated=5 不重复；插件 zlib protobuf 3 行+2 投影+latest 3 行正确；同 upload ID 同 payload rows=0、不同 payload 409；非法入参 400/404/401；跨副本 Token/Cookie 200；查询 API 三副本一致。
+  - CR 6/6：3 副本并发各 100 样本=300 行无丢失；并发重放合计 inserted=4/dedup=4；持续上报缩容 3→2→1 共 166 批全部 200 且每批 5 行精确入库；扩容 2→3 共 85 批全部成功且新 pod-2 可写；修复后 pod-2 上传制品缩容后 pod-0/1 下载 SHA256 一致、删除后 404；3→2→3 重建 PVC UID 不变、历史指标/插件/制品可读。
+- 43 部署：v0.10.3 临时验证后部署 v0.10.4；当前 `/version=v0.10.4`（git_commit `0f6603d`，image config `sha256:8894603f…`、pod imageID `sha256:61c10261…`），manifest 已含 `POD_IP`；v0.10.4 复验：pod-2 上传制品 28 → 缩容 3→2 → pod-0/1 下载 SHA256 一致（9332a34e5244）→ 删除后 404。基线更新，旧版备份 `service-*-before-v0.10.4.*`；2 副本 2 端点、health/frontend 200、watch-service rc=0。
+- 清理：测试 agent/制品/CH 指标/插件数据/回执全部清理（三 CH 副本测试数据 0，PG 测试 agent/artifacts 0）；最终 2 副本（master01/worker01）。
+
