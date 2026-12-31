@@ -2289,3 +2289,9 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
   - 部署：`0.3.0+b1d6ad7`（image config `sha256:b7b216a6…`、Pod imageID `sha256:f2917b89…`），`/api/v2/ai/health` status=ok、build.commit=b1d6ad7。
 - 基线更新：`service-release.json` 保留 database/db_service/topology；旧镜像与基线备份 `*-before-{783a24f,b1d6ad7}.*`。
 - 验收：核心 Pod 全部 Running（manage-service 2/2 跨 master01/worker01、PG/Redis/frontend 在 worker02、ai-service 在 worker01、manage-agent 3/3）；三项守护均 ok、failures=0；近 2 分钟四组件日志 ERROR/FATAL/panic 均为 0；issue #180 与 #60 均已关闭。
+
+## 2026-12-31 发布 manage-service v0.10.0 与 ai-service v0.4.0 并部署 43
+
+- manage-service v0.10.0：`VERSION` 0.9.0 → 0.10.0，`gen-changelog.sh --new v0.10.0` 生成 CHANGELOG，提交 `d5c25dc release: v0.10.0` 并打 tag `v0.10.0`；GitHub Actions release 流水线成功，Release 附件 build-manifest.json / checksums.txt / linux-amd64 / linux-arm64 齐全（https://github.com/tuxbuddy/manage-service/releases/tag/v0.10.0）。43 下载官方 `manage-service-linux-arm64` 并校验 SHA-256 后重建镜像滚动 StatefulSet：`/version=v0.10.0`（git_commit `d5c25dc…`），image config `sha256:deaac38b…`、Pod imageID `sha256:623ee2e8…`；基线更新（含 topology/database/version），旧版备份 `service-*-before-v0.10.0.*`。
+- ai-service v0.4.0：tag `v0.4.0`（`b1d6ad7`），构建 Linux amd64/arm64 的 ai-service / diaglite / diagagent 与 checksums.txt，创建 GitHub Release（https://github.com/tuxbuddy/ai-service/releases/tag/v0.4.0）；43 使用同批 arm64 产物重建镜像滚动 Deployment：health status=ok、build.version=v0.4.0、commit=`b1d6ad7`，image config `sha256:0875d8fd…`、Pod imageID `sha256:24d3ca70…`；基线更新，旧版备份 `ai-*-before-v0.4.0.*`。
+- 验收：manage-service-0/1 运行在 master01/worker01（StatefulSet 2/2），ai-service 1/1、frontend 1/1、PG/Redis/ClickHouse 1/1、manage-agent 3/3；三项守护均 ok、failures=0；登录与 `/api/v1/projects` 200。
