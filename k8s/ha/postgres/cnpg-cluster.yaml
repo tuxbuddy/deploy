@@ -1,0 +1,39 @@
+# CNPG PostgreSQL 高可用集群（manage 关系库）- 43 环境
+# 三实例流复制 + 自动选主（CNPG operator），manage-postgres-rw 为读写入口。
+# 镜像 ghcr.io/cloudnative-pg/postgresql:16.4 需提前导入三节点。
+# 凭据 Secret manage-postgres-cnpg（键 username/password），与旧库同密码，便于无感切换。
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: manage-postgres
+  namespace: manage
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.4
+  imagePullPolicy: IfNotPresent
+  postgresql:
+    parameters:
+      max_connections: "200"
+      shared_buffers: 256MB
+  bootstrap:
+    initdb:
+      database: manage
+      owner: manage
+      secret:
+        name: manage-postgres-cnpg
+      encoding: UTF8
+  storage:
+    size: 10Gi
+    storageClass: local-path
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  primaryUpdateStrategy: unsupervised
