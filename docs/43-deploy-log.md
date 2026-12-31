@@ -2312,3 +2312,12 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - manage-service 滚动更新回归：`kubectl rollout restart sts/manage-service` 期间 health 38/38、login 38/38 均为 200，`/version=v0.10.1`，`watch-service.sh --once` rc=0。
 - 最终状态：PG 3/3 healthy；Redis 3/3（ha-0 master、ha-1/ha-2 slave）；ClickHouse 3/3（15/15 active、queue 0）；manage-service 2/2；旧单机 sts 仍为 0；应用 health/frontend/projects/agents 均 200；CI 通过。
 
+## 2026-12-31 修复 manage-service#165 并发布 v0.10.2
+
+- 修复 #165：`internal/app/repository/storage_nodes.go` 的 `pushRepositoryToNode` 与 `copyTree` 两个 `filepath.Walk` 回调内去掉延迟到遍历结束才执行的 `defer Close`，改为每轮显式关闭文件（含错误路径）；新增 `TestPushRepositoryToNodeClosesEachFile` 以 80 文件目录验证遍历上传过程中 fd 峰值增长受控（<20）。提交 `691e963`。
+- 发布：`VERSION` 0.10.1→0.10.2，`gen-changelog.sh --new v0.10.2`，release 提交 `4e6243e`，tag `v0.10.2` 已推送；GitHub Actions release 流水线成功，Release 附件 build-manifest.json / checksums.txt / linux-amd64 / linux-arm64 齐全。
+- 校验：`go test -count=1 ./...` 全量通过；部署 CI `check-k3s43.py` 通过。
+- 43 部署：本地 `make build-linux-arm64 VERSION=v0.10.2` 生成 arm64 产物（62M）并构建镜像（config `sha256:02959d48…`）；三节点导入后 `rollout restart sts/manage-service` 完成，2 副本就绪（master01/worker01）；`/version` 返回 `v0.10.2` / git_commit `4e6243e`，`/health` 200，登录与 `/api/v1/projects`、`/api/v1/agents` 200，近 2 分钟日志 ERROR/FATAL 0。
+- 基线：`service-release.json` 更新为 v0.10.2 / 4e6243e / Pod imageID `sha256:a88a3402…` / db_service `manage-postgres-rw`，`service-image.tgz` 更新；旧版备份 `service-*-before-v0.10.2.*`；`service.lock` 无残留，`watch-service.sh --once` rc=0。
+- 收尾：关闭 issue #165。
+
