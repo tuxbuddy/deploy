@@ -96,6 +96,20 @@ Ark 端的 `ARK_CONTEXT_PROJECTS` 用于限定可返回归属摘要的项目，�
 | `TERMINAL_RETENTION_DAYS` | 7 | 输入/输出/会话记录保留天数 |
 | `TERMINAL_LEGACY_AUTHZ` | false | `true` 恢复「项目成员均可读写会话」的旧口径（缺省仅属主/超管） |
 
+### 主机文件管理（只读）
+
+详见用户指南「文件管理」页；面板只提供 `list` / `stat` / `read` / `download`，没有写入口。
+节点默认关闭（agent 侧 `control_plane.enable_file_manager: false`），心跳上报
+`file_manager_enabled=true` 后服务端才放行；旧 agent 或未开启的节点一律不支持。
+路径解析、符号链接重落地与内置拒绝清单（`/proc` `/sys` `/dev` `/var/lib/kubelet`
+`/var/lib/docker` `/var/lib/containerd`）在 manage-agent 侧执行。
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `FILE_PENDING_TTL_MIN` | 2 | 未完成文件请求过期时间（分钟），过期置 expired |
+| `FILE_RESULT_RETENTION_MIN` | 30 | 终态请求与下载分块保留时间（分钟） |
+| `FILE_DOWNLOAD_MAX_BYTES` | 67108864 | 单次下载大小上限（默认 64 MiB，硬上限 512 MiB） |
+
 ### 告警中心
 
 详见用户指南「告警中心」页；行为开关全部缺省关。

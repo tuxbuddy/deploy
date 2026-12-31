@@ -46,6 +46,10 @@ stringData:
       enable_metrics: true
       metrics_interval_sec: 60
       enable_inventory: false
+      # 主机文件管理（只读）：默认关闭；开启需将节点根以只读方式挂载进容器
+      # （如 /host），并把 file_root 配成该挂载点（请求路径仍为宿主机绝对路径语义）。
+      enable_file_manager: {{ .Values.agent.controlPlane.enableFileManager | default false }}
+      file_root: {{ .Values.agent.controlPlane.fileRoot | default "/" | quote }}
 ---
 apiVersion: v1
 kind: ConfigMap

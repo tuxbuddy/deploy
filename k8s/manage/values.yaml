@@ -153,6 +153,10 @@ agent:
   controlPlane:
     enableOps: false
     allowPluginManagement: false
+    # 主机文件管理（只读，默认关闭）：开启需把节点根以只读方式挂载进 agent 容器
+    # （extraVolumes/extraVolumeMounts 加 hostPath / -> /host，readOnly），并把 fileRoot 设为 /host。
+    enableFileManager: false
+    fileRoot: "/"
   # 可写 plugins_conf_dir（/opt/manage-agent/plugin-conf）的持久化方式：
   #   留空 = emptyDir（Pod 内容器重启保留，Pod 重建回到镜像/ConfigMap 种子默认值）；
   #   hostPath = 每节点宿主机目录（DaemonSet 常用，跨 Pod 重建保留现场下发配置）；

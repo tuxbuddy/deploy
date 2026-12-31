@@ -124,6 +124,14 @@ kubectl -n manage patch svc manage-service  -p '{"spec":{"type":"NodePort"}}'  #
 
 旧 TCP 和 tRPC 网关已下线。存量节点按[迁移指南](migration.md)升级并切换到 HTTP 接口。
 
+主机文件管理（只读）默认关闭：agent 侧需 `control_plane.enable_file_manager: true`，且读取范围按
+`file_root` 落地。裸机 agent 直接填 `file_root: "/"`；容器化 agent 需先把节点根以只读方式挂载进容器
+（43 变体为 `/host`，`k8s/base/manage-agent.yaml` 已挂载），再配 `file_root: "/host"`，请求路径仍按
+宿主机绝对路径语义传入。chart 的 agent DaemonSet 默认零特权、不挂宿主机根，因此保持
+`agent.controlPlane.enableFileManager: false`；确需开启时用 `agent.extraVolumes` / `extraVolumeMounts`
+以 `readOnly: true` 挂载节点根，并把 `agent.controlPlane.fileRoot` 设为对应挂载点。
+43 的 `k8s/agent-config.template.yaml` 已开启该能力（`enable_file_manager: true` + `file_root: "/host"`）。
+
 ## 5. 升级与回滚
 
 ```bash
@@ -295,6 +303,7 @@ MySQL 与 PostgreSQL 使用[一致性备份和空库试恢复](incident-duty.md)
 | `agent.observability.extraCapabilities` | `[]` | 旧内核（<5.8）显式追加 `CAP_SYS_ADMIN` |
 | `agent.nodeSelector` / `tolerations` | 空 | 收敛观测节点（如按内核版本打标） |
 | `agent.controlPlane.enableOps` / `allowPluginManagement` | `false` / `false` | 控制面运维与插件管理开关；中继页面下发需同时设为 `true` |
+| `agent.controlPlane.enableFileManager` / `fileRoot` | `false` / `"/"` | 只读主机文件管理开关与 agent 内落地根；开启需只读挂载节点根并指向该挂载点（如 `/host`） |
 | `agent.pluginsConf.hostPath` / `existingClaim` | `""` / `""` | 可写 `plugins_conf_dir` 持久化（互斥；留空用 emptyDir，Pod 重建回到种子默认） |
 | `agent.extraVolumes` / `extraVolumeMounts` | `[]` | 额外卷/挂载（上游镜像已内置 ebpf_sensor，仅特殊场景追加） |
 | `monitoring.enabled` | `false` | 可选监控栈（轻量 Prometheus + Grafana，见第 11 节） |

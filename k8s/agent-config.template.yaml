@@ -70,3 +70,7 @@ control_plane:
   enable_inventory: true
   inventory_interval_sec: 21600
   artifact_dir: ""
+  # 主机文件管理（只读）：43 DaemonSet 已将宿主机根以只读方式挂载到 /host，
+  # 请求路径按宿主机绝对路径语义解析（file_root 只是容器内落地根）。
+  enable_file_manager: true
+  file_root: "/host"
