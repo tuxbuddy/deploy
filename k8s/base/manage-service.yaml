@@ -110,6 +110,11 @@ spec:
               value: "18080"
             - name: SERVER_MODE
               value: release
+            # peerfs 写穿复制时用来跳过自身端点（防止向自己重复 PUT 文件）。
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
             - name: CONFIG_PATH
               value: /etc/manage/config.yaml
             # 关系库：43 环境使用独立 PostgreSQL（StatefulSet manage-postgres，见 manage-postgres.yaml）；
