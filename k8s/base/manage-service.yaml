@@ -207,6 +207,11 @@ spec:
             # 多副本共享缓存/鉴权失效/心跳节流（manage-redis，纯缓存无持久化）。
             - name: REDIS_ADDR
               value: manage-redis:6379
+            # issue #180：per-replica /data 卷的跨副本文件按需读取/删除传播。
+            # 指向 headless Service（DNS 返回所有副本 Pod IP）；内部端点
+            # /internal/peerfs/file 用 AUTH_JWT_SECRET 做 HMAC 签名校验。
+            - name: STORAGE_PEER_DISCOVERY
+              value: manage-service-headless.manage.svc.cluster.local
           ports:
             - name: http
               containerPort: 18080

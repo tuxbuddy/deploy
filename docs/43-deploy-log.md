@@ -2276,3 +2276,16 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
   - 制品跨副本不一致：经副本 0 上传 artifact（id=16）在副本 0 下载 200、副本 1 下载 404 `Cannot open requested path`（元数据 200）；反向（id=17）同样；经非属主副本 DELETE 返回成功但文件仍留在属主 `/data/artifacts/objects/47/…` 成孤儿；同路径还影响 publish / AI 附件。已提 tuxbuddy/manage-service#180（关联 deploy#28）。
   - ai-service `TestWrapperScriptCleansTempFileOnSignal` 在 darwin 的 internal/diag/manage 与 internal/diag/tms 失败（wrapper did not stop after SIGTERM），Linux 容器通过；已提 tuxbuddy/ai-service#60。
 - 边界：集群仅 3 个可调度节点，manage-postgres（PVC 钉在 worker02）、manage-redis、ClickHouse 仍在 worker02；manage-service 两副本已跨 master01 / worker01，PG 与 Redis 已具备反亲和配置；local-path RWO 限制下的跨节点高可用仍由 deploy#28 跟踪。旧 Deployment 已删除，回滚依据快照与旧 PVC `manage-data`。
+
+## 2026-12-31 修复 manage-service#180 与 ai-service#60 并部署（service 783a24f / ai 0.3.0+b1d6ad7）
+
+- 修复 manage-service#180（多副本 per-replica /data 跨副本文件）：
+  - 新增 `internal/pkg/peerfs` 与 `/internal/peerfs/file` 内部端点：HMAC-SHA256 签名（AUTH_JWT_SECRET，±5 分钟时间戳），仅允许配置的 /data 根目录（artifacts / publish / ai-attachments / releases）；`STORAGE_PEER_DISCOVERY` 指向 headless Service 发现副本。
+  - 文件下载/读取路径（artifacts、AI 附件、仓库发布树 `/repo`、release、分片合并）本地缺失时自动向 peer 拉取并原子缓存；删除 artifact / AI 附件 / 节点物料时广播所有副本；artifact 删除文件清理失败返回错误不再静默成功。
+  - 更新 OpenAPI 与路由清单（新增 2 条内部路由）；新增单元测试覆盖 peer 拉取、越权路径拒绝、删除广播、签名/时钟校验；manage-service 全量 `go test -count=1 ./...` 通过；提交 `783a24f` 已推送 main。
+  - 部署：image config `sha256:b0d5a0d4…`、Pod imageID `sha256:4436374c…`、`:30897/version=783a24f`；k8s/base/manage-service.yaml 增加 `STORAGE_PEER_DISCOVERY=manage-service-headless.manage.svc.cluster.local`，StatefulSet 两副本滚动完成，日志 `peerfs enabled`。
+  - 线上验证：pod0 上传 artifact id=18，pod1 下载 200（28 字节，内容正确）；反向 id=19 从 pod0 下载 200；经非属主 pod1 删除 id=20 后属主 pod0 文件已消失；测试数据清理后 DB 行 0；未签名访问内部端点 403。
+- 修复 ai-service#60（darwin wrapper 信号测试）：wrapper 改为后台执行 bash 载荷并 `wait`，TERM/INT/HUP trap 显式 kill 子进程后退出，EXIT 清理临时文件；macOS 重复 `go test -count=10 ./internal/diag/{manage,tms} -run TestWrapperScript` 通过，全量 `go test ./...` 通过；提交 `b1d6ad7` 已推送 main。
+  - 部署：`0.3.0+b1d6ad7`（image config `sha256:b7b216a6…`、Pod imageID `sha256:f2917b89…`），`/api/v2/ai/health` status=ok、build.commit=b1d6ad7。
+- 基线更新：`service-release.json` 保留 database/db_service/topology；旧镜像与基线备份 `*-before-{783a24f,b1d6ad7}.*`。
+- 验收：核心 Pod 全部 Running（manage-service 2/2 跨 master01/worker01、PG/Redis/frontend 在 worker02、ai-service 在 worker01、manage-agent 3/3）；三项守护均 ok、failures=0；近 2 分钟四组件日志 ERROR/FATAL/panic 均为 0；issue #180 与 #60 均已关闭。
