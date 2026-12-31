@@ -178,7 +178,12 @@ def check_ha_manifests():
     assert ch_sts["spec"]["replicas"] == 3
     assert ch_sts["spec"]["podManagementPolicy"] == "Parallel"
     assert required_anti_affinity(ch_sts["spec"]["template"]["spec"], "clickhouse-ha")
-    assert {c["name"] for c in ch_sts["spec"]["template"]["spec"]["containers"]} == {"clickhouse", "keeper"}
+    ch_containers = {c["name"]: c for c in ch_sts["spec"]["template"]["spec"]["containers"]}
+    assert set(ch_containers) == {"clickhouse", "keeper"}
+    # Keeper 以 clickhouse(101) 用户运行，避免 Pod 重建后 root 与数据属主 clickhouse 不一致崩溃
+    keeper_sc = ch_containers["keeper"].get("securityContext", {})
+    assert keeper_sc.get("runAsUser") == 101 and keeper_sc.get("runAsGroup") == 101
+    assert keeper_sc.get("runAsNonRoot") is True
     ch_svc = next(o for o in ch_docs if o["kind"] == "Service" and o["metadata"]["name"] == "clickhouse")
     assert ch_svc["spec"]["selector"] == {"app": "clickhouse-ha"}
     ch_cm = next(o for o in ch_docs if o["kind"] == "ConfigMap")

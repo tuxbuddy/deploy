@@ -152,6 +152,10 @@ spec:
               mkdir -p /out/keeper
               sed -e "s|__REPLICA__|replica-${ORD}|g" -e "s|__FQDN__|${FQDN}|g" /templates/ha.xml.tmpl > /out/ha.xml
               sed -e "s|__SERVER_ID__|${SID}|g" /templates/keeper.xml.tmpl > /out/keeper/keeper.xml
+              # Keeper 容器以 clickhouse(101) 用户运行；持久化目录属主统一为 101，
+              # 避免 Pod 重建后 root/clickhouse 属主不一致触发 MISMATCHING_USERS_FOR_PROCESS_AND_DATA。
+              mkdir -p /var/lib/clickhouse/keeper
+              chown -R 101:101 /var/lib/clickhouse/keeper
           env:
             - name: POD_NAME
               valueFrom:
@@ -160,6 +164,7 @@ spec:
           volumeMounts:
             - {name: templates, mountPath: /templates, readOnly: true}
             - {name: rendered, mountPath: /out}
+            - {name: data, mountPath: /var/lib/clickhouse}
       containers:
         - name: clickhouse
           image: tuxbuddy/clickhouse-server:k3s43
@@ -186,6 +191,10 @@ spec:
           image: tuxbuddy/clickhouse-server:k3s43
           imagePullPolicy: Never
           command: ["/usr/bin/clickhouse", "keeper", "--config-file=/etc/clickhouse-keeper/keeper/keeper.xml"]
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            runAsNonRoot: true
           ports:
             - {name: keeper, containerPort: 9181}
             - {name: raft, containerPort: 9234}

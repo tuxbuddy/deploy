@@ -2304,3 +2304,11 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 - 基线：`service-release.json` 更新为 v0.10.1 / `5bcc531` / `db_service=manage-postgres-rw` / `topology=statefulset-2-replica`，`service-image.tgz` 更新，移除 `service.lock`，`watch-service.sh --once` rc=0；旧版备份 `service-*-before-v0.10.1.*`。
 - 故障演练：PG 删除主 Pod `manage-postgres-1` 约 14s 切换到 `manage-postgres-2`（worker01），3/3 healthy、`/api/v1/projects` 200；CH 删除 `clickhouse-ha-0` 后其余副本与 Keeper 维持，Pod 自动重建 2/2，三副本 `system.replicas` 3/3 active、queue_size=0，经 Service 查询正常；Redis 主 Pod 删除演练此前完成（修正 `start-redis.sh` 防脑裂后 ha-1 master、ha-0/ha-2 slave，Sentinel 指向正确）。
 
+### 继续测试部署（2026-12-31 下午，HA 回归与缺陷修复）
+
+- 生产路径 Redis 演练：删除 master Pod `manage-redis-ha-1`，Sentinel 将 `manage-redis-ha-0` 提升为 master，三节点 Sentinel 视图一致；ha-1 自动重建为 slave（约 17s）；演练期间 health/login 连续 12/12 返回 200，Projects/Agents 200，应用日志仅出现瞬时 redis 连接重试后恢复。
+- PG 演练：删除副本 `manage-postgres-1` 后约 12s 自动重建并追平（3/3，login 6/6=200）；删除主库 `manage-postgres-2` 并每秒探测，t+3 恢复登录 200（t+1 500、t+2 000 两次瞬时失败），health 15/15=200，新主库 `manage-postgres-1`，集群 3/3 healthy。
+- ClickHouse 缺陷修复：删除 `clickhouse-ha-1` 重建时发现 keeper 容器崩溃（root 进程与 clickhouse 属主数据目录不一致，`MISMATCHING_USERS_FOR_PROCESS_AND_DATA`），during 期间探针 30/30 成功（其余 2 副本可用）。修复 `k8s/ha/clickhouse/clickhouse-ha.yaml`：initContainer 挂载 data 卷 `chown -R 101:101 /var/lib/clickhouse/keeper`，keeper 容器设置 `securityContext.runAsUser/runAsGroup=101`、`runAsNonRoot: true`；CI 增加对应断言。滚动更新后三 Pod 运行 keeper uid=101、0 重启；再次删除 `clickhouse-ha-0`，探针 20/20 成功，重建 2/2、0 重启；经 Service HTTP 写入测试行后三副本可见，清理后均 0；`system.replicas` 15/15 active、queue_size=0。
+- manage-service 滚动更新回归：`kubectl rollout restart sts/manage-service` 期间 health 38/38、login 38/38 均为 200，`/version=v0.10.1`，`watch-service.sh --once` rc=0。
+- 最终状态：PG 3/3 healthy；Redis 3/3（ha-0 master、ha-1/ha-2 slave）；ClickHouse 3/3（15/15 active、queue 0）；manage-service 2/2；旧单机 sts 仍为 0；应用 health/frontend/projects/agents 均 200；CI 通过。
+

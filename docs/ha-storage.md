@@ -44,6 +44,7 @@
 
 1. `StatefulSet/clickhouse-ha` 3 副本（`podManagementPolicy: Parallel`），每 Pod 运行 clickhouse 与 keeper sidecar；required 反亲和跨 3 节点；每副本 local-path 20Gi PVC；PDB `minAvailable: 2`。
 2. 配置由 ConfigMap `clickhouse-ha-templates` 的 initContainer 按 Pod ordinal 渲染：`ha.xml.tmpl`（`<remote_servers>` 1 shard × 3 replica、`interserver_http_port 9009`、Keeper 节点列表 9181）、`keeper.xml.tmpl`（Raft server_id 1/2/3、9234 端口）。Keeper 3 节点满足 2/3 仲裁。
+   - **Keeper 运行用户修复（2026-12-31 测试发现）**：keeper 容器最初以 root 运行，而 clickhouse 容器启动后会把持久卷属主改为 `clickhouse(101)`，Pod 重建后 keeper 重新以 root 启动触发 `MISMATCHING_USERS_FOR_PROCESS_AND_DATA` 并 CrashLoopBackOff。修复：initContainer 挂载 data 卷执行 `mkdir -p /var/lib/clickhouse/keeper && chown -R 101:101 /var/lib/clickhouse/keeper`，keeper 容器显式设置 `securityContext: {runAsUser: 101, runAsGroup: 101, runAsNonRoot: true}`；CI 断言同步覆盖。
 3. 表：在 `msg_etl` 创建 5 张 Replicated 表（`manage_metrics`、`manage_plugin_data`、`manage_bpf_kernel_events`、`manage_plugin_data_latest`、`bpf_histogram_buckets`）+ 物化视图 `manage_plugin_data_latest_mv`；数据从旧单机 ClickHouse 复制并做增量补齐（见迁移记录）。
 4. 业务入口：Service `clickhouse` 选择器由旧 `app.kubernetes.io/name: clickhouse` 切换为 `app: clickhouse-ha`，当前 3 个端点（8123 HTTP），`http://clickhouse:8123` 经 Service 验证 `SELECT 1` 成功；三副本 `system.replicas` 均为 `total_replicas=3 active_replicas=3 queue_size=0`。
 
@@ -64,8 +65,13 @@
 | 演练 | 操作 | 结果 |
 | --- | --- | --- |
 | Redis 主节点故障（早期） | 删除 master Pod `manage-redis-ha-0`；发现重启 Pod 误按旧 Sentinel 视图成为新 master 的脑裂风险 | 已修改 `start-redis.sh` 先对端探测再回退 Sentinel，重建 pod0 后角色正确：ha-1 master、ha-0/ha-2 slave；Sentinel 指向 `manage-redis-ha-1`；登录/projects 200；期间 service 日志有 9/19 条瞬时 redis 错误，failover 后恢复 |
-| PostgreSQL 主节点故障 | 删除当前主 Pod `manage-postgres-1` | 约 14s 完成 failover：新主库 `manage-postgres-2`（worker01），`manage-postgres-1` 自动重建；集群 3/3 healthy；`manage-postgres-rw` 端点切到 10.42.71.67；health 200、登录后 `/api/v1/projects` 200 |
-| ClickHouse Pod 故障 | 删除 `clickhouse-ha-0`（同时带走一个 ClickHouse 副本和一个 Keeper） | 其余 2 副本与 Keeper 维持服务（3 节点 Keeper 2/3 仲裁）；Pod 自动重建为 2/2；三副本 `system.replicas` 恢复 3/3 active、queue_size=0；Service 3 端点恢复，经 Service 查询 `SELECT 1` 正常（未统计单请求瞬时失败率，端点摘除期间可能出现短暂连接失败） |
+| Redis 主节点故障（生产接入路径复测） | 删除当前 master Pod `manage-redis-ha-1` | Sentinel 将 `manage-redis-ha-0` 提升为 master，三节点 Sentinel 视图一致；`manage-redis-ha-1` 自动重建并作为 slave 加入（约 17s）；演练期间 login/health 连续 12/12 返回 200，Projects/Agents 200；应用日志仅出现瞬时 redis pool/dial 告警（切换后恢复 `new master=manage-redis-ha-0`），无持续错误 |
+| PostgreSQL 主节点故障 | 删除当前主 Pod `manage-postgres-1`（第一次） | 约 14s 完成 failover：新主库 `manage-postgres-2`（worker01），`manage-postgres-1` 自动重建；集群 3/3 healthy；`manage-postgres-rw` 端点切到 10.42.71.67；health 200、登录后 `/api/v1/projects` 200 |
+| PostgreSQL 主节点故障（持续探测） | 再次删除当前主 Pod `manage-postgres-2`，每秒探测 health/login | 新主库 `manage-postgres-1`；t+3 秒登录恢复 200（期间 2 次瞬时失败：t+1 500、t+2 000），15/15 次 health 200，登录 13/15 成功；Pod 自动重建，集群 3/3 healthy，Projects 200 |
+| PostgreSQL 副本故障 | 删除副本 `manage-postgres-1` | 主库不变，Pod 约 12s 自动重建并追平，集群恢复 3/3；期间 login 6/6 返回 200，Projects 200 |
+| ClickHouse Pod 故障（修复前，发现缺陷） | 删除 `clickhouse-ha-1`，同时用探针每秒经 Service 查询 | 业务探针 30/30 成功（其余 2 副本继续服务），但重建 Pod 的 keeper 容器因数据属主 clickhouse 与 root 不一致 CrashLoopBackOff；已修复清单（见上文 Keeper 运行用户修复） |
+| ClickHouse Pod 故障（修复后复测） | 滚动更新验证 3 Pod 依次重建后，再次删除 `clickhouse-ha-0` 并用探针每秒经 Service 查询 | 探针 20/20 成功，三 Pod 均 2/2 Running 且 0 重启（keeper uid=101）；三副本 `system.replicas` 15/15 active、queue_size=0；经 Service HTTP 写入一行测试数据后三副本均立即可见，清理后三副本均为 0 |
+| manage-service 滚动更新 | `kubectl rollout restart sts/manage-service` 并每秒探测 health/login | 滚动期间 health 38/38、login 38/38 均为 200；两副本就绪，`/version=v0.10.1`，`watch-service.sh --once` rc=0 |
 
 ## 运维与回滚
 
