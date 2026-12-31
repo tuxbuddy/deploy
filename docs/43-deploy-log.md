@@ -2260,3 +2260,19 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
   - ai-service `594f317`：交叉编译三件套 `0.3.0+594f317`，仅导入镜像并滚动 Deployment（未 apply 仓库清单）；image config `sha256:9bc292a9…`，Pod imageID `sha256:f4eb12c1…`，`/api/v2/ai/health` status=ok、build.commit=594f317。
   - manage-agent `5f96642`（0.6.0）：`tuxbuddy/agent-builder:1.27-bash` 容器内从干净树编译静态主程序（Version=0.6.0 / Commit=5f96642）与 manage-plugins v0.2.0 全部 10 插件，复用 Lynis 3.1.7；image config `sha256:5cfaf773…`，三节点 Pod 同 imageID `sha256:f2720a0b…`，`manage-agent -version`=0.6.0 (commit: 5f96642)。
 - 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；admin 登录成功、`/api/v1/projects` 200、`/api/v1/agents` total=35、三节点 `agent_version=0.6.0` online；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；`manage-service-config` / `ai-service-config` / `manage-nginx` 与升级前快照一致；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0；三项守护均 ok、failures=0。
+
+## 2026-12-31 43 分布式部署 + 全组件最新 main 升级（service fc70e05 / frontend 96ed207 / ai e2cb6de / agent d5beb4f）
+
+- 同步：各仓快进到远端最新 main（manage-service `96a18e8` → `fc70e05`：102 个提交，含值班周报/评审、telemetry 回执与跨副本指标对账、DB 连接池预算、迁移审计等；manage-frontend `732add8` → `96ed207`：61 个提交；ai-service `594f317` → `e2cb6de`：7 个提交，含 LLM_EXTRA_YAML 严格键校验与诊断证据校验；manage-agent `5f96642` → `d5beb4f`：159 个提交；deploy/根仓 `642774e` → `0d402e0`；manage-plugins 保持 v0.2.0）。
+- 升级前准备：快照 `.deploy-state/43-distributed-20261231/`（Deployment/StatefulSet/DaemonSet/Service/PVC/PV/ConfigMap/Secret/Pod 列表）；PostgreSQL `pg_dump` 备份（106 表）；旧共享卷有效数据 artifacts/publish/ai-attachments 打包（sha256 `06bc9aea…`）；ai-data 备份；现网 YAML 过 `TestLiveYAMLStrict`；隔离 PostgreSQL 16 恢复备份并运行新镜像迁移预演（106→111 表，启动无错误）；旧基线与镜像备份 `*-before-{fc70e05,96ed207,e2cb6de,d5beb4f}.*`。
+- 分布式拓扑迁移：
+  - 停旧 manage-service Deployment，旧共享 PVC `manage-data` 保留作回滚；创建 `data-manage-service-0/1`（local-path 20Gi）并用临时 Pod 分别绑定 master01 / worker01，预灌 artifacts/publish/ai-attachments。
+  - 删除旧 Deployment 后应用 `k8s/base/manage-service.yaml`：StatefulSet 2 副本 + headless Service + PDB（minAvailable=1）+ required hostname 反亲和；Pod 落到 master01 / worker01，各挂独立 PVC；`/version=fc70e05`，启动迁移后 PG 表数 111。
+  - manage-redis：删除旧 Deployment（7.2.3），导入 `redis:8.12.2-alpine` 后应用 StatefulSet（preferred 反亲和）；Pod 落 worker02，服务恢复 Redis 连接与缓存键（44 个）。
+  - manage-postgres：`--cascade=orphan` 重建 StatefulSet 以更新 podAntiAffinity（3 条 preferred）；重建过程中 Pod 被 StatefulSet 控制器重启一次（约 8 秒恢复，数据完整 111 表）。
+  - 前端、ai-service、manage-agent 最新版本已先于拓扑迁移滚动完成；`manage-nginx` 更新为仓库最新配置（upstream zone、连接重试、error_page），`manage-service-config` / `ai-service-config` 逐字节未变。
+- 验证：manage-service、manage-agent 全量 `go test -count=1 ./...` 通过；前端 `npm run test`（135 文件 / 1248 用例）与 `npm run typecheck` 通过；ai-service 在 macOS（darwin）有 2 个 wrapper 信号用例失败、Linux arm64 容器通过（见下 issue），其余测试通过。线上验收：admin 登录成功、`/api/v1/projects` 200、`/api/v1/agents` total=35（三节点 agent `0.6.0` online）、OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）、ai health ok commit=`e2cb6de`、前端入口 `assets/index-e9219aaf.js`、PG 111 表、Redis PONG；新增 API（alert-duty、duty-weekly、incidents、telemetry-status、plugins、event-delivery-receipts、agent plugins/plugin-groups）双副本均 200 且响应一致；近 2 分钟四组件日志 ERROR/FATAL/panic 均为 0；三项守护均 ok、failures=0。
+- 测试发现并提 issue：
+  - 制品跨副本不一致：经副本 0 上传 artifact（id=16）在副本 0 下载 200、副本 1 下载 404 `Cannot open requested path`（元数据 200）；反向（id=17）同样；经非属主副本 DELETE 返回成功但文件仍留在属主 `/data/artifacts/objects/47/…` 成孤儿；同路径还影响 publish / AI 附件。已提 tuxbuddy/manage-service#180（关联 deploy#28）。
+  - ai-service `TestWrapperScriptCleansTempFileOnSignal` 在 darwin 的 internal/diag/manage 与 internal/diag/tms 失败（wrapper did not stop after SIGTERM），Linux 容器通过；已提 tuxbuddy/ai-service#60。
+- 边界：集群仅 3 个可调度节点，manage-postgres（PVC 钉在 worker02）、manage-redis、ClickHouse 仍在 worker02；manage-service 两副本已跨 master01 / worker01，PG 与 Redis 已具备反亲和配置；local-path RWO 限制下的跨节点高可用仍由 deploy#28 跟踪。旧 Deployment 已删除，回滚依据快照与旧 PVC `manage-data`。
