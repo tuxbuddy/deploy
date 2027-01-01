@@ -93,12 +93,17 @@ def check_service_dep(sts, pod, container, env, objects):
     assert ("StatefulSet", "manage-postgres") in objects
     assert objects["Service", "manage-postgres"]["spec"]["ports"][0]["port"] == 5432
     for name, value in {
-        "DB_DRIVER": "postgres", "DB_HOST": "manage-postgres", "DB_PORT": "5432",
+        "DB_DRIVER": "postgres", "DB_HOST": "manage-postgres-rw", "DB_PORT": "5432",
         "DB_NAME": "manage", "DB_USER": "manage", "DB_SSL_MODE": "disable",
-        "REDIS_ADDR": "manage-redis:6379", "SSL_CERT_FILE": "/etc/zeus-ca/ca.crt",
+        "REDIS_SENTINEL_ADDRS": "manage-redis-ha-0.manage-redis-headless.manage.svc.cluster.local:26379,"
+        "manage-redis-ha-1.manage-redis-headless.manage.svc.cluster.local:26379,"
+        "manage-redis-ha-2.manage-redis-headless.manage.svc.cluster.local:26379",
+        "REDIS_MASTER_NAME": "manage-redis",
+        "SSL_CERT_FILE": "/etc/zeus-ca/ca.crt",
         "AI_ATTACHMENT_DIR": "/data/ai-attachments",
     }.items():
         assert env[name]["value"] == value, name
+    assert "REDIS_ADDR" not in env, "Redis 已切 Sentinel，不再配置单点 REDIS_ADDR"
     for name, secret, key in [
         ("DB_PASSWORD", "manage-postgres-secret", "POSTGRES_PASSWORD"),
         ("AUTH_JWT_SECRET", "manage-secrets", "AUTH_JWT_SECRET"),
@@ -126,6 +131,66 @@ def check_workload_spread(base):
     assert ("PersistentVolumeClaim", "manage-data") not in base, "共享 PVC manage-data 应已移除"
 
 
+def load_docs(path):
+    return [o for o in yaml.safe_load_all((ROOT / path).read_text()) if o]
+
+
+def required_anti_affinity(spec, label):
+    required = (spec.get("affinity", {}).get("podAntiAffinity", {})
+                .get("requiredDuringSchedulingIgnoredDuringExecution") or [])
+    return any(
+        t["labelSelector"]["matchLabels"] == {"app": label}
+        and t["topologyKey"] == "kubernetes.io/hostname"
+        for t in required
+    )
+
+
+def check_ha_manifests():
+    """deploy#28：PG/Redis/ClickHouse 跨节点 HA 清单断言。"""
+    # PostgreSQL：CNPG 3 实例流复制，反亲和打散，local-path 每副本 PVC，rw 服务由 operator 生成
+    pg = next(o for o in load_docs("k8s/ha/postgres/cnpg-cluster.yaml") if o["kind"] == "Cluster")
+    assert pg["apiVersion"] == "postgresql.cnpg.io/v1"
+    spec = pg["spec"]
+    assert spec["instances"] == 3
+    assert spec["imageName"] == "ghcr.io/cloudnative-pg/postgresql:16.4"
+    assert spec["storage"]["storageClass"] == "local-path"
+    aff = spec["affinity"]
+    assert aff["enablePodAntiAffinity"] is True
+    assert aff["topologyKey"] == "kubernetes.io/hostname"
+    assert aff["podAntiAffinityType"] == "required"
+    assert spec["bootstrap"]["initdb"]["secret"]["name"] == "manage-postgres-cnpg"
+
+    # Redis：3 副本 master/replica + Sentinel sidecar
+    redis_docs = load_docs("k8s/ha/redis/manage-redis-ha.yaml")
+    redis_svc = next(o for o in redis_docs if o["kind"] == "Service" and o["metadata"]["name"] == "manage-redis-headless")
+    assert redis_svc["spec"]["clusterIP"] == "None"
+    assert redis_svc["spec"].get("publishNotReadyAddresses") is True
+    redis_sts = next(o for o in redis_docs if o["kind"] == "StatefulSet")
+    assert redis_sts["metadata"]["name"] == "manage-redis-ha"
+    assert redis_sts["spec"]["replicas"] == 3
+    assert required_anti_affinity(redis_sts["spec"]["template"]["spec"], "manage-redis-ha")
+    assert {c["name"] for c in redis_sts["spec"]["template"]["spec"]["containers"]} == {"redis", "sentinel"}
+
+    # ClickHouse：3 副本 ReplicatedMergeTree + 内置 Keeper；业务入口 clickhouse 指向 HA Pod
+    ch_docs = load_docs("k8s/ha/clickhouse/clickhouse-ha.yaml")
+    ch_sts = next(o for o in ch_docs if o["kind"] == "StatefulSet")
+    assert ch_sts["metadata"]["name"] == "clickhouse-ha"
+    assert ch_sts["spec"]["replicas"] == 3
+    assert ch_sts["spec"]["podManagementPolicy"] == "Parallel"
+    assert required_anti_affinity(ch_sts["spec"]["template"]["spec"], "clickhouse-ha")
+    ch_containers = {c["name"]: c for c in ch_sts["spec"]["template"]["spec"]["containers"]}
+    assert set(ch_containers) == {"clickhouse", "keeper"}
+    # Keeper 以 clickhouse(101) 用户运行，避免 Pod 重建后 root 与数据属主 clickhouse 不一致崩溃
+    keeper_sc = ch_containers["keeper"].get("securityContext", {})
+    assert keeper_sc.get("runAsUser") == 101 and keeper_sc.get("runAsGroup") == 101
+    assert keeper_sc.get("runAsNonRoot") is True
+    ch_svc = next(o for o in ch_docs if o["kind"] == "Service" and o["metadata"]["name"] == "clickhouse")
+    assert ch_svc["spec"]["selector"] == {"app": "clickhouse-ha"}
+    ch_cm = next(o for o in ch_docs if o["kind"] == "ConfigMap")
+    assert "<remote_servers>" in ch_cm["data"]["ha.xml.tmpl"]
+    assert "<keeper_server>" in ch_cm["data"]["keeper.xml.tmpl"]
+
+
 def check():
     base = render("k8s/base")
     sts = base["StatefulSet", "manage-service"]
@@ -148,7 +213,8 @@ def check():
     assert "proxy_set_header X-Forwarded-Proto $upstream_proto;" in nginx
     assert "proxy_set_header Host $http_host;" in nginx
     check_image_consistency(base)
-    print("OK: base/overlay k3s43 StatefulSet x2 (per-replica PVC + 反亲和 + PDB) + PostgreSQL/Redis 打散 + Zeus OIDC")
+    check_ha_manifests()
+    print("OK: base/overlay k3s43 StatefulSet x2 (per-replica PVC + 反亲和 + PDB) + PG/Redis/ClickHouse HA 清单 + Zeus OIDC")
 
 
 if __name__ == "__main__":

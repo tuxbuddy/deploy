@@ -2260,3 +2260,77 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
   - ai-service `594f317`：交叉编译三件套 `0.3.0+594f317`，仅导入镜像并滚动 Deployment（未 apply 仓库清单）；image config `sha256:9bc292a9…`，Pod imageID `sha256:f4eb12c1…`，`/api/v2/ai/health` status=ok、build.commit=594f317。
   - manage-agent `5f96642`（0.6.0）：`tuxbuddy/agent-builder:1.27-bash` 容器内从干净树编译静态主程序（Version=0.6.0 / Commit=5f96642）与 manage-plugins v0.2.0 全部 10 插件，复用 Lynis 3.1.7；image config `sha256:5cfaf773…`，三节点 Pod 同 imageID `sha256:f2720a0b…`，`manage-agent -version`=0.6.0 (commit: 5f96642)。
 - 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；admin 登录成功、`/api/v1/projects` 200、`/api/v1/agents` total=35、三节点 `agent_version=0.6.0` online；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；`manage-service-config` / `ai-service-config` / `manage-nginx` 与升级前快照一致；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0；三项守护均 ok、failures=0。
+
+## 2026-12-31 43 分布式部署 + 全组件最新 main 升级（service fc70e05 / frontend 96ed207 / ai e2cb6de / agent d5beb4f）
+
+- 同步：各仓快进到远端最新 main（manage-service `96a18e8` → `fc70e05`：102 个提交，含值班周报/评审、telemetry 回执与跨副本指标对账、DB 连接池预算、迁移审计等；manage-frontend `732add8` → `96ed207`：61 个提交；ai-service `594f317` → `e2cb6de`：7 个提交，含 LLM_EXTRA_YAML 严格键校验与诊断证据校验；manage-agent `5f96642` → `d5beb4f`：159 个提交；deploy/根仓 `642774e` → `0d402e0`；manage-plugins 保持 v0.2.0）。
+- 升级前准备：快照 `.deploy-state/43-distributed-20261231/`（Deployment/StatefulSet/DaemonSet/Service/PVC/PV/ConfigMap/Secret/Pod 列表）；PostgreSQL `pg_dump` 备份（106 表）；旧共享卷有效数据 artifacts/publish/ai-attachments 打包（sha256 `06bc9aea…`）；ai-data 备份；现网 YAML 过 `TestLiveYAMLStrict`；隔离 PostgreSQL 16 恢复备份并运行新镜像迁移预演（106→111 表，启动无错误）；旧基线与镜像备份 `*-before-{fc70e05,96ed207,e2cb6de,d5beb4f}.*`。
+- 分布式拓扑迁移：
+  - 停旧 manage-service Deployment，旧共享 PVC `manage-data` 保留作回滚；创建 `data-manage-service-0/1`（local-path 20Gi）并用临时 Pod 分别绑定 master01 / worker01，预灌 artifacts/publish/ai-attachments。
+  - 删除旧 Deployment 后应用 `k8s/base/manage-service.yaml`：StatefulSet 2 副本 + headless Service + PDB（minAvailable=1）+ required hostname 反亲和；Pod 落到 master01 / worker01，各挂独立 PVC；`/version=fc70e05`，启动迁移后 PG 表数 111。
+  - manage-redis：删除旧 Deployment（7.2.3），导入 `redis:8.12.2-alpine` 后应用 StatefulSet（preferred 反亲和）；Pod 落 worker02，服务恢复 Redis 连接与缓存键（44 个）。
+  - manage-postgres：`--cascade=orphan` 重建 StatefulSet 以更新 podAntiAffinity（3 条 preferred）；重建过程中 Pod 被 StatefulSet 控制器重启一次（约 8 秒恢复，数据完整 111 表）。
+  - 前端、ai-service、manage-agent 最新版本已先于拓扑迁移滚动完成；`manage-nginx` 更新为仓库最新配置（upstream zone、连接重试、error_page），`manage-service-config` / `ai-service-config` 逐字节未变。
+- 验证：manage-service、manage-agent 全量 `go test -count=1 ./...` 通过；前端 `npm run test`（135 文件 / 1248 用例）与 `npm run typecheck` 通过；ai-service 在 macOS（darwin）有 2 个 wrapper 信号用例失败、Linux arm64 容器通过（见下 issue），其余测试通过。线上验收：admin 登录成功、`/api/v1/projects` 200、`/api/v1/agents` total=35（三节点 agent `0.6.0` online）、OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）、ai health ok commit=`e2cb6de`、前端入口 `assets/index-e9219aaf.js`、PG 111 表、Redis PONG；新增 API（alert-duty、duty-weekly、incidents、telemetry-status、plugins、event-delivery-receipts、agent plugins/plugin-groups）双副本均 200 且响应一致；近 2 分钟四组件日志 ERROR/FATAL/panic 均为 0；三项守护均 ok、failures=0。
+- 测试发现并提 issue：
+  - 制品跨副本不一致：经副本 0 上传 artifact（id=16）在副本 0 下载 200、副本 1 下载 404 `Cannot open requested path`（元数据 200）；反向（id=17）同样；经非属主副本 DELETE 返回成功但文件仍留在属主 `/data/artifacts/objects/47/…` 成孤儿；同路径还影响 publish / AI 附件。已提 tuxbuddy/manage-service#180（关联 deploy#28）。
+  - ai-service `TestWrapperScriptCleansTempFileOnSignal` 在 darwin 的 internal/diag/manage 与 internal/diag/tms 失败（wrapper did not stop after SIGTERM），Linux 容器通过；已提 tuxbuddy/ai-service#60。
+- 边界：集群仅 3 个可调度节点，manage-postgres（PVC 钉在 worker02）、manage-redis、ClickHouse 仍在 worker02；manage-service 两副本已跨 master01 / worker01，PG 与 Redis 已具备反亲和配置；local-path RWO 限制下的跨节点高可用仍由 deploy#28 跟踪。旧 Deployment 已删除，回滚依据快照与旧 PVC `manage-data`。
+
+## 2026-12-31 修复 manage-service#180 与 ai-service#60 并部署（service 783a24f / ai 0.3.0+b1d6ad7）
+
+- 修复 manage-service#180（多副本 per-replica /data 跨副本文件）：
+  - 新增 `internal/pkg/peerfs` 与 `/internal/peerfs/file` 内部端点：HMAC-SHA256 签名（AUTH_JWT_SECRET，±5 分钟时间戳），仅允许配置的 /data 根目录（artifacts / publish / ai-attachments / releases）；`STORAGE_PEER_DISCOVERY` 指向 headless Service 发现副本。
+  - 文件下载/读取路径（artifacts、AI 附件、仓库发布树 `/repo`、release、分片合并）本地缺失时自动向 peer 拉取并原子缓存；删除 artifact / AI 附件 / 节点物料时广播所有副本；artifact 删除文件清理失败返回错误不再静默成功。
+  - 更新 OpenAPI 与路由清单（新增 2 条内部路由）；新增单元测试覆盖 peer 拉取、越权路径拒绝、删除广播、签名/时钟校验；manage-service 全量 `go test -count=1 ./...` 通过；提交 `783a24f` 已推送 main。
+  - 部署：image config `sha256:b0d5a0d4…`、Pod imageID `sha256:4436374c…`、`:30897/version=783a24f`；k8s/base/manage-service.yaml 增加 `STORAGE_PEER_DISCOVERY=manage-service-headless.manage.svc.cluster.local`，StatefulSet 两副本滚动完成，日志 `peerfs enabled`。
+  - 线上验证：pod0 上传 artifact id=18，pod1 下载 200（28 字节，内容正确）；反向 id=19 从 pod0 下载 200；经非属主 pod1 删除 id=20 后属主 pod0 文件已消失；测试数据清理后 DB 行 0；未签名访问内部端点 403。
+- 修复 ai-service#60（darwin wrapper 信号测试）：wrapper 改为后台执行 bash 载荷并 `wait`，TERM/INT/HUP trap 显式 kill 子进程后退出，EXIT 清理临时文件；macOS 重复 `go test -count=10 ./internal/diag/{manage,tms} -run TestWrapperScript` 通过，全量 `go test ./...` 通过；提交 `b1d6ad7` 已推送 main。
+  - 部署：`0.3.0+b1d6ad7`（image config `sha256:b7b216a6…`、Pod imageID `sha256:f2917b89…`），`/api/v2/ai/health` status=ok、build.commit=b1d6ad7。
+- 基线更新：`service-release.json` 保留 database/db_service/topology；旧镜像与基线备份 `*-before-{783a24f,b1d6ad7}.*`。
+- 验收：核心 Pod 全部 Running（manage-service 2/2 跨 master01/worker01、PG/Redis/frontend 在 worker02、ai-service 在 worker01、manage-agent 3/3）；三项守护均 ok、failures=0；近 2 分钟四组件日志 ERROR/FATAL/panic 均为 0；issue #180 与 #60 均已关闭。
+
+## 2026-12-31 发布 manage-service v0.10.0 与 ai-service v0.4.0 并部署 43
+
+- manage-service v0.10.0：`VERSION` 0.9.0 → 0.10.0，`gen-changelog.sh --new v0.10.0` 生成 CHANGELOG，提交 `d5c25dc release: v0.10.0` 并打 tag `v0.10.0`；GitHub Actions release 流水线成功，Release 附件 build-manifest.json / checksums.txt / linux-amd64 / linux-arm64 齐全（https://github.com/tuxbuddy/manage-service/releases/tag/v0.10.0）。43 下载官方 `manage-service-linux-arm64` 并校验 SHA-256 后重建镜像滚动 StatefulSet：`/version=v0.10.0`（git_commit `d5c25dc…`），image config `sha256:deaac38b…`、Pod imageID `sha256:623ee2e8…`；基线更新（含 topology/database/version），旧版备份 `service-*-before-v0.10.0.*`。
+- ai-service v0.4.0：tag `v0.4.0`（`b1d6ad7`），构建 Linux amd64/arm64 的 ai-service / diaglite / diagagent 与 checksums.txt，创建 GitHub Release（https://github.com/tuxbuddy/ai-service/releases/tag/v0.4.0）；43 使用同批 arm64 产物重建镜像滚动 Deployment：health status=ok、build.version=v0.4.0、commit=`b1d6ad7`，image config `sha256:0875d8fd…`、Pod imageID `sha256:24d3ca70…`；基线更新，旧版备份 `ai-*-before-v0.4.0.*`。
+- 验收：manage-service-0/1 运行在 master01/worker01（StatefulSet 2/2），ai-service 1/1、frontend 1/1、PG/Redis/ClickHouse 1/1、manage-agent 3/3；三项守护均 ok、failures=0；登录与 `/api/v1/projects` 200。
+
+## 2026-12-31 落地 deploy#28 PG/Redis/ClickHouse 跨节点高可用（v0.10.1）
+
+- 方案与清单：新增 `docs/ha-storage.md`、`k8s/ha/postgres/cnpg-cluster.yaml`（CNPG `Cluster/manage-postgres`，3 实例，镜像 `ghcr.io/cloudnative-pg/postgresql:16.4`，local-path 10Gi/副本，required 反亲和，`manage-postgres-rw` 入口）、`k8s/ha/redis/manage-redis-ha.yaml`（3 副本 master/replica + Sentinel sidecar，headless `publishNotReadyAddresses: true`，emptyDir，PDB minAvailable 2）、`k8s/ha/clickhouse/clickhouse-ha.yaml`（3 副本 ReplicatedMergeTree + 内置 Keeper，local-path 20Gi/副本，PDB minAvailable 2，Service `clickhouse` 指向 `app: clickhouse-ha`）。`k8s/base/manage-service.yaml` 切换为 `DB_HOST=manage-postgres-rw` 与 `REDIS_SENTINEL_ADDRS`/`REDIS_MASTER_NAME`；CI `scripts/ci/check-k3s43.py` 同步更新并新增三组件 HA 清单断言，本地校验通过。
+- 代码/镜像：manage-service Redis Sentinel 支持提交 `ad461f1`，发布 v0.10.1（`5bcc531` tag `v0.10.1`）；CNPG operator `1.31.0` 已安装到 `cnpg-system`；PostgreSQL 镜像经 `ghcr.nju.edu.cn` 拉取后导入三节点（直连 ghcr.io 超时）。
+- 迁移：短维护窗口停 `manage-service`（约 15:04–15:10 CST）→ 旧 PG 最终 `pg_dump` 恢复到 CNPG 主库（过滤 pg_dump 17 的 `\restrict`/`\unrestrict` 元命令；111 表 owner=manage，应用用户经 `manage-postgres-rw` 连接验证）→ ClickHouse 旧库 `msg_etl.manage_*` 按最新时间戳增量补齐并修补复制窗口迟到数据（metrics 06:47 分钟 4067 行、plugin_data 06:48–06:50 共 1130 行；`latest` OPTIMIZE FINAL 后新旧 FINAL 计数一致 12,410；其余计数差异为 TTL 168h 边界旧表未及时清理的过期行）→ 切换 `clickhouse` Service → 改回 `manage-service` 2 副本并验证 `/version=v0.10.1`、`/health` 200、登录与 `/api/v1/projects` 200、Redis Sentinel 日志 `redis connected`、PG 12 条 manage 连接、新 CH 时间戳持续前进。旧 `manage-postgres`/`manage-redis`/`clickhouse` StatefulSet 缩容为 0，保留旧 PVC（`data-manage-postgres-0`、`data-clickhouse-0`）回滚；快照在 `.deploy-state/43-ha-20261231/`。
+- 基线：`service-release.json` 更新为 v0.10.1 / `5bcc531` / `db_service=manage-postgres-rw` / `topology=statefulset-2-replica`，`service-image.tgz` 更新，移除 `service.lock`，`watch-service.sh --once` rc=0；旧版备份 `service-*-before-v0.10.1.*`。
+- 故障演练：PG 删除主 Pod `manage-postgres-1` 约 14s 切换到 `manage-postgres-2`（worker01），3/3 healthy、`/api/v1/projects` 200；CH 删除 `clickhouse-ha-0` 后其余副本与 Keeper 维持，Pod 自动重建 2/2，三副本 `system.replicas` 3/3 active、queue_size=0，经 Service 查询正常；Redis 主 Pod 删除演练此前完成（修正 `start-redis.sh` 防脑裂后 ha-1 master、ha-0/ha-2 slave，Sentinel 指向正确）。
+
+### 继续测试部署（2026-12-31 下午，HA 回归与缺陷修复）
+
+- 生产路径 Redis 演练：删除 master Pod `manage-redis-ha-1`，Sentinel 将 `manage-redis-ha-0` 提升为 master，三节点 Sentinel 视图一致；ha-1 自动重建为 slave（约 17s）；演练期间 health/login 连续 12/12 返回 200，Projects/Agents 200，应用日志仅出现瞬时 redis 连接重试后恢复。
+- PG 演练：删除副本 `manage-postgres-1` 后约 12s 自动重建并追平（3/3，login 6/6=200）；删除主库 `manage-postgres-2` 并每秒探测，t+3 恢复登录 200（t+1 500、t+2 000 两次瞬时失败），health 15/15=200，新主库 `manage-postgres-1`，集群 3/3 healthy。
+- ClickHouse 缺陷修复：删除 `clickhouse-ha-1` 重建时发现 keeper 容器崩溃（root 进程与 clickhouse 属主数据目录不一致，`MISMATCHING_USERS_FOR_PROCESS_AND_DATA`），故障期间探针 30/30 成功（其余 2 副本可用）。修复 `k8s/ha/clickhouse/clickhouse-ha.yaml`：initContainer 挂载 data 卷 `chown -R 101:101 /var/lib/clickhouse/keeper`，keeper 容器设置 `securityContext.runAsUser/runAsGroup=101`、`runAsNonRoot: true`；CI 增加对应断言。滚动更新后三 Pod 运行 keeper uid=101、0 重启；再次删除 `clickhouse-ha-0`，探针 20/20 成功，重建 2/2、0 重启；经 Service HTTP 写入测试行后三副本可见，清理后均 0；`system.replicas` 15/15 active、queue_size=0。
+- manage-service 滚动更新回归：`kubectl rollout restart sts/manage-service` 期间 health 38/38、login 38/38 均为 200，`/version=v0.10.1`，`watch-service.sh --once` rc=0。
+- 最终状态：PG 3/3 healthy；Redis 3/3（ha-0 master、ha-1/ha-2 slave）；ClickHouse 3/3（15/15 active、queue 0）；manage-service 2/2；旧单机 sts 仍为 0；应用 health/frontend/projects/agents 均 200；CI 通过。
+
+## 2026-12-31 修复 manage-service#165 并发布 v0.10.2
+
+- 修复 #165：`internal/app/repository/storage_nodes.go` 的 `pushRepositoryToNode` 与 `copyTree` 两个 `filepath.Walk` 回调内去掉延迟到遍历结束才执行的 `defer Close`，改为每轮显式关闭文件（含错误路径）；新增 `TestPushRepositoryToNodeClosesEachFile` 以 80 文件目录验证遍历上传过程中 fd 峰值增长受控（<20）。提交 `691e963`。
+- 发布：`VERSION` 0.10.1→0.10.2，`gen-changelog.sh --new v0.10.2`，release 提交 `4e6243e`，tag `v0.10.2` 已推送；GitHub Actions release 流水线成功，Release 附件 build-manifest.json / checksums.txt / linux-amd64 / linux-arm64 齐全。
+- 校验：`go test -count=1 ./...` 全量通过；部署 CI `check-k3s43.py` 通过。
+- 43 部署：本地 `make build-linux-arm64 VERSION=v0.10.2` 生成 arm64 产物（62M）并构建镜像（config `sha256:02959d48…`）；三节点导入后 `rollout restart sts/manage-service` 完成，2 副本就绪（master01/worker01）；`/version` 返回 `v0.10.2` / git_commit `4e6243e`，`/health` 200，登录与 `/api/v1/projects`、`/api/v1/agents` 200，近 2 分钟日志 ERROR/FATAL 0。
+- 基线：`service-release.json` 更新为 v0.10.2 / 4e6243e / Pod imageID `sha256:a88a3402…` / db_service `manage-postgres-rw`，`service-image.tgz` 更新；旧版备份 `service-*-before-v0.10.2.*`；`service.lock` 无残留，`watch-service.sh --once` rc=0。
+- 收尾：关闭 issue #165。
+
+## 2026-12-31 分布式 manage-service 弹性扩缩容与数据上报深度测试（v0.10.3/v0.10.4）
+
+- 测试用例与结果：`.deeptest/elastic-20261231/`（`测试用例.md`、`测试报告-20261231.md`、`ec-results.json`、`rd-results.json`、`cr-results.json`）。
+- 首轮在 v0.10.2 上发现缺陷：制品上传落到 pod-2（本地 PVC）后缩容 3→2 移除 pod-2，从 pod-0/pod-1 下载返回 404；根因是 peerfs 仅按需拉取（EnsureLocal）/删除广播，写入未复制到其他副本，弹性缩容会丢失唯一持有点的文件。
+- 修复（manage-service 提交 `50b1db9`）：peerfs 新增写穿复制 `Replicate` 与 `PUT /internal/peerfs/file`（HMAC 签名、临时文件原子替换、`POD_IP` 跳过自身）；制品 CAS 保存（含 agent 制品）与分片上传完成后主动复制到所有可达副本；`k8s/base/manage-service.yaml` 增加 `POD_IP` downward API 环境；新增 peerfs/artifact 复制测试。全量 `go test ./...` 通过。
+- 发布：v0.10.3（release `b358eb4`，修复）；因新增 PUT 路由未同步契约导致 CI 契约测试失败，补生成 `docs/routes.json`/`docs/openapi.json`/`docs/PARITY.md`（提交 `8adcdc2`）并发布 v0.10.4（release `0f6603d`）。v0.10.4 CI 与 Release 流水线均 success，Release 附件齐全。
+- 重跑结果（v0.10.3 代码；v0.10.4 同代码+契约文档）：
+  - EC 8/8：2→3→2→1→2 弹性循环正常；第 3 副本落 worker02、PVC Bound；1→2 复用 data-manage-service-1（UID 不变）；2→3→2→1→2 全程探测 47/47 health=200、47/47 login=200；PG 3/3、Redis 1主2从、CH 15/15 active，Pod 0 重启。
+  - RD 12/12：指标批次 10 条三副本一致（sum=55）；host 批次跨副本重放 deduplicated=5 不重复；插件 zlib protobuf 3 行+2 投影+latest 3 行正确；同 upload ID 同 payload rows=0、不同 payload 409；非法入参 400/404/401；跨副本 Token/Cookie 200；查询 API 三副本一致。
+  - CR 6/6：3 副本并发各 100 样本=300 行无丢失；并发重放合计 inserted=4/dedup=4；持续上报缩容 3→2→1 共 166 批全部 200 且每批 5 行精确入库；扩容 2→3 共 85 批全部成功且新 pod-2 可写；修复后 pod-2 上传制品缩容后 pod-0/1 下载 SHA256 一致、删除后 404；3→2→3 重建 PVC UID 不变、历史指标/插件/制品可读。
+- 43 部署：v0.10.3 临时验证后部署 v0.10.4；当前 `/version=v0.10.4`（git_commit `0f6603d`，image config `sha256:8894603f…`、pod imageID `sha256:61c10261…`），manifest 已含 `POD_IP`；v0.10.4 复验：pod-2 上传制品 28 → 缩容 3→2 → pod-0/1 下载 SHA256 一致（9332a34e5244）→ 删除后 404。基线更新，旧版备份 `service-*-before-v0.10.4.*`；2 副本 2 端点、health/frontend 200、watch-service rc=0。
+- 清理：测试 agent/制品/CH 指标/插件数据/回执全部清理（三 CH 副本测试数据 0，PG 测试 agent/artifacts 0）；最终 2 副本（master01/worker01）。
+

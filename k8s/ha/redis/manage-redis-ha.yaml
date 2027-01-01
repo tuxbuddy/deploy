@@ -1,0 +1,250 @@
+# Redis 高可用：3 副本（master + 2 replica）+ 每 Pod 一个 Sentinel sidecar。
+# 3 个 Pod 按 hostname required 反亲和固定分布到 3 个节点；缓存数据不落盘
+#（emptyDir / Redis 复制），节点故障后 Pod 可在其他节点重建并由 Sentinel 重新入群。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: manage-redis-ha-config
+  namespace: manage
+data:
+  start-redis.sh: |
+    #!/bin/sh
+    set -eu
+    ORD="${POD_NAME##*-}"
+    MASTER=""
+    STATE=0
+    # 1) 先查对端 Redis 实际角色，避免失败切换/重启窗口沿用旧 Sentinel 视图启动成第二个 master
+    for h in manage-redis-ha-0 manage-redis-ha-1 manage-redis-ha-2; do
+      [ "$h" = "$POD_NAME" ] && continue
+      peer="${h}.manage-redis-headless.manage.svc.cluster.local"
+      role="$(redis-cli -h "$peer" -p 6379 --raw ROLE 2>/dev/null | head -1 || true)"
+      if [ "$role" = "master" ]; then
+        MASTER="$peer"
+        STATE=1
+        break
+      fi
+      if [ "$role" = "slave" ]; then
+        mh="$(redis-cli -h "$peer" -p 6379 --raw INFO replication 2>/dev/null | tr -d '\r' | sed -n 's/^master_host://p' | head -1)"
+        if [ -n "$mh" ]; then
+          case "$mh" in
+            "$POD_IP"|"$POD_NAME"|"$POD_NAME".*) ;;
+            *) MASTER="$mh"; STATE=1; break ;;
+          esac
+        fi
+      fi
+    done
+    # 2) 对端不可用（首次部署或整组重启）时回退 Sentinel
+    if [ "$STATE" = 0 ]; then
+      TRIES=0
+      while [ "$TRIES" -lt 5 ]; do
+        for h in manage-redis-ha-0 manage-redis-ha-1 manage-redis-ha-2; do
+          out="$(redis-cli -h "${h}.manage-redis-headless.manage.svc.cluster.local" -p 26379 --raw SENTINEL get-master-addr-by-name manage-redis 2>/dev/null | tr '\n' ' ' || true)"
+          set -- $out
+          if [ "${#}" -ge 2 ] && [ -n "${1:-}" ]; then
+            case "$1" in
+              "$POD_IP"|"$POD_NAME"|"$POD_NAME".*) MASTER="" ;;
+              *) MASTER="$1" ;;
+            esac
+            STATE=1
+            break
+          fi
+        done
+        [ "$STATE" = 1 ] && break
+        TRIES=$((TRIES+1))
+        sleep 1
+      done
+    fi
+    if [ "$STATE" = 0 ] && [ "$ORD" != "0" ]; then
+      MASTER="manage-redis-ha-0.manage-redis-headless.manage.svc.cluster.local"
+    fi
+    ANNOUNCE="${POD_NAME}.manage-redis-headless.manage.svc.cluster.local"
+    if [ -n "$MASTER" ]; then
+      echo "starting replica of $MASTER"
+      exec redis-server --port 6379 --dir /data --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru --protected-mode no --replica-announce-ip "$ANNOUNCE" --replicaof "$MASTER" 6379
+    fi
+    echo "starting master"
+    exec redis-server --port 6379 --dir /data --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru --protected-mode no --replica-announce-ip "$ANNOUNCE"
+  start-sentinel.sh: |
+    #!/bin/sh
+    set -eu
+    mkdir -p /sentinel
+    MASTER="manage-redis-ha-0.manage-redis-headless.manage.svc.cluster.local"
+    FOUND=0
+    TRIES=0
+    while [ "$TRIES" -lt 4 ]; do
+      for h in manage-redis-ha-0 manage-redis-ha-1 manage-redis-ha-2; do
+        out="$(redis-cli -h "${h}.manage-redis-headless.manage.svc.cluster.local" -p 26379 --raw SENTINEL get-master-addr-by-name manage-redis 2>/dev/null | tr '\n' ' ' || true)"
+        set -- $out
+        if [ "${#}" -ge 2 ] && [ -n "${1:-}" ]; then
+          MASTER="$1"
+          FOUND=1
+          break
+        fi
+      done
+      [ "$FOUND" = 1 ] && break
+      TRIES=$((TRIES+1))
+      sleep 1
+    done
+    cat > /sentinel/sentinel.conf <<EOF
+    port 26379
+    dir /sentinel
+    protected-mode no
+    daemonize no
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    sentinel monitor manage-redis $MASTER 6379 2
+    sentinel down-after-milliseconds manage-redis 5000
+    sentinel failover-timeout manage-redis 60000
+    sentinel parallel-syncs manage-redis 1
+    EOF
+    exec redis-server /sentinel/sentinel.conf --sentinel
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: manage-redis-headless
+  namespace: manage
+  labels:
+    app: manage-redis-ha
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: manage-redis-ha
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+    - name: sentinel
+      port: 26379
+      targetPort: 26379
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: manage-redis-ha
+  namespace: manage
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: manage-redis-ha
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: manage-redis-ha
+  namespace: manage
+  labels:
+    app: manage-redis-ha
+spec:
+  serviceName: manage-redis-headless
+  replicas: 3
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app: manage-redis-ha
+  template:
+    metadata:
+      labels:
+        app: manage-redis-ha
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: manage-redis-ha
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: redis
+          image: docker.m.daocloud.io/library/redis:8.12.2-alpine
+          imagePullPolicy: Never
+          command: ["sh", "/config/start-redis.sh"]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -p 6379 ping | grep -q PONG"]
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -p 6379 ping | grep -q PONG"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: data
+              mountPath: /data
+        - name: sentinel
+          image: docker.m.daocloud.io/library/redis:8.12.2-alpine
+          imagePullPolicy: Never
+          command: ["sh", "/config/start-sentinel.sh"]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - name: sentinel
+              containerPort: 26379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -p 26379 ping | grep -q PONG"]
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -p 26379 ping | grep -q PONG"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: sentinel
+              mountPath: /sentinel
+      volumes:
+        - name: config
+          configMap:
+            name: manage-redis-ha-config
+            defaultMode: 0755
+        - name: data
+          emptyDir: {}
+        - name: sentinel
+          emptyDir: {}
