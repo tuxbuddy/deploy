@@ -23,7 +23,7 @@
 1. 按原版本部署清单拉起控制面（镜像 tag 必须与备份时一致）。
 2. 停服状态下覆盖数据目录。
 3. 启动后核对：管理员登录、部门列表数量、主机在线数、仓库任务历史。
-4. 校验 AI 服务：`GET /api/v2/ai/health` 应返回 status=ok，rag/attachments 按配置启停。
+4. 校验 AI 服务：`GET /status` 应返回 `status:"ok"`，`dependencies` 中可见 rag/attachments 等能力的启用状态。
 
 ## 常见坑
 
