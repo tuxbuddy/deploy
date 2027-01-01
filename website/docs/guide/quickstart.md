@@ -34,7 +34,7 @@ openssl rand -hex 32        # → AUTH_JWT_SECRET
 ```bash
 docker compose build ai-service    # 已有可用镜像时可以跳过
 docker compose up -d
-curl -s http://127.0.0.1:18080/health     # {"code":0,...} 即正常
+curl -s http://127.0.0.1:8080/readyz     # {"code":0,...} 即正常
 ```
 
 浏览器打开 `http://<主机>/` → 自动跳转 `/#/manage/workbench`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后立即改密**（右上角 → 改密）。

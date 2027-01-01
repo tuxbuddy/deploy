@@ -12,7 +12,7 @@ app:
 
 server:
   host: 0.0.0.0
-  port: 18000
+  port: 8080
   mode: release          # release 模式强制要求 AUTH_JWT_SECRET（内置默认 debug）
   read_timeout: 120
   write_timeout: 0       # 0 = 不限制（SSE 对话流）

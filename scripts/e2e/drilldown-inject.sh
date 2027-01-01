@@ -95,7 +95,7 @@ QUERY_RETRY_SEC=15
 
 PROJECT="${E2E_PROJECT:-drilldown-inject}"
 SERVICE_PORT="${SERVICE_PORT:-18087}"
-CP_PORT=18080
+CP_PORT=8080
 TARGET_IMAGE="manage-drilldown-target:inject"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$OUT_ROOT/$TS"
@@ -201,11 +201,11 @@ echo "== 2. 起栈（service + agent 观测档，插件真开）=="
 cc up -d manage-service >/dev/null
 CP_URL="http://127.0.0.1:$SERVICE_PORT"
 for _ in $(seq 1 90); do
-    curl -fsS "$CP_URL/health" >/dev/null 2>&1 && break
+    curl -fsS "$CP_URL/readyz" >/dev/null 2>&1 && break
     sleep 2
 done
-curl -fsS "$CP_URL/health" >/dev/null 2>&1 || die "控制面 /health 180s 未就绪"
-ok "控制面 /health 就绪（host:$SERVICE_PORT → 容器 ${CP_PORT}）"
+curl -fsS "$CP_URL/readyz" >/dev/null 2>&1 || die "控制面 /readyz 180s 未就绪"
+ok "控制面 /readyz 就绪（host:$SERVICE_PORT → 容器 ${CP_PORT}）"
 
 # ---- 3. admin / 项目 / 手工资产 / 一次性令牌 ----
 echo "== 3. admin 登录 / 项目 / 手工资产 / 一次性注册令牌 =="
@@ -457,7 +457,7 @@ run_network() {
     docker rm -f "$_name" >/dev/null 2>&1 || true
     docker run -d --name "$_name" --network "${PROJECT}_default" \
         --cap-add NET_ADMIN "$TARGET_IMAGE" \
-        sh -c 'while true; do wget -q -T 3 -O /dev/null http://manage-service:'"$CP_PORT"'/health || true; sleep 0.5; done' \
+        sh -c 'while true; do wget -q -T 3 -O /dev/null http://manage-service:'"$CP_PORT"'/readyz || true; sleep 0.5; done' \
         >/dev/null || { fail "网络类 target 启动失败"; return 1; }
     sleep 5
     docker exec "$_name" tc qdisc show dev eth0 >"$OUT_DIR/net-qdisc-before.txt" 2>&1 || true

@@ -84,7 +84,7 @@ def login(origin, username, secret):
 
 def service_env(secret):
     return {
-        "CONFIG_PATH": "/etc/manage/config.yaml", "SERVER_HOST": "0.0.0.0", "SERVER_PORT": "18080",
+        "CONFIG_PATH": "/etc/manage/config.yaml", "SERVER_HOST": "0.0.0.0", "SERVER_PORT": "8080",
         "SERVER_MODE": "release", "MIGRATION_MODE": "auto", "DB_DRIVER": "sqlite", "DB_NAME": "/data/panel.db",
         "ARTIFACT_ROOT": "/data/artifacts", "REPOSITORY_PUBLISH_ROOT": "/data/publish",
         "AI_ATTACHMENT_DIR": "/data/attachments", "AI_SERVICE_BASE_URL": "", "ALERT_AUTODIAG_ENABLED": "false",
@@ -110,8 +110,8 @@ def containers(run, tag, assets, secret):
            "-v", f"{ROOT}/configs/manage-service.yaml:/etc/manage/config.yaml:ro", "--entrypoint=/opt/server", ALPINE)
     main = (ROOT / "nginx/manage-panel-container.conf").read_text().replace("worker_processes auto;", "worker_processes 1;")
     site = (ROOT / "nginx/manage-panel.conf.tmpl").read_text().replace("__LISTEN_PORT__", "80")
-    site = site.replace("__CONSOLE_ROOT__", "/usr/share/nginx/html").replace("__SERVICE_ADDR__", "panel-api:18080")
-    site = site.replace("server_name _;", "server_name _;\n    location = /health { proxy_pass http://manage_service; }")
+    site = site.replace("__CONSOLE_ROOT__", "/usr/share/nginx/html").replace("__SERVICE_ADDR__", "panel-api:8080")
+    site = site.replace("server_name _;", "server_name _;\n    location = /readyz { proxy_pass http://manage_service; }")
     (run / "nginx.conf").write_text(main)
     (run / "site.conf").write_text(site)
     docker(*common, "--network", tag + "-edge", "--network", tag, "--name", tag + "-web", "--memory=128m", "--tmpfs=/run", "--tmpfs=/var/cache/nginx",
@@ -126,7 +126,7 @@ def ready(web):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         try:
-            with HTTP.open(web + "/health", timeout=2), HTTP.open(web + "/manage/", timeout=2):
+            with HTTP.open(web + "/readyz", timeout=2), HTTP.open(web + "/manage/", timeout=2):
                 return
         except OSError:
             time.sleep(1)
@@ -222,7 +222,7 @@ def status(run, meta):
               "试用端口已变化，请 down 后重新 serve")
     check(read(run / "state/state.json")["server"] == meta["server"], "回放服务端不匹配")
     check(feeder_alive(run), "回放已中断，请先 down 再用 serve 重新开始")
-    with HTTP.open(meta["web"] + "/health", timeout=5):
+    with HTTP.open(meta["web"] + "/readyz", timeout=5):
         pass
     print(f"面板 {meta['web']}/manage/　仅本机 · 回放 · 无 AI")
     print(f"主持人登录用的临时成员信息保存在 {run / 'participant.txt'}")

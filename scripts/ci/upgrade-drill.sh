@@ -12,7 +12,7 @@
 #   AGENT_IMAGE   与基线同版本的 agent 镜像——提供则验证「旧 agent 跨升级
 #                 心跳连续 + 历史任务种子」；不提供则跳过该档。
 #   DRILL_DIR     演练工作目录（默认 mktemp -d）。
-#   DRILL_PORT    宿主端口（默认 18080）。
+#   DRILL_PORT    宿主端口（默认 8080）。
 #   ADMIN_PASS    admin 初始密码（默认随机生成，不回显）。
 #
 # 通过判据（任一失败即非零退出，EXIT trap 清理演练栈）：
@@ -29,7 +29,7 @@ BASELINE_IMAGE=${BASELINE_IMAGE:?need BASELINE_IMAGE}
 CANDIDATE_IMAGE=${CANDIDATE_IMAGE:?need CANDIDATE_IMAGE}
 AGENT_IMAGE=${AGENT_IMAGE:-}
 DRILL_DIR=${DRILL_DIR:-$(mktemp -d /tmp/upgrade-drill.XXXXXX)}
-DRILL_PORT=${DRILL_PORT:-18080}
+DRILL_PORT=${DRILL_PORT:-8080}
 # 期望的自报版本前缀（/version 的 version 字段）；缺省取镜像 tag。
 # 注意：镜像 tag 与构建注入版本可以不同（如 tag=candidate、版本=0.7.0-rc1），
 # 显式传 BASELINE_VERSION/CANDIDATE_VERSION 才是「版本不符不通过」的严格口径。
@@ -141,7 +141,7 @@ docker compose up -d manage-service
 BASELINE_TAG=$(echo "$BASELINE_IMAGE" | awk -F: '{print $NF}')
 BASELINE_WANT=${BASELINE_VERSION:-$BASELINE_TAG}
 wait_healthy "$BASELINE_WANT" 120 >/dev/null || die "baseline did not self-report expected version '$BASELINE_WANT'"
-curl -s "$API/version" | jsonget "d['version'] + ' @ ' + d['git_commit']"
+curl -s "$API/version" | jsonget "d['data']['version'] + ' @ ' + d['data']['commit']"
 docker image inspect "$BASELINE_IMAGE" --format '{{.Id}}' >> image-digests.txt
 TOKEN=$(login) || die "baseline login failed"
 
@@ -230,7 +230,7 @@ swap_image "$CANDIDATE_IMAGE"
 docker compose up -d manage-service
 CAND_WANT=${CANDIDATE_VERSION:-$(echo "$CANDIDATE_IMAGE" | awk -F: '{print $NF}')}
 wait_healthy "$CAND_WANT" 120 >/dev/null || die "candidate did not self-report expected version '$CAND_WANT'"
-curl -s "$API/version" | jsonget "d['version'] + ' @ ' + d['git_commit']"
+curl -s "$API/version" | jsonget "d['data']['version'] + ' @ ' + d['data']['commit']"
 docker image inspect "$CANDIDATE_IMAGE" --format '{{.Id}}' >> image-digests.txt
 
 TOKEN2=$(login) || die "login failed after upgrade"

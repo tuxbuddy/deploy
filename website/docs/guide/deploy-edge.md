@@ -70,7 +70,7 @@ docker compose -f compose.yaml -f compose.edge.yaml --profile edge up -d
 - 不带 `--profile edge` 时 agent 也不起（与 observability 档语义一致）；
 - eBPF 观测档可与 Edge 叠加：`--profile edge --profile observability`（能力面见 deploy-docker 第 8 节）。
 
-单独追加 `--profile console` 即可使用控制台，不需要 AI 服务或模型。需要诊断功能时，在 `.env` 填写 `AI_SERVICE_BASE_URL=http://ai-service:18000` 和模型参数，使用以下命令。额外的 AI 容器会占用第 3 节基线以外的资源。
+单独追加 `--profile console` 即可使用控制台，不需要 AI 服务或模型。需要诊断功能时，在 `.env` 填写 `AI_SERVICE_BASE_URL=http://ai-service:8080` 和模型参数，使用以下命令。额外的 AI 容器会占用第 3 节基线以外的资源。
 
 ```bash
 docker compose -f compose.yaml -f compose.edge.yaml --profile edge --profile console --profile ai up -d
@@ -118,7 +118,7 @@ CI（`.github/workflows/ci.yaml`）对以上正反例都有渲染断言：`lint-
 # 产物 dist/offline-bundle-<tag>/：images/*.tar.gz、install-offline.sh、verify.sh、sha256sums.txt
 ```
 
-- 拷贝到站点（U 盘 / 捎带）→ `./verify.sh` 校验 → `install-offline.sh`：`docker load` → 写 `.env` → `compose up` → `/health`；
+- 拷贝到站点（U 盘 / 捎带）→ `./verify.sh` 校验 → `install-offline.sh`：`docker load` → 写 `.env` → `compose up` → `/readyz`；
 - **离线包内含 compose 文件**（`docker/compose.yaml` 原样携带）：要 Edge 形态，把本仓 `docker/compose.edge.yaml` 一并带上，按第 4.1 节命令启动；
 - 回滚 = 重放**上一版**离线包（同卷重建；数据库 schema 迁移不可自动回退，只回退程序版本——与 deploy-docker 升级注记一致）。
 

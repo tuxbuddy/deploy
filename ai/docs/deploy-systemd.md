@@ -29,7 +29,7 @@ LLM_API_KEY=sk-xxx
 
 ```bash
 sudo systemctl enable --now ai-service
-curl http://127.0.0.1:18000/api/v2/ai/health
+curl http://127.0.0.1:8080/readyz
 journalctl -u ai-service -f
 ```
 

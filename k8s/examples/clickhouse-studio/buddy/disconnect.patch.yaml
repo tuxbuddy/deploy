@@ -1,0 +1,11 @@
+spec:
+  template:
+    spec:
+      containers:
+        - name: manage-service
+          env:
+            - {name: CLICKHOUSE_URL, $patch: delete}
+            - {name: CLICKHOUSE_DATABASE, $patch: delete}
+            - {name: CLICKHOUSE_TABLE, $patch: delete}
+            - {name: CLICKHOUSE_USER, $patch: delete}
+            - {name: CLICKHOUSE_PASSWORD, $patch: delete}

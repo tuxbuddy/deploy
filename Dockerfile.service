@@ -25,10 +25,10 @@ COPY server ./server
 COPY configs ./etc
 
 ENV SERVER_HOST=0.0.0.0 \
-    SERVER_PORT=18080 \
+    SERVER_PORT=8080 \
     LOG_LEVEL=info \
     APP_NAME=manage-service
 
-EXPOSE 18080
+EXPOSE 8080
 
 CMD ["./server"]

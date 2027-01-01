@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-CTL = "http://manage.invalid:18000"
+CTL = "http://manage.invalid:8080"
 AGENT = "http://diagagent:8788"
 
 

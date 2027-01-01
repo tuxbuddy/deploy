@@ -19,7 +19,7 @@ docker compose up -d
 | 服务 | 端口 | 说明 |
 |---|---|---|
 | site（nginx） | 8080 | 产品站；`/api/*` 反代 ai-service，`/v1/*` 反代 diaglite |
-| ai-service | 18000 | 对话与工具编排 API |
+| ai-service | 8080 | 对话与工具编排 API |
 | diaglite | 8787 | 诊断任务网关（DIAGLITE_API_TOKEN 鉴权） |
 
 ## Profile
@@ -33,7 +33,7 @@ docker compose --profile diag up -d    # diagagent 多轮诊断 :8788
 ## 验证
 
 ```bash
-curl http://127.0.0.1:18000/api/v2/ai/health
+curl http://127.0.0.1:8080/readyz
 curl -H "Authorization: Bearer $DIAGLITE_API_TOKEN" http://127.0.0.1:8787/v1/tasks
 open http://127.0.0.1:8080
 ```

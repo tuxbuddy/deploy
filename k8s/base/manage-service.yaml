@@ -34,7 +34,7 @@ spec:
     app.kubernetes.io/name: manage-service
   ports:
     - name: http
-      port: 18080
+      port: 8080
       targetPort: http
 ---
 apiVersion: policy/v1
@@ -107,7 +107,7 @@ spec:
             - name: SERVER_HOST
               value: 0.0.0.0
             - name: SERVER_PORT
-              value: "18080"
+              value: "8080"
             - name: SERVER_MODE
               value: release
             - name: CONFIG_PATH
@@ -199,7 +199,7 @@ spec:
             # AI 助手 BFF（/api/v2/ai/*）：cookie 会话由 manage-service 转成用户 JWT
             # 转发 ai-service（共用 AUTH_JWT_SECRET 签发/校验）。
             - name: AI_SERVICE_BASE_URL
-              value: "http://ai-service:18000"
+              value: "http://ai-service:8080"
             - name: AI_SERVICE_TIMEOUT_SEC
               value: "600"
             - name: AI_ATTACHMENT_DIR
@@ -209,25 +209,25 @@ spec:
               value: manage-redis:6379
           ports:
             - name: http
-              containerPort: 18080
+              containerPort: 8080
           # 首次启动迁移/回填可能持续数分钟（大库）；startupProbe 通过前
           # liveness 不生效，避免启动中被杀导致迁移锁租约残留（2026-12-22 20 环境事故）。
           startupProbe:
             httpGet:
-              path: /health
+              path: /readyz
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 30
           readinessProbe:
             httpGet:
-              path: /health
+              path: /readyz
               port: http
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /health
+              path: /healthz
               port: http
             initialDelaySeconds: 30
             periodSeconds: 30
@@ -288,6 +288,6 @@ spec:
     app.kubernetes.io/name: manage-service
   ports:
     - name: http
-      port: 18080
+      port: 8080
       targetPort: http
       nodePort: 30897

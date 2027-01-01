@@ -19,8 +19,8 @@ spec:
         - -c
         - |
           set -e
-          echo "== manage-service /health =="
-          curl -fsS --retry 5 --retry-delay 3 http://{{ include "manage.fullname" . }}-service:18080/health
+          echo "== manage-service /readyz =="
+          curl -fsS --retry 5 --retry-delay 3 http://{{ include "manage.fullname" . }}-service:8080/readyz
           echo
           {{- if .Values.frontend.enabled }}
           echo "== manage-frontend / =="

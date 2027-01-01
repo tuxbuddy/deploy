@@ -22,7 +22,7 @@ sudo install -m 0755 bin/server /usr/local/bin/manage-service
 
 ```ini
 SERVER_MODE=release
-SERVER_PORT=18080
+SERVER_PORT=8080
 DB_DRIVER=sqlite
 DB_NAME=/var/lib/manage-service/app.db
 ARTIFACT_ROOT=/var/lib/manage-service/artifacts
@@ -43,7 +43,7 @@ AGENT_REGISTER_TOKEN=<随机串>
 sudo cp systemd/manage-service.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now manage-service
-curl -s http://127.0.0.1:18080/health
+curl -s http://127.0.0.1:8080/readyz
 ```
 
 单元已内置加固（`ProtectSystem=strict` 等），可写路径通过 `ReadWritePaths` 放开 `/var/lib/manage-service` 与 `/var/log/manage-service`。
@@ -58,7 +58,7 @@ sudo cp -r dist/* /usr/share/manage-console/
 
 # 用本仓库 nginx/manage-console.conf，改两处：
 #   root /usr/share/manage-console;
-#   upstream manage_service 的 server 地址（manage-service:18080 → 127.0.0.1:18080；
+#   upstream manage_service 的 server 地址（manage-service:8080 → 127.0.0.1:8080；
 #   各 location 的 proxy_pass 走上游名，改这一处即可）
 sudo cp nginx/manage-console.conf /etc/nginx/nginx.conf   # 或并入 conf.d（去掉 user/pid/events/http 外壳）
 sudo nginx -t && sudo systemctl reload nginx
@@ -68,7 +68,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ```bash
 journalctl -u manage-service -f
-# 健康检查（免认证）：/health /ready /live /metrics /version
+# 统一运维接口（免认证）：/healthz /readyz /version /status /metrics
 ```
 
 ## 6. 升级

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # manage-service（控制面）发布：交叉编译 → arm64 镜像 → 三节点导入 → 重启 → 登录校验 → 写守护基线。
 #
-# 为什么基线记 Pod imageID：控制面的 /health 在根路径，被前端 nginx 的 SPA fallback 吞掉，
+# 为什么基线记 Pod imageID：控制面的 /readyz 在根路径，被前端 nginx 的 SPA fallback 吞掉，
 # 外部拿不到；而 imageID 是镜像内容摘要——别人用同名 tag 覆盖并重启后它必变，最省事的判据。
 set -euo pipefail
 

@@ -8,7 +8,7 @@
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `SERVER_HOST` / `SERVER_PORT` | 0.0.0.0 / 18080 | 监听地址 |
+| `SERVER_HOST` / `SERVER_PORT` | 0.0.0.0 / 8080 | 监听地址 |
 | `SERVER_MODE` | debug | `release` 启用安全硬校验（见下） |
 | `CONFIG_PATH` | — | YAML 配置路径 |
 | `DB_DRIVER` | sqlite | `sqlite` / `mysql` / `postgres` |
@@ -95,7 +95,7 @@ Ark 端的 `ARK_CONTEXT_PROJECTS` 用于限定可返回归属摘要的项目，�
 
 | 配置 | 用途 |
 | --- | --- |
-| `AI_SERVICE_BASE_URL` | 配置在 manage-service 上，填可信的 AI 服务根地址。普通 Compose 默认 `http://ai-service:18000`，Edge 与 Helm 默认留空 |
+| `AI_SERVICE_BASE_URL` | 配置在 manage-service 上，填可信的 AI 服务根地址。普通 Compose 默认 `http://ai-service:8080`，Edge 与 Helm 默认留空 |
 | `AUTH_JWT_SECRET` | 内置的 Manage 和 AI 服务使用同一用户 JWT 签名密钥。独立安装的 AI 套件继续使用独立凭据 |
 | `AI_LLM_BASE_URL`、`AI_LLM_API_KEY`、`AI_LLM_MODEL` | 普通 Compose 将其映射到 AI 容器的 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，分别指定兼容接口地址、密钥和模型 |
 
@@ -115,7 +115,7 @@ cgroup:            # 资源限制（v1 自动发现挂载控制器；v2 join 后
   memory_mb: 256
 control_plane:     # HTTP 模式，字段见 docs/agent-install.md
   enabled: true
-  base_url: https://manage.example.com:18080
+  base_url: https://manage.example.com:8080
   register_token: ""
 taskrunner:
   workdir_ttl_sec: 86400

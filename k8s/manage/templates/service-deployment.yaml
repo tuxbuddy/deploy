@@ -81,7 +81,7 @@ spec:
             - name: SERVER_HOST
               value: 0.0.0.0
             - name: SERVER_PORT
-              value: "18080"
+              value: "8080"
             # release 模式强制校验：JWT 密钥、admin 初始密码、agent 注册令牌都不能用开发默认值
             - name: SERVER_MODE
               value: release
@@ -171,6 +171,44 @@ spec:
             - name: CLICKHOUSE_URL
               value: ""
             {{- end }}
+            {{- with .Values.service.blob }}
+            {{- if .driver }}
+            - name: BLOB_DRIVER
+              value: {{ .driver | quote }}
+            {{- if .s3.endpoint }}
+            - name: BLOB_S3_ENDPOINT
+              value: {{ .s3.endpoint | quote }}
+            {{- end }}
+            {{- if .s3.region }}
+            - name: BLOB_S3_REGION
+              value: {{ .s3.region | quote }}
+            {{- end }}
+            {{- if .s3.bucket }}
+            - name: BLOB_S3_BUCKET
+              value: {{ .s3.bucket | quote }}
+            {{- end }}
+            {{- if .s3.prefix }}
+            - name: BLOB_S3_PREFIX
+              value: {{ .s3.prefix | quote }}
+            {{- end }}
+            {{- if .s3.accessKey }}
+            - name: BLOB_S3_ACCESS_KEY
+              value: {{ .s3.accessKey | quote }}
+            {{- end }}
+            {{- $usePathStyle := true }}
+            {{- if hasKey .s3 "usePathStyle" }}
+            {{- $usePathStyle = .s3.usePathStyle }}
+            {{- end }}
+            - name: BLOB_S3_USE_PATH_STYLE
+              value: {{ $usePathStyle | quote }}
+            - name: BLOB_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .s3.existingSecret | default (include "manage.secretName" $) | quote }}
+                  key: {{ .s3.secretKey | default "BLOB_S3_SECRET_KEY" | quote }}
+                  optional: true
+            {{- end }}
+            {{- end }}
             {{- with .Values.service.ark }}
             {{- if or .url .accessSecret }}
             - name: ARK_CONTEXT_SOURCE
@@ -199,7 +237,7 @@ spec:
             {{- end }}
           ports:
             - name: http
-              containerPort: 18080
+              containerPort: 8080
             {{- if .Values.service.agentTcp.enabled }}
             - name: agent-tcp
               containerPort: {{ last (splitList ":" .Values.service.agentTcp.listenAddr) }}
@@ -212,20 +250,20 @@ spec:
           # liveness 不生效，避免启动中被杀导致迁移锁租约残留（2026-12-22 20 环境事故）。
           startupProbe:
             httpGet:
-              path: /health
+              path: /readyz
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 30
           readinessProbe:
             httpGet:
-              path: /health
+              path: /readyz
               port: http
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /health
+              path: /healthz
               port: http
             initialDelaySeconds: 30
             periodSeconds: 30
@@ -269,5 +307,5 @@ spec:
     app.kubernetes.io/component: service
   ports:
     - name: http
-      port: 18080
+      port: 8080
       targetPort: http

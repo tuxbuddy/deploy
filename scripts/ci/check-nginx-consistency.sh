@@ -111,12 +111,12 @@ for config in "$BASE/nginx/manage-console.conf" "$BASE/k8s/base/manage-console.n
 done
 
 # 3) 渲染出的面板容器路径（与 install-panel.sh render_panel_nginx 的 docker 模式参数一致：
-#    listen 80 / 上游 manage-service:18080 / 静态根 /usr/share/nginx/html）
+#    listen 80 / 上游 manage-service:8080 / 静态根 /usr/share/nginx/html）
 RENDER_TMP="$(mktemp)"
 trap 'rm -f "$RENDER_TMP"' EXIT
 if [ -f "$BASE/nginx/manage-panel.conf.tmpl" ]; then
     sed -e 's|__LISTEN_PORT__|80|g' \
-        -e 's|__SERVICE_ADDR__|manage-service:18080|g' \
+        -e 's|__SERVICE_ADDR__|manage-service:8080|g' \
         -e 's|__CONSOLE_ROOT__|/usr/share/nginx/html|g' \
         "$BASE/nginx/manage-panel.conf.tmpl" > "$RENDER_TMP"
     check_api_block "$RENDER_TMP"

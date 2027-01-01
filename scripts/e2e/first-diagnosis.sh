@@ -31,7 +31,7 @@
 #
 # 鉴权：管理员凭据来自环境变量 FIRST_DIAG_ADMIN_USER / FIRST_DIAG_ADMIN_PASSWORD
 #   （默认 admin），或直接给 FIRST_DIAG_ADMIN_TOKEN（已登录的 Bearer）。
-#   --server 指定控制面地址（默认 http://127.0.0.1:18080）。
+#   --server 指定控制面地址（默认 http://127.0.0.1:8080）。
 #
 # 回放档（默认）全程关闭 AI：规则 auto_diagnose=false、不调用任何 AI 面；
 # 演示节点为脚本扮演的回放数据源（tags 标明 source=first-diagnosis-replay）。
@@ -113,7 +113,7 @@ ALERT_THRESHOLD=20      # 告警阈值（above，%）
 D_THROTTLE0_SEC=150     # 开局限流时长（等告警触发并确认）
 D_DIP_SEC=240           # 回落时长（连续两轮有新的正常样本 → 告警自动恢复）
 
-SERVER="${FIRST_DIAG_SERVER:-http://127.0.0.1:18080}"
+SERVER="${FIRST_DIAG_SERVER:-http://127.0.0.1:8080}"
 ADMIN_USER="${FIRST_DIAG_ADMIN_USER:-admin}"
 ADMIN_PASSWORD="${FIRST_DIAG_ADMIN_PASSWORD:-}"
 ADMIN_TOKEN="${FIRST_DIAG_ADMIN_TOKEN:-}"
@@ -217,9 +217,9 @@ print("" if d is None else d)
 }
 
 require_auth() {
-    # /health 不带鉴权，先探活（可达性错误优先于凭据错误——对不可达服务端
+    # /readyz 不带鉴权，先探活（可达性错误优先于凭据错误——对不可达服务端
     # 不该先报凭据缺失；selftest 并行隔离探针也依赖这个顺序）。
-    curl -fsS "$SERVER/health" >/dev/null 2>&1 || die "控制面不可达：$SERVER/health"
+    curl -fsS "$SERVER/readyz" >/dev/null 2>&1 || die "控制面不可达：$SERVER/readyz"
     if [ -n "$ADMIN_TOKEN" ]; then
         AUTH="Authorization: Bearer $ADMIN_TOKEN"
         tl "auth" "token from env"
@@ -629,7 +629,7 @@ cmd_status() {
     feeder_alive && _feeder="运行中（pid $(cat "$FEEDER_PID_FILE")）"
     flag_has lifted && _lifted="是"
     flag_has c_stop && _cstop="是"
-    echo "服务端：${SERVER}（/health $(curl -fsS "$SERVER/health" >/dev/null 2>&1 && echo 可达 || echo 不可达)）"
+    echo "服务端：${SERVER}（/readyz $(curl -fsS "$SERVER/readyz" >/dev/null 2>&1 && echo 可达 || echo 不可达)）"
     echo "示例项目：$(state_get project_id || echo '?')（${DEMO_PROJECT}）；告警规则：$(state_get rule_id || echo '?')"
     printf '%s\n' "$(python3 -c '
 import json

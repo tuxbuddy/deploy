@@ -5,7 +5,7 @@
 #
 # 覆盖 issue #6 的验收链路：
 #   1. 全新安装（compose 基线 = SQLite；FULLCHAIN_MYSQL=1 时带 mysql profile）
-#   2. 控制面 /health + admin 登录（release 模式密钥真实校验）
+#   2. 控制面 /readyz + admin 登录（release 模式密钥真实校验）
 #   3. agent 真实注册（POST /api/v1/agents/register，非 shim）+ 心跳
 #   4. 升级：替换镜像后 docker compose up -d 重建（真实升级机制：同卷重建 + 健康恢复）
 #      —— E2E_OLD_SERVICE_IMAGE 指向已发布的历史 tag 时即为真实 N-1 → 当前；
@@ -24,7 +24,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DOCKER_DIR="$ROOT/docker"
-SERVICE_PORT=18080
+SERVICE_PORT=8080
 CONSOLE_PORT=18081
 WORK="$(mktemp -d /tmp/manage-fullchain.XXXXXX)"
 trap 'cleanup_env; rm -rf "$WORK"' EXIT
@@ -97,7 +97,7 @@ $C down --remove-orphans >/dev/null 2>&1 || true
 wait_health() {
     local _i
     for _i in $(seq 1 90); do
-        if curl -fsS "http://127.0.0.1:$SERVICE_PORT/health" >/dev/null 2>&1; then
+        if curl -fsS "http://127.0.0.1:$SERVICE_PORT/readyz" >/dev/null 2>&1; then
             return 0
         fi
         sleep 2
@@ -137,7 +137,7 @@ fi
 docker tag "$OLD_IMAGE" ghcr.io/tuxbuddy/manage-service:latest
 # shellcheck disable=SC2086
 $C up -d >/dev/null
-if wait_health; then ok "控制面 /health 就绪"; else fail "安装后 /health 180s 未就绪"; die "无法继续"; fi
+if wait_health; then ok "控制面 /readyz 就绪"; else fail "安装后 /readyz 180s 未就绪"; die "无法继续"; fi
 
 echo "== 2. admin 登录 =="
 # 登录结果只断言成功即可（恢复后第 8 步会再登录一次）
@@ -170,7 +170,7 @@ printf 'FROM ghcr.io/tuxbuddy/manage-service:latest\nRUN echo e2e-upgrade > /e2e
     > "$WORK/Dockerfile.upgrade"
 docker build -q -f "$WORK/Dockerfile.upgrade" -t ghcr.io/tuxbuddy/manage-service:latest "$WORK" >/dev/null
 $C up -d >/dev/null
-if wait_health; then ok "升级后 /health 就绪"; else fail "升级后 /health 未就绪"; fi
+if wait_health; then ok "升级后 /readyz 就绪"; else fail "升级后 /readyz 未就绪"; fi
 $C exec manage-service cat /e2e-upgrade-marker >/dev/null 2>&1 \
     && ok "新镜像容器已接管（标记文件在场）" || fail "容器未用新镜像重建"
 if agent_heartbeat "$AGENT_ID" "$AGENT_TOKEN"; then ok "升级后 agent 数据仍在"; else fail "升级后 agent 心跳失败"; fi
@@ -200,7 +200,7 @@ if wait_health; then
         ok "破坏生效：旧 per-agent token 已失效"
     fi
 else
-    die "破坏后 /health 未就绪，无法继续"
+    die "破坏后 /readyz 未就绪，无法继续"
 fi
 
 echo "== 7. 恢复 =="

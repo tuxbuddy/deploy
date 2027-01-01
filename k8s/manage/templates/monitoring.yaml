@@ -3,7 +3,7 @@
 # ===== 可选监控栈（issue #10）：轻量堆叠 Prometheus + Grafana =====
 # 形态：Deployment + Service + ConfigMap，不引入 prometheus-operator / ServiceMonitor
 # 等 CRD（chart 零 CRD 依赖；operator 替代路径与自备栈接入见 docs/monitoring.md）。
-# 抓取：manage-service Service DNS :18080/metrics + Prometheus 自监控；agent Pod
+# 抓取：manage-service Service DNS :8080/metrics + Prometheus 自监控；agent Pod
 # 发现以注释态写在 prometheus.yml 里（agent 指标面缺省只绑 127.0.0.1:19714，
 # 放开 metrics.listen 并限源前抓取必然失败——前提见 docs/monitoring.md 与
 # manage-agent#51 D2-A）。数据卷 emptyDir：Pod 重启指标历史清空（诚实声明）。
@@ -32,7 +32,7 @@ data:
       - job_name: manage-service
         metrics_path: /metrics
         static_configs:
-          - targets: ['{{ $fullname }}-service:18080']
+          - targets: ['{{ $fullname }}-service:8080']
 
       # manage-agent Pod 发现（默认注释态）：chart 的 agent DaemonSet 缺省不声明
       # 19714 端口，且 agent 指标面缺省只绑 127.0.0.1（manage-agent#51 D2-A）——

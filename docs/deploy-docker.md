@@ -36,14 +36,14 @@ cd docker
 docker compose build ai-service    # 已有可用镜像时可以跳过
 docker compose up -d
 docker compose ps
-curl -s http://127.0.0.1:18080/health
+curl -s http://127.0.0.1:8080/readyz
 ```
 
 控制台镜像使用 `Dockerfile.frontend`，预压缩带哈希的 JS、CSS 和 SVG。单独执行 `docker compose build manage-frontend` 前，在 `manage-frontend` 仓库执行 `npm ci && npm run build`。构建只读取生成的 `dist` 目录。接入 Ark 时，先按[单点登录手册](20-zeus-sso.md)配置 `VITE_ARK_CONSOLE_ORIGIN`。
 
 `./scripts/build-images.sh --push --multi-arch` 将控制面、控制台和主机 Agent 的 amd64 与 arm64 镜像推送到指定仓库。AI 服务单独构建。
 
-普通 Compose 内置 `ai-service`。控制台通过 Manage 校验 Cookie 会话，`AI_SERVICE_BASE_URL` 默认指向 `http://ai-service:18000`。模型上游配置和流式转发见[配置说明](config.md)。没有模型时仍可管理主机。弱网场景可用 [Edge 预设](deploy-edge.md)只启用控制台和控制面。
+普通 Compose 内置 `ai-service`。控制台通过 Manage 校验 Cookie 会话，`AI_SERVICE_BASE_URL` 默认指向 `http://ai-service:8080`。模型上游配置和流式转发见[配置说明](config.md)。没有模型时仍可管理主机。弱网场景可用 [Edge 预设](deploy-edge.md)只启用控制台和控制面。
 
 浏览器打开 `http://<主机>/` → 自动跳转 `/#/manage/workbench`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后请立即改密**（右上角 → 改密）。
 
@@ -72,7 +72,7 @@ cd ../../manage-service && make build-repository-node   # 产物 bin/repository-
 
 # 控制台或 API：为项目创建 enrollment，得到一次性 token
 # 远端节点：
-sudo ./repository-node -service-url https://manage.example.com:18080 \
+sudo ./repository-node -service-url https://manage.example.com:8080 \
     -enroll-token <一次性token> -root /srv/repository-node
 # token 交换成功后凭据持久化到 <root>/repository-node-state.json，重启自动复用
 ```
@@ -81,7 +81,7 @@ sudo ./repository-node -service-url https://manage.example.com:18080 \
 
 ## 5. Agent 接入
 
-见 [agent-install.md](agent-install.md)。内网直连时 Agent 的 `control_plane.base_url` 填 `http://<主机>:18080`；走 Nginx 80 端口亦可（同源反代 `/api`）。
+见 [agent-install.md](agent-install.md)。内网直连时 Agent 的 `control_plane.base_url` 填 `http://<主机>:8080`；走 Nginx 80 端口亦可（同源反代 `/api`）。
 
 ## 6. 升级
 
@@ -162,6 +162,7 @@ MIGRATION_MODE=skip docker compose -f docker/compose.yaml \
 - `./scripts/restore.sh 备份目录 时间戳 --check-only` 只做离线核对。省略时间戳时选最近归档。新批次即使同时丢失 SQL 和对应摘要也能检出。旧批次没有整批摘要时仍核对已有摘要和压缩结构，需另行核对文件清单。离线校验无法替代独立实例的试恢复。
 - **ClickHouse 指标需单独备份。** 重新上报只会产生新样本，不能保证重建历史指标。
 - **MySQL 只备份 `manage` 库**（mysqldump 单库）；恢复时 restore.sh 先重建库再导入 dump，发现 dump 但对应的内建 MySQL 未运行，或内建 MySQL 正在运行但备份缺失 dump 时，会在停服务前退出。外接数据库需独立安排一致性备份与试恢复。
+- **可选 S3 上传**：设置 `BACKUP_S3_TARGET`（`mc` 的目标路径，如 `minio/tuxbuddy-backups/manage`）后，`backup.sh` 在本地校验并发布成功后，把本轮 `manage-data-*.tgz`、MySQL dump 与各自 `.sha256`（含整批 `.batch.sha256`）上传到该前缀。`mc` 是 MinIO 客户端：先 `mc alias set minio https://<endpoint> <ak> <sk>`，或用 `MC_HOST_minio=https://<ak>:<sk>@<host>` 环境变量。上传失败脚本非零退出（本地备份仍已落盘）；不设该变量时行为与之前一致。对象存储里的副本仍需定期做试恢复。
 - 全链路（含升级）E2E 覆盖范围见 `scripts/ci/fullchain-e2e.sh` 头注释；Kubernetes 部署的备份恢复见 [deploy-k8s.md](deploy-k8s.md) 第 7 节。
 
 ## 8. eBPF 观测档（--profile observability）
@@ -208,7 +209,7 @@ docker compose --profile observability up -d
 
 ## 9. 监控栈（--profile monitoring）
 
-给两侧指标面（service `:18080/metrics`、agent `:19714/metrics`）配 Prometheus +
+给两侧指标面（service `:8080/metrics`、agent `:19714/metrics`）配 Prometheus +
 Grafana 抓取与看板（overlay `docker/compose.monitoring.yaml`，默认不启用）：
 
 ```bash

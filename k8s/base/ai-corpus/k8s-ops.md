@@ -16,7 +16,7 @@
 
 - NodePort 暴露时，访问地址是 `http://<节点IP>:<nodePort>`；节点防火墙需放行。
 - 前端容器是 nginx 静态资源 + 反向代理；代理改写错误会导致 `/api/*` 404 而页面本身正常。
-- 排查顺序：Pod 就绪 → Service Endpoints 是否有地址 → nginx 到上游连通 → 上游 `/health`。
+- 排查顺序：Pod 就绪 → Service Endpoints 是否有地址 → nginx 到上游连通 → 上游 `/readyz`。
 
 ## 日志与诊断
 

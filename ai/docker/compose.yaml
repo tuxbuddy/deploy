@@ -37,7 +37,7 @@ services:
       dockerfile: Dockerfile
     environment:
       SERVER_HOST: 0.0.0.0
-      SERVER_PORT: "18000"
+      SERVER_PORT: "8080"
       # release 模式强制校验 JWT 密钥（空密钥拒绝启动）
       SERVER_MODE: release
       CONFIG_PATH: /etc/ai/ai-service.yaml
@@ -66,7 +66,7 @@ services:
       - service-data:/data
       - ../configs:/etc/ai:ro
     ports:
-      - "${SERVICE_PORT:-18000}:18000"
+      - "${SERVICE_PORT:-8080}:8080"
     restart: unless-stopped
 
   diaglite:

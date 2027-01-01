@@ -161,7 +161,7 @@ class Client:
 
 def ready(client, password):
     for _ in range(70):
-        if client.request("/health", auth="none", timeout=2)[0] == 200:
+        if client.request("/readyz", auth="none", timeout=2)[0] == 200:
             client.login(password)
             return
         time.sleep(1)

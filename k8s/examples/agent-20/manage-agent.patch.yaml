@@ -1,0 +1,17 @@
+# 仅供 prod-home 的 manage/manage-agent 使用。先核对各节点身份文件和专用 Secret。
+# 保留容器内 /opt/manage-agent、UTS、machine-id、镜像与更新策略。
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: migrate-legacy-state
+          $patch: delete
+      volumes:
+        - name: agent-root
+          hostPath:
+            path: /opt/manage-agent-20
+        - name: agent-legacy
+          $patch: delete
+        - name: agent-config
+          secret:
+            secretName: manage-agent-config-env20

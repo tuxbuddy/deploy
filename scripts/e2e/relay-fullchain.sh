@@ -256,14 +256,14 @@ else
 fi
 
 # ---- 2. 起控制面 ----
-echo "== 2. 起 manage-service 并等 /health =="
+echo "== 2. 起 manage-service 并等 /readyz =="
 cc up -d manage-service >/dev/null
 for _i in $(seq 1 90); do
-    curl -fsS --max-time 3 "$CP_URL/health" >/dev/null 2>&1 && break
+    curl -fsS --max-time 3 "$CP_URL/readyz" >/dev/null 2>&1 && break
     sleep 2
 done
-curl -fsS --max-time 3 "$CP_URL/health" >/dev/null 2>&1 || die "控制面 /health 180s 未就绪"
-ok "控制面就绪（host:$SERVICE_PORT → 容器 18080）"
+curl -fsS --max-time 3 "$CP_URL/readyz" >/dev/null 2>&1 || die "控制面 /readyz 180s 未就绪"
+ok "控制面就绪（host:$SERVICE_PORT → 容器 8080）"
 
 # ---- 3. 项目 / 4 台待认领资产 / 4 枚一次性注册令牌 ----
 echo "== 3. 创建演练项目、导入手工资产、铸一次性注册令牌 =="
@@ -330,7 +330,7 @@ log:
   output: stdout
 control_plane:
   enabled: true
-  base_url: "http://manage-service:18080"
+  base_url: "http://manage-service:8080"
   register_token: "$_token"
   heartbeat_interval_sec: 10
   apply_repositories: false

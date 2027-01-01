@@ -33,7 +33,7 @@ def nginx_config(web_port, api_port):
     site = site.replace("listen __LISTEN_PORT__", f"listen 127.0.0.1:{web_port}")
     site = site.replace("__CONSOLE_ROOT__", "html").replace("__SERVICE_ADDR__", f"127.0.0.1:{api_port}")
     site = site.replace("access_log /var/log/nginx/access.log manage_panel;", "access_log off;")
-    site = site.replace("server_name _;", "server_name _;\n    location = /health { proxy_pass http://manage_service; }")
+    site = site.replace("server_name _;", "server_name _;\n    location = /readyz { proxy_pass http://manage_service; }")
     listeners = [line.strip() for line in site.splitlines() if line.strip().startswith("listen ")]
     check(listeners == [f"listen 127.0.0.1:{web_port} default_server;"], "仅允许本机 nginx 端口")
     return """

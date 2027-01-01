@@ -8,7 +8,7 @@
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `SERVER_HOST` / `SERVER_PORT` | 0.0.0.0 / 18080 | 监听地址 |
+| `SERVER_HOST` / `SERVER_PORT` | 0.0.0.0 / 8080 | 监听地址 |
 | `SERVER_MODE` | debug | `release` 启用安全硬校验（见下） |
 | `CONFIG_PATH` | — | YAML 配置路径 |
 | `DB_DRIVER` | sqlite | `sqlite` / `mysql` / `postgres` |
@@ -74,6 +74,13 @@ Ark 端的 `ARK_CONTEXT_PROJECTS` 用于限定可返回归属摘要的项目，�
 | `REPOSITORY_REVISION_KEEP` | 10 | 版本保留数；0 = 不 GC |
 | `REPOSITORY_PUBLIC_BASE_URL` | 请求 Host | 生成 yum/apt 源 URL 前缀 |
 | `ARTIFACT_ROOT` | ./data/artifacts | 物料 CAS 根 |
+| `BLOB_DRIVER` | local | 文件型数据（物料 / AI 附件 / agent 发布物）后端：`local` 或 `s3` |
+| `BLOB_S3_ENDPOINT` / `BLOB_S3_BUCKET` | 空 | `BLOB_DRIVER=s3` 时必填：S3 兼容端点（含 scheme）与桶名（桶需先建好） |
+| `BLOB_S3_REGION` | us-east-1 | 签名区域 |
+| `BLOB_S3_ACCESS_KEY` / `BLOB_S3_SECRET_KEY` | 空 | 静态凭据（secret 只走 env）；都留空时走 SDK 默认凭据链 |
+| `BLOB_S3_PREFIX` | 空 | 桶内全局前缀；组件再拼 `artifacts` / `ai-attachments` / `releases` |
+| `BLOB_S3_USE_PATH_STYLE` | true | path-style 访问（MinIO 等自建实现通常需要） |
+| `BLOB_S3_INSECURE_SKIP_VERIFY` | false | 跳过 TLS 证书校验（自签临时环境） |
 | `CLICKHOUSE_URL` | 空=写关系库 | 指标库；自动建 MergeTree 表（大规模/长保留可选，简易监控无需） |
 | `METRIC_RETENTION_HOURS` | 720 | 关系库采样保留（小时）；0 = 不清理 |
 | `METRIC_RAW_RETENTION_HOURS` | 48 | 轻量分层：原始样本保留窗口（小时）；更早数据读 5m/1h rollup 汇总；0 = 禁用分层全量保留 |
@@ -145,9 +152,9 @@ Ark 端的 `ARK_CONTEXT_PROJECTS` 用于限定可返回归属摘要的项目，�
 
 | 配置 | 用途 |
 | --- | --- |
-| `AI_SERVICE_BASE_URL` | 配置在 manage-service 上，填可信的 AI 服务根地址。普通 Compose 默认 `http://ai-service:18000`，Edge 与 Helm 默认留空 |
+| `AI_SERVICE_BASE_URL` | 配置在 manage-service 上，填可信的 AI 服务根地址。普通 Compose 默认 `http://ai-service:8080`，Edge 与 Helm 默认留空 |
 | `AUTH_JWT_SECRET` | 内置的 Manage 和 AI 服务使用同一用户 JWT 签名密钥。独立安装的 AI 套件继续使用独立凭据 |
-| `MANAGER_BASE_URL` | Compose 的 AI 容器默认通过 `http://manage-service:18080` 按当前用户权限查询主机、部门和归属。仅可覆盖为可信的 Manage 地址。显式设为空字符串可禁用这些工具。 |
+| `MANAGER_BASE_URL` | Compose 的 AI 容器默认通过 `http://manage-service:8080` 按当前用户权限查询主机、部门和归属。仅可覆盖为可信的 Manage 地址。显式设为空字符串可禁用这些工具。 |
 | `AI_LLM_BASE_URL`、`AI_LLM_API_KEY`、`AI_LLM_MODEL` | 普通 Compose 将其映射到 AI 容器的 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，分别指定兼容接口地址、密钥和模型 |
 
 `/ai/` 是旧客户端的独立路径。普通 Compose 和 Kustomize 基线保留兼容转发。Edge 关闭该路径，Helm 默认关闭。
@@ -166,7 +173,7 @@ cgroup:            # 资源限制（v1 自动发现挂载控制器；v2 join 后
   memory_mb: 256
 control_plane:     # HTTP 模式，字段见 docs/agent-install.md
   enabled: true
-  base_url: https://manage.example.com:18080
+  base_url: https://manage.example.com:8080
   register_token: ""
 taskrunner:
   workdir_ttl_sec: 86400

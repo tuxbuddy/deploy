@@ -8,7 +8,7 @@
 #   scripts/release-selfupdate.sh \
 #     --binary ../bin/manage-agent-linux-arm64 \
 #     --version 0.3.0 --arch arm64 \
-#     --base-url http://10.60.226.100:18080 \
+#     --base-url http://10.60.226.100:8080 \
 #     --key ~/.agent-release/release.pem \
 #     [--os linux] [--channel stable] [--min-agent-version 0.2.0] \
 #     [--admin-user admin] [--notes "说明"] [--name 制品文件名] \
@@ -51,7 +51,7 @@ done
 if [ -z "$BINARY" ] || [ ! -f "$BINARY" ]; then die "--binary 必填且文件存在"; fi
 [ -n "$VERSION" ] || die "--version 必填"
 [ -n "$ARCH" ] || die "--arch 必填（amd64 / arm64）"
-[ -n "$BASE_URL" ] || die "--base-url 必填（控制面地址，如 http://10.60.226.100:18080）"
+[ -n "$BASE_URL" ] || die "--base-url 必填（控制面地址，如 http://10.60.226.100:8080）"
 [ -f "$KEY" ] || die "--key 私钥文件不存在: $KEY"
 [ -n "$ADMIN_PASSWORD" ] || die "请设置环境变量 SELFUPDATE_ADMIN_PASSWORD"
 [ -d "$AGENT" ] || die "缺少兄弟目录 manage-agent（签名工具所在）: $AGENT"

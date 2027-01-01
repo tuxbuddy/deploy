@@ -1,0 +1,127 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickhouse
+  namespace: clickhouse
+  labels:
+    app.kubernetes.io/name: clickhouse
+spec:
+  serviceName: clickhouse-headless
+  replicas: 1
+  revisionHistoryLimit: 3
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      nodeSelector:
+        kubernetes.io/hostname: node33
+        kubernetes.io/arch: amd64
+        storage.nvme: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-data
+          image: &image docker.io/clickhouse/clickhouse-server:26.8.74.6@sha256:0f0bd7fdd1780bfb8d03edbf5c54e2f272ec2925f30ffbe303d898834c61c60a
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              mkdir -p /volume/clickhouse
+              chmod 0700 /volume/clickhouse
+              test -w /volume/clickhouse
+          securityContext: &restricted
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - {name: data, mountPath: /volume}
+      containers:
+        - name: clickhouse
+          image: *image
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/clickhouse-server"]
+          args: ["--config-file=/etc/clickhouse-server/config.xml"]
+          env:
+            - name: CLICKHOUSE_WATCHDOG_ENABLE
+              value: "0"
+            - name: CH_ADMIN_PASSWORD_SHA256_HEX
+              valueFrom:
+                secretKeyRef:
+                  name: clickhouse-auth
+                  key: password_sha256_hex
+          securityContext: *restricted
+          ports:
+            - {name: http, containerPort: 8123}
+            - {name: native, containerPort: 9000}
+            - {name: metrics, containerPort: 9363}
+          startupProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: {cpu: "2", memory: 4Gi, ephemeral-storage: 256Mi}
+            limits: {cpu: "4", memory: 8Gi, ephemeral-storage: 2Gi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/clickhouse, subPath: clickhouse}
+            - {name: config, mountPath: /etc/clickhouse-server/config.d, readOnly: true}
+            - {name: users, mountPath: /etc/clickhouse-server/users.d, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: logs, mountPath: /var/log/clickhouse-server}
+      volumes:
+        - name: config
+          configMap:
+            name: clickhouse-config
+            items:
+              - {key: server.xml, path: studio.xml}
+        - name: users
+          configMap:
+            name: clickhouse-config
+            items:
+              - {key: users.xml, path: studio.xml}
+        - name: tmp
+          emptyDir: {sizeLimit: 512Mi}
+        - name: logs
+          emptyDir: {sizeLimit: 256Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: clickhouse
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 500Gi

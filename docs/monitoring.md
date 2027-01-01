@@ -5,7 +5,7 @@ manage 套件两侧**指标面已就绪但默认没有抓取方**（issue #10）
 | 指标面 | 端点 | 缺省监听 | 出处 |
 | --- | --- | --- | --- |
 | manage-agent | `GET /metrics`（Prometheus text） | `127.0.0.1:19714`（仅回环） | [manage-agent/docs/metrics.md](https://github.com/tuxbuddy/manage-agent/blob/main/docs/metrics.md)（#51） |
-| manage-service | `GET /metrics`（oekit/metrics 门面） | 容器/进程全接口 `:18080/metrics` | `cmd/server/bootstrap/bootstrap.go`（SkipPaths 免审计日志） |
+| manage-service | `GET /metrics`（oekit/metrics 门面） | 容器/进程全接口 `:8080/metrics` | `cmd/server/bootstrap/bootstrap.go`（SkipPaths 免审计日志） |
 
 本仓提供**三种落地形态**，按环境选一即可（默认全关，不装不启）：
 
@@ -45,7 +45,7 @@ docker compose -f compose.yaml -f compose.edge.yaml -f compose.monitoring.yaml \
 
 | job | 目标 | 间隔 | 说明 |
 | --- | --- | --- | --- |
-| `manage-service` | `manage-service:18080/metrics` | 15s | compose 服务 DNS（项目名固定 `manage`） |
+| `manage-service` | `manage-service:8080/metrics` | 15s | compose 服务 DNS（项目名固定 `manage`） |
 | `prometheus` | `localhost:9090` | 15s | 自监控 |
 | `manage-agent` | file_sd：`docker/monitoring/targets/*.yaml` | **30s** | 缺省空列表；agent 侧指标变化不快，30s 足够且开销减半 |
 
@@ -91,7 +91,7 @@ kubectl -n manage port-forward svc/manage-prometheus 9090:9090 # Prometheus
 
 | 资源 | 名字（`<release>` 为 release 前缀） | 说明 |
 | --- | --- | --- |
-| ConfigMap | `<release>-prometheus-config` | prometheus.yml：自监控 + `<release>-service:18080/metrics` |
+| ConfigMap | `<release>-prometheus-config` | prometheus.yml：自监控 + `<release>-service:8080/metrics` |
 | Deployment/Service | `<release>-prometheus` | `prom/prometheus:v3.17.0`，TSDB 保留期 `monitoring.prometheus.retention` |
 | ConfigMap ×2 | `<release>-grafana-provisioning` / `-grafana-dashboards` | 数据源 + 看板目录 provider；看板 JSON 随 chart 携带 |
 | Deployment/Service | `<release>-grafana` | `grafana/grafana:13.4.1`，`/api/health` 探针 |
@@ -124,7 +124,7 @@ kubectl -n manage port-forward svc/manage-prometheus 9090:9090 # Prometheus
    - job_name: manage-service
      metrics_path: /metrics
      static_configs:
-       - targets: ['<manage-service 地址>:18080']
+       - targets: ['<manage-service 地址>:8080']
    ```
 
 2. **看板导入**（两种方式任选）：

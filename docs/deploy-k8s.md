@@ -67,10 +67,10 @@ Chart 本身不安装 `ai-service`。缺省安装可直接启动控制台。使�
 ```yaml
 service:
   extraEnv:
-    AI_SERVICE_BASE_URL: http://ai-service:18000
+    AI_SERVICE_BASE_URL: http://ai-service:8080
 ```
 
-当前页面通过 `/api/v2/ai/` 访问 Manage。仅当旧客户端仍需 `/ai/` 且同命名空间已有可解析的 `ai-service:18000` 时，才开启 `frontend.legacyAiProxy=true`。默认旧路径返回 503。Chart 在前端 Pod 模板中记录配置摘要，升级时会滚动重建挂载了 `subPath` 的前端 Pod。
+当前页面通过 `/api/v2/ai/` 访问 Manage。仅当旧客户端仍需 `/ai/` 且同命名空间已有可解析的 `ai-service:8080` 时，才开启 `frontend.legacyAiProxy=true`。默认旧路径返回 503。Chart 在前端 Pod 模板中记录配置摘要，升级时会滚动重建挂载了 `subPath` 的前端 Pod。
 
 ## 2. 安装
 
@@ -112,7 +112,7 @@ ingress:
 
 ```bash
 kubectl -n manage patch svc manage-frontend -p '{"spec":{"type":"NodePort"}}'
-kubectl -n manage patch svc manage-service  -p '{"spec":{"type":"NodePort"}}'  # 供 agent 直连 18080
+kubectl -n manage patch svc manage-service  -p '{"spec":{"type":"NodePort"}}'  # 供 agent 直连 8080
 ```
 
 ## 4. Agent 接入
@@ -120,7 +120,7 @@ kubectl -n manage patch svc manage-service  -p '{"spec":{"type":"NodePort"}}'  #
 与 compose 部署相同（[agent-install.md](agent-install.md)）：
 
 - 走 ingress/NodePort：`control_plane.base_url` 填 `http://<域名>`（同源反代 `/api`）；
-- 集群内已装 manage-agent 的场景直接填 `http://manage-service.manage.svc:18080`。
+- 集群内已装 manage-agent 的场景直接填 `http://manage-service.manage.svc:8080`。
 
 旧 TCP 和 tRPC 网关已下线。存量节点按[迁移指南](migration.md)升级并切换到 HTTP 接口。
 
@@ -136,7 +136,7 @@ vim my-values.yaml          # image.serviceTag / image.frontendTag
 ./scripts/sync-k8s-configs.sh
 helm upgrade manage ./k8s/manage -n manage -f my-values.yaml
 kubectl -n manage rollout status deploy/manage-service
-helm -n manage test manage          # 冒烟：控制面 /health + 控制台首页
+helm -n manage test manage          # 冒烟：控制面 /readyz + 控制台首页
 ```
 
 - 只改配置不动镜像时同样 `helm upgrade`；ConfigMap 更新后 service 容器需重启才重载，`helm upgrade` 不自动重启挂载 ConfigMap 的 Pod，可 `kubectl -n manage rollout restart deploy`。
@@ -266,6 +266,7 @@ Chart 保留原有 PVC 的声明，恢复卷始终由操作者独立管理。后
 ### 其他数据库
 
 MySQL 与 PostgreSQL 使用[一致性备份和空库试恢复](incident-duty.md)。ClickHouse 指标另行备份。上述 SQLite 归档不包含这些数据库。
+已核对的本地产物可以用 MinIO 客户端转存到 S3 兼容对象存储（`mc alias set …` 后用 `mc cp <file> <alias>/<bucket>/<prefix>/`），转存前后对照 `.sha256`；compose 部署的 `backup.sh` 已内置等价的 `BACKUP_S3_TARGET` 选项（见 [deploy-docker.md](deploy-docker.md) 第 7 节）。
 
 ## 8. values 速查
 
@@ -405,7 +406,7 @@ helm upgrade manage ./k8s/manage -n manage -f my-values.yaml
 kubectl -n manage port-forward svc/manage-grafana 3000:3000
 ```
 
-- **抓取**：`<release>-service:18080/metrics`（Service DNS）+ Prometheus 自监控；
+- **抓取**：`<release>-service:8080/metrics`（Service DNS）+ Prometheus 自监控；
   agent Pod 发现以注释态写在 `<release>-prometheus-config` 里——agent 指标面缺省
   只绑 `127.0.0.1:19714`，放开 `metrics.listen` 并限源（manage-agent#51 D2-A）
   前抓取必然失败，放开步骤见 [monitoring.md](monitoring.md)。

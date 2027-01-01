@@ -545,16 +545,15 @@
 | POST | `/api/v1/agents/:agent_id/plugin-data` | `agent-token` |
 | GET | `/api/v1/agents/:agent_id/plugin-groups` | `user` |
 
-## 基础设施（6）
+## 统一运维接口（5）
 
 | 方法 | 路径 | 鉴权 |
 | --- | --- | --- |
-| GET | `/buildVersion` | `public` |
-| GET | `/health` | `public` |
 | GET | `/healthz` | `public` |
-| GET | `/metrics` | `metrics-token` |
-| GET | `/ping` | `public` |
 | GET | `/readyz` | `public` |
+| GET | `/version` | `public` |
+| GET | `/status` | `public` |
+| GET | `/metrics` | `metrics-token` |
 
 ## 验证（5）
 
@@ -601,14 +600,6 @@
 | GET | `/api/v1/favorites` | `user` |
 | PUT | `/api/v1/favorites` | `user` |
 | DELETE | `/api/v1/favorites/all` | `user` |
-
-## 健康检查（3）
-
-| 方法 | 路径 | 鉴权 |
-| --- | --- | --- |
-| GET | `/live` | `public` |
-| GET | `/ready` | `public` |
-| GET | `/version` | `public` |
 
 ## 配置（1）
 

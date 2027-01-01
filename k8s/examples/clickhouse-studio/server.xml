@@ -1,0 +1,60 @@
+<clickhouse>
+    <logger replace="replace">
+        <level>warning</level>
+        <console>true</console>
+    </logger>
+    <listen_host replace="replace">0.0.0.0</listen_host>
+    <http_port>8123</http_port>
+    <tcp_port>9000</tcp_port>
+    <mysql_port remove="remove"/>
+    <postgresql_port remove="remove"/>
+    <interserver_http_port remove="remove"/>
+    <send_crash_reports replace="replace"><enabled>false</enabled></send_crash_reports>
+
+    <!-- Leave 2 GiB of the cgroup limit for allocations outside memory tracking. -->
+    <max_server_memory_usage>6442450944</max_server_memory_usage>
+    <mark_cache_size>536870912</mark_cache_size>
+    <uncompressed_cache_size>268435456</uncompressed_cache_size>
+    <max_concurrent_queries>24</max_concurrent_queries>
+    <max_temporary_data_on_disk_size>21474836480</max_temporary_data_on_disk_size>
+
+    <!-- The NVMe also hosts etcd. Keep merges small and cap their bandwidth. -->
+    <background_pool_size>4</background_pool_size>
+    <background_merges_mutations_concurrency_ratio>2</background_merges_mutations_concurrency_ratio>
+    <background_schedule_pool_size>16</background_schedule_pool_size>
+    <max_local_write_bandwidth_for_server>67108864</max_local_write_bandwidth_for_server>
+    <max_merges_bandwidth_for_server>52428800</max_merges_bandwidth_for_server>
+    <merge_tree>
+        <number_of_free_entries_in_pool_to_lower_max_size_of_merge>2</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+        <number_of_free_entries_in_pool_to_execute_mutation>3</number_of_free_entries_in_pool_to_execute_mutation>
+        <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>4</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+        <max_bytes_to_merge_at_max_space_in_pool>34359738368</max_bytes_to_merge_at_max_space_in_pool>
+    </merge_tree>
+
+    <!-- node33 had 1707.19 GiB free on installation. Preserve 1207.2 GiB on the shared volume. -->
+    <storage_configuration>
+        <disks>
+            <default>
+                <keep_free_space_bytes>1296212598784</keep_free_space_bytes>
+            </default>
+        </disks>
+    </storage_configuration>
+
+    <prometheus replace="replace">
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+        <errors>true</errors>
+    </prometheus>
+    <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
+    <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+    <trace_log remove="remove"/>
+    <text_log remove="remove"/>
+    <metric_log remove="remove"/>
+    <asynchronous_metric_log remove="remove"/>
+    <query_metric_log remove="remove"/>
+    <background_schedule_pool_log remove="remove"/>
+    <processors_profile_log remove="remove"/>
+</clickhouse>

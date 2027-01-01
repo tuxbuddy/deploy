@@ -18,7 +18,7 @@ log:
 
 control_plane:
   enabled: true
-  base_url: "http://manage-service:18080"
+  base_url: "http://manage-service:8080"
   register_token: "REPLACE_WITH_AGENT_REGISTER_TOKEN"
   agent_token: ""
   ca_file: ""

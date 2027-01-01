@@ -11,7 +11,7 @@
 #     --keep          结束后保留栈与现场（调试；打印清理命令，不自动清理）
 #
 # D1 阻断手段（issue #16 待决策项）：缺省 iptables DROP——在 agent 网络命名空间
-#   里 DROP 出站到控制面端口（18080）的 TCP 包。语义 = 「链路断、节点活着」：
+#   里 DROP 出站到控制面端口（8080）的 TCP 包。语义 = 「链路断、节点活着」：
 #   agent 进程、本地计划、DNS、其他出站都不受影响，只有到控制面的包被丢，
 #   与真实弱网断链最贴近。注入器是一个 alpine+iptables 的一次性容器
 #   （--network container:<agent> 进入 agent 的 netns；NET_ADMIN 只授予注入器，
@@ -92,7 +92,7 @@ DRAIN_TIMEOUT=240     # 恢复后排空等待上限
 
 PROJECT="${E2E_PROJECT:-outage-drill}"
 SERVICE_PORT="${SERVICE_PORT:-18086}"
-CP_PORT=18080                    # compose 内 manage-service 容器端口（固定）
+CP_PORT=8080                    # compose 内 manage-service 容器端口（固定）
 INJECTOR_IMAGE="manage-outage-injector:drill"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$OUT_ROOT/$TS"
@@ -258,11 +258,11 @@ ok "manage-service / manage-agent 镜像就绪"
 cc up -d manage-service >/dev/null
 CP_URL="http://127.0.0.1:$SERVICE_PORT"
 for _ in $(seq 1 90); do
-    curl -fsS "$CP_URL/health" >/dev/null 2>&1 && break
+    curl -fsS "$CP_URL/readyz" >/dev/null 2>&1 && break
     sleep 2
 done
-curl -fsS "$CP_URL/health" >/dev/null 2>&1 || die "控制面 /health 180s 未就绪"
-ok "控制面 /health 就绪（host:$SERVICE_PORT → 容器 ${CP_PORT}）"
+curl -fsS "$CP_URL/readyz" >/dev/null 2>&1 || die "控制面 /readyz 180s 未就绪"
+ok "控制面 /readyz 就绪（host:$SERVICE_PORT → 容器 ${CP_PORT}）"
 
 # ---- 3. admin 登录 + 演练项目 + 手工资产（MAC 认领绑项目）+ 一次性令牌 ----
 echo "== 3. admin 登录 / 演练项目 / 手工资产 / 一次性注册令牌 =="
@@ -546,7 +546,7 @@ else
 fi
 T_OUT_START="$(date +%s)"
 # 断链生效验证：agent 视角到控制面必须不可达。
-if docker exec "$AGENT_CONTAINER" wget -qO- -T 3 "http://manage-service:$CP_PORT/health" >/dev/null 2>&1; then
+if docker exec "$AGENT_CONTAINER" wget -qO- -T 3 "http://manage-service:$CP_PORT/readyz" >/dev/null 2>&1; then
     fail "断链注入未生效：agent 仍可达控制面"
 else
     ok "断链生效：agent → 控制面不可达（${METHOD}）"

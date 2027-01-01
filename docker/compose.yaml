@@ -25,7 +25,7 @@ services:
       dockerfile: Dockerfile
     environment:
       SERVER_HOST: 0.0.0.0
-      SERVER_PORT: "18080"
+      SERVER_PORT: "8080"
       # release 模式强制校验：JWT 密钥、admin 初始密码、agent 注册令牌都不能用开发默认值
       SERVER_MODE: release
       # 栈内库(compose 自带 sqlite/mysql)由栈管生命周期:缺省 auto 允许全新安装初始化;
@@ -57,8 +57,19 @@ services:
       ARTIFACT_ROOT: /data/artifacts
       REPOSITORY_PUBLISH_ROOT: /data/publish
       AI_ATTACHMENT_DIR: /data/ai-attachments
+      # 可选：文件型数据（物料 / AI 附件 / agent 发布物）切 S3 兼容对象存储；
+      # BLOB_DRIVER 留空 = 本地目录。配置说明见 manage-service docs/OBJECT_STORAGE.md。
+      BLOB_DRIVER: ${BLOB_DRIVER:-}
+      BLOB_S3_ENDPOINT: ${BLOB_S3_ENDPOINT:-}
+      BLOB_S3_REGION: ${BLOB_S3_REGION:-}
+      BLOB_S3_BUCKET: ${BLOB_S3_BUCKET:-}
+      BLOB_S3_ACCESS_KEY: ${BLOB_S3_ACCESS_KEY:-}
+      BLOB_S3_SECRET_KEY: ${BLOB_S3_SECRET_KEY:-}
+      BLOB_S3_PREFIX: ${BLOB_S3_PREFIX:-}
+      BLOB_S3_USE_PATH_STYLE: ${BLOB_S3_USE_PATH_STYLE:-}
+      BLOB_S3_INSECURE_SKIP_VERIFY: ${BLOB_S3_INSECURE_SKIP_VERIFY:-}
       # 当前控制台通过同源 /api/v2/ai/ 请求，Manage 校验会话后转发。
-      AI_SERVICE_BASE_URL: ${AI_SERVICE_BASE_URL:-http://ai-service:18000}
+      AI_SERVICE_BASE_URL: ${AI_SERVICE_BASE_URL:-http://ai-service:8080}
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?set ADMIN_INITIAL_PASSWORD in .env}
       AGENT_REGISTER_TOKEN: ${AGENT_REGISTER_TOKEN:?set AGENT_REGISTER_TOKEN in .env}
@@ -81,7 +92,7 @@ services:
       - manage-data:/data
       - ../configs/manage-service.yaml:/etc/manage/config.yaml:ro
     ports:
-      - "${SERVICE_PORT:-18080}:18080"
+      - "${SERVICE_PORT:-8080}:8080"
     depends_on:
       # profile 未启用时跳过依赖（required: false）；启用时等健康检查通过再启动
       mysql:
@@ -92,7 +103,7 @@ services:
         required: false
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18080/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
       interval: 30s
       timeout: 5s
       retries: 5
@@ -132,7 +143,7 @@ services:
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
       AUTH_ISSUER: ""
       # 使用登录用户的委托凭证查询 Manage。显式设置空地址可关闭查询工具。
-      MANAGER_BASE_URL: ${MANAGER_BASE_URL-http://manage-service:18080}
+      MANAGER_BASE_URL: ${MANAGER_BASE_URL-http://manage-service:8080}
       MANAGER_TOKEN: ""
       LLM_BASE_URL: ${AI_LLM_BASE_URL:-}
       LLM_API_KEY: ${AI_LLM_API_KEY:-}
@@ -141,7 +152,7 @@ services:
       - ai-data:/var/lib/ai-service
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18000/api/v2/ai/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
       interval: 30s
       timeout: 5s
       retries: 5

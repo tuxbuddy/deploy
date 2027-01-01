@@ -96,12 +96,12 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http
-              containerPort: 18000
+              containerPort: 8080
           env:
             - name: SERVER_HOST
               value: 0.0.0.0
             - name: SERVER_PORT
-              value: "18000"
+              value: "8080"
             - name: SERVER_MODE
               value: release
             - name: CONFIG_PATH
@@ -174,13 +174,13 @@ spec:
               mountPath: /data
           readinessProbe:
             httpGet:
-              path: /api/v2/ai/health
+              path: /readyz
               port: http
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /api/v2/ai/health
+              path: /healthz
               port: http
             initialDelaySeconds: 15
             periodSeconds: 20

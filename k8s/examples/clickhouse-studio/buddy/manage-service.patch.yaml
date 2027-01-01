@@ -1,0 +1,22 @@
+spec:
+  template:
+    spec:
+      containers:
+        - name: manage-service
+          env:
+            - name: CLICKHOUSE_URL
+              value: http://clickhouse.clickhouse.svc.cluster.local:8123
+            - name: CLICKHOUSE_DATABASE
+              value: tuxbuddy
+            - name: CLICKHOUSE_TABLE
+              value: manage_metrics
+            - name: CLICKHOUSE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: tuxbuddy-clickhouse
+                  key: username
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tuxbuddy-clickhouse
+                  key: password

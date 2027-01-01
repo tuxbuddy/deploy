@@ -49,7 +49,7 @@ docker 模式镜像默认 `ghcr.io/tuxbuddy/manage-service|manage-frontend|manag
 install-panel.sh [选项]
   --mode systemd|docker     部署形态（默认 systemd）
   --port N                  控制台端口（默认 80）
-  --service-port N          manage-service 端口（默认 18080，仅绑定 127.0.0.1）
+  --service-port N          manage-service 端口（默认 8080，仅绑定 127.0.0.1）
   --data-dir DIR            docker 模式数据目录（默认 /opt/manage-panel）
   --package-dir DIR         本地产物目录（server、manage-agent、frontend/、compose.panel.yaml）
   --admin-password PASS     admin 初始密码（8+ 位字母数字._@%+-；缺省随机生成）
@@ -105,7 +105,7 @@ sudo TAG=latest bash scripts/install-panel.sh --mode docker \
 | `.env`（0600） | `TAG` / `SERVICE_PORT` / `CONSOLE_PORT` / `PANEL_HOSTNAME` / 三个密钥 |
 | `compose.panel.yaml` | 单机面板 compose（项目名 `manage-panel`，来自 `docker/compose.panel.yaml`） |
 | `manage-panel-container.conf` | 前端容器 nginx 主配置 |
-| `manage-panel-server.conf` | 渲染后的 nginx 片段（`$upstream_proto` map + `upstream manage_service`（keepalive）+ server 块，上游 `manage-service:18080`） |
+| `manage-panel-server.conf` | 渲染后的 nginx 片段（`$upstream_proto` map + `upstream manage_service`（keepalive）+ server 块，上游 `manage-service:8080`） |
 | `agent-config.yaml`（0600） | 本机 agent 配置（一次性注册令牌、`execute_commands: true`） |
 
 容器职责：
@@ -133,7 +133,7 @@ docker compose --project-name manage-panel --env-file .env -f compose.panel.yaml
 ## 5. 自动初始化流程（两种模式共用）
 
 1. 生成（或复用已有）`AUTH_JWT_SECRET` / `ADMIN_INITIAL_PASSWORD` / `AGENT_REGISTER_TOKEN`，写入 0600 文件；
-2. 等待 `GET /health` 就绪；
+2. 等待 `GET /readyz` 就绪；
 3. `POST /api/v1/auth/login` 用 admin 初始密码登录（token 仅内存使用，不落盘）；
 4. 查找名为 `默认项目` 的项目，不存在则 `POST /api/v1/projects` 创建；
 5. `POST /api/v1/agent-register-tokens` 签发一次性注册令牌（release 模式默认 `AGENT_ONETIME_TOKEN_ONLY=true`，

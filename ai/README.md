@@ -37,7 +37,7 @@ cd docker
 cp .env.example .env && vim .env     # 设置 .env.example 的必填项，渲染时也要提供 MYSQL_ROOT_PASSWORD
 docker compose up -d
 # 控制台与产品站:  http://<host>:8080
-# ai-service API:  http://<host>:18000
+# ai-service API:  http://<host>:8080
 # diaglite API:    http://<host>:8787
 ```
 

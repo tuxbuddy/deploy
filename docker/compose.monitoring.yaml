@@ -9,7 +9,7 @@
 #
 # 抓取拓扑（见 docker/monitoring/prometheus.yml，服务 DNS 走 compose 默认网络，
 # 项目名固定为 manage，见 compose.yaml 的 name: 字段）：
-#   manage-service  manage-service:18080/metrics（oekit/metrics 门面，免审计日志）
+#   manage-service  manage-service:8080/metrics（oekit/metrics 门面，免审计日志）
 #   prometheus      自监控 localhost:9090/metrics
 #   manage-agent    file_sd：docker/monitoring/targets/agents.yaml（缺省空列表）
 #     ⚠ agent 指标面缺省只绑 127.0.0.1:19714（manage-agent#51 D2-A）：同网络容器化

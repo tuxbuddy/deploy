@@ -34,6 +34,8 @@ secrets:
   clickhousePassword: ""
   # OIDC 统一身份登录客户端密钥（可选；启用 OIDC 时填，注入为 AUTH_OIDC_CLIENT_SECRET）
   oidcClientSecret: ""
+  # S3 对象存储 SecretKey（BLOB_S3_SECRET_KEY，可选；service.blob.driver=s3 时用）
+  blobS3SecretKey: ""
 
 service:
   # ===== 运行模式（顶层 mode 字段）：standalone（默认）/ cluster / edge =====
@@ -75,6 +77,22 @@ service:
     restoreClaim: ""
     className: ""      # 留空用集群默认 StorageClass；多副本（cluster 模式）需 RWX 存储类
     size: 20Gi         # SQLite + 物料 + 发布树共用一个 PVC
+  # 可选：文件型数据（运维物料 / AI 附件 / agent 发布物）切到 S3 兼容对象存储。
+  # 缺省 local：落 storage PVC 的 /data 目录。切 s3 后 /data 只保留临时文件，
+  # 存量本地路径引用仍可读；仓库发布树（REPOSITORY_PUBLISH_ROOT）不在范围内，
+  # 仍落 /data。详见 manage-service docs/OBJECT_STORAGE.md。
+  blob:
+    driver: ""            # local（缺省）| s3
+    s3:
+      endpoint: ""        # 如 http://minio:9000
+      region: ""          # 缺省 us-east-1
+      bucket: ""
+      prefix: ""
+      usePathStyle: true
+      accessKey: ""
+      # 提供 BLOB_S3_SECRET_KEY 的 Secret（缺省用本 chart 的 Secret / existingSecret）
+      existingSecret: ""
+      secretKey: "BLOB_S3_SECRET_KEY"
   # 旧版存量 agent 的 TCP 帧网关；开启后 chart 自动创建对应 Service
   agentTcp:
     enabled: false
@@ -107,7 +125,7 @@ service:
 
 frontend:
   enabled: true         # 控制台开关；Edge 模式默认关（values-edge.yaml），关时 ingress 必须一并关
-  # Chart 不安装 ai-service。仅当需要旧 /ai/ 路径且同命名空间有 ai-service:18000 时开启。
+  # Chart 不安装 ai-service。仅当需要旧 /ai/ 路径且同命名空间有 ai-service:8080 时开启。
   # 当前控制台走 /api/v2/ai/，由 service.extraEnv.AI_SERVICE_BASE_URL 单独配置。
   legacyAiProxy: false
   resources:
@@ -208,7 +226,7 @@ clickhouse:
 # 只做抓取与看板：Deployment + Service + ConfigMap 形态，**不引入 prometheus-operator /
 # ServiceMonitor 等 CRD**（chart 零 CRD 依赖；需要告警路由 / 长期存储 / 企业级能力时
 # 外接既有监控栈，ServiceMonitor 替代路径见 docs/monitoring.md）。
-# 抓取拓扑：manage-service Service DNS :18080/metrics + 自监控；agent Pod 发现
+# 抓取拓扑：manage-service Service DNS :8080/metrics + 自监控；agent Pod 发现
 # 以注释态写在 ConfigMap 里（agent 指标面缺省只绑 127.0.0.1:19714，放开前抓取
 # 必然失败——前提与限源警示见 docs/monitoring.md 与 manage-agent#51 D2-A）。
 # 数据卷用 emptyDir：Pod 重启指标历史清空（诚实声明；生产请外接既有监控栈）。

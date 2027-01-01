@@ -1,0 +1,61 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: clickhouse
+  namespace: clickhouse
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+      app.kubernetes.io/component: server
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 8s
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: 'ClickHouse(AsyncMetrics_(DiskAvailable|DiskUnreserved|TotalBytesOfMergeTreeTables|Uptime)|Metrics_(Query|Merge|MemoryTracking|TCPConnection|HTTPConnection)|ProfileEvents_(Query|FailedQuery|InsertedRows|InsertedBytes|SelectQuery|InsertQuery|MergedRows|MergedUncompressedBytes))'
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: clickhouse-node33
+  namespace: clickhouse
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: clickhouse.node33
+      rules:
+        - alert: ClickHouseNode33DiskSpaceLow
+          expr: |
+            (ClickHouseAsyncMetrics_DiskUnreserved{namespace="clickhouse",service="clickhouse",disk="default"} < 100 * 1024^3)
+            or (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{namespace="clickhouse",service="clickhouse"} > 400 * 1024^3)
+          for: 10m
+          labels: {severity: warning, node: node33}
+          annotations:
+            summary: "node33 上 ClickHouse 的 500 GiB 数据预算接近上限"
+            description: "可分配余量低于 100 GiB，或 MergeTree 表占用超过 400 GiB。请检查数据保留期和同盘其他服务。"
+        - alert: ClickHouseNode33DiskSpaceCritical
+          expr: |
+            (ClickHouseAsyncMetrics_DiskUnreserved{namespace="clickhouse",service="clickhouse",disk="default"} < 25 * 1024^3)
+            or (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{namespace="clickhouse",service="clickhouse"} > 475 * 1024^3)
+          for: 3m
+          labels: {severity: critical, node: node33}
+          annotations:
+            summary: "node33 上 ClickHouse 写入空间即将耗尽"
+            description: "余量低于 25 GiB，或 MergeTree 表占用超过 475 GiB。请及时控制写入并检查合并任务。"
+        - alert: ClickHouseNode33Unavailable
+          expr: |
+            (up{namespace="clickhouse",service="clickhouse",endpoint="metrics"} == 0)
+            or absent(ClickHouseAsyncMetrics_DiskUnreserved{namespace="clickhouse",service="clickhouse",disk="default"})
+            or (kube_statefulset_status_replicas_ready{namespace="clickhouse",statefulset="clickhouse"} < 1)
+          for: 5m
+          labels: {severity: critical, node: node33}
+          annotations:
+            summary: "node33 的 ClickHouse 实例未就绪或监控采集中断"
+            description: "检查 clickhouse 命名空间的 StatefulSet、数据卷以及 Prometheus 采集目标。"

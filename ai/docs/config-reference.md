@@ -3,11 +3,11 @@
 两个服务均为 **环境变量优先（12-factor）**，`CONFIG_PATH`/`-config` 指向的 YAML 作为底本；
 `${VAR}` 占位符由进程按自身环境展开。参考副本见本仓 `configs/`。
 
-## ai-service（:18000）
+## ai-service（:8080）
 
 | 键 / 环境变量 | 默认 | 说明 |
 |---|---|---|
-| `SERVER_PORT` / server.port | 18000 | 监听端口 |
+| `SERVER_PORT` / server.port | 8080 | 监听端口 |
 | `SERVER_MODE` / server.mode | debug | release 强制校验 JWT 密钥 |
 | `SERVER_READ_TIMEOUT` | 120 | 读超时（秒） |
 | `SERVER_WRITE_TIMEOUT` | 0 | 写超时（0 = 不限，SSE 长流） |

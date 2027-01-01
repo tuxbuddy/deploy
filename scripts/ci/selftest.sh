@@ -419,7 +419,7 @@ expect_fail "relay-fc 非法 mode 被拒"   "只支持"     bash scripts/e2e/rel
 expect_fail "relay-fc streams 非正整数"  "需要正整数" bash scripts/e2e/relay-fullchain.sh --mode perf --streams 0
 
 echo "== first-diagnosis.sh 并行隔离（deploy#33：状态目录按 --server 派生）=="
-# up 对不可达服务端会在 /health 探活处失败退出，但状态目录在此之前已创建——
+# up 对不可达服务端会在 /readyz 探活处失败退出，但状态目录在此之前已创建——
 # 以此断言：不同 --server 的状态目录互不相同（tag 在参数解析之后计算），
 # 显式 FIRST_DIAG_STATE_DIR 原样生效。无 docker 依赖、无网络副作用。
 # 探针不用 expect_fail（脚本头横幅先于可达性检查打印到 stdout，错误纪律

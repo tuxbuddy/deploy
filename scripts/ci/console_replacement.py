@@ -43,7 +43,7 @@ http {
     log_format receipt 'seen $request_method $uri $status';
     access_log /dev/stdout receipt;
     server {
-        listen 18080;
+        listen 8080;
         location = /api/refuse { return 503; }
         location = /api/abort { return 444; }
         location /api/ { return 200 "$hostname"; }

@@ -92,5 +92,5 @@ cat <<EOF
 下一步：
   1. vim $ETC_DIR/ai-service.env    # 至少设置 AUTH_JWT_SECRET / LLM_API_KEY
   2. systemctl enable --now ai-service
-  3. curl http://127.0.0.1:18000/api/v2/ai/health
+  3. curl http://127.0.0.1:8080/readyz
 EOF

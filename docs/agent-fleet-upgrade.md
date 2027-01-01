@@ -53,7 +53,7 @@ agent 有 `upgrade` 运维动作（`allow_upgrade`）与控制面 artifact 分�
 其它前置：
 
 - 各机 `systemctl` 可用、root 权限；
-- 能访问控制面 `http://<node-ip>:18080`（现在就在心跳，说明通）；
+- 能访问控制面 `http://<node-ip>:8080`（现在就在心跳，说明通）；
 - `/opt` 所在分区至少留 100 MB（旧目录 40 KB 量级，二进制 13 MB）。
 
 ## 4. 执行步骤

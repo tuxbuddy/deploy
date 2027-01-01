@@ -89,7 +89,7 @@ python3 -B scripts/e2e/first_diagnosis_lab.py down
 
 ## 启动已安装环境的回放
 
-使用支持共享故障记录的配套前后端，在隔离环境打开 `ALERT_AUTO_RESOLVE=true` 以验证 D 组。该开关影响整个服务，避免为演示临时更改生产配置。使用同一个 shell，通过预先注入的 `FIRST_DIAG_ADMIN_PASSWORD` 或 `FIRST_DIAG_ADMIN_TOKEN` 鉴权。控制面的默认地址为 `http://127.0.0.1:18080`，也可设置 `FIRST_DIAG_SERVER`。
+使用支持共享故障记录的配套前后端，在隔离环境打开 `ALERT_AUTO_RESOLVE=true` 以验证 D 组。该开关影响整个服务，避免为演示临时更改生产配置。使用同一个 shell，通过预先注入的 `FIRST_DIAG_ADMIN_PASSWORD` 或 `FIRST_DIAG_ADMIN_TOKEN` 鉴权。控制面的默认地址为 `http://127.0.0.1:8080`，也可设置 `FIRST_DIAG_SERVER`。
 
 ```bash
 cd deploy
@@ -185,7 +185,7 @@ deploy@583ff52 与 deploy@23dc8a3）。这两轮由熟悉系统的执行者操�
 
 | 阶段 | 轮 1 | 轮 2 |
 |------|------|------|
-| 环境准备（脚本就绪、凭据、/health） | 2s | 2s |
+| 环境准备（脚本就绪、凭据、/readyz） | 2s | 2s |
 | up：feeder 启动 → 四节点告警全部触发 | 41s | 10s |
 | lift（等 A 基线采到 → 切健康回放） | 10s | 6s |
 | 诊断任务创建 → 节点回报 succeeded | ≤10s | ≤5s |

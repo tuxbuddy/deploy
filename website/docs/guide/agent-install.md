@@ -26,7 +26,7 @@ make build STATIC=1        # 产物 bin/manage-agent；STATIC=1 免依赖部署
 把二进制与 [scripts/install-agent.sh](https://github.com/tuxbuddy/deploy/blob/main/scripts/install-agent.sh) 拷到受管节点：
 
 ```bash
-sudo CONTROL_PLANE_URL=https://manage.example.com:18080 \
+sudo CONTROL_PLANE_URL=https://manage.example.com:8080 \
      REGISTER_TOKEN=<AGENT_REGISTER_TOKEN 或一次性注册令牌> \
      ./install-agent.sh ./manage-agent
 
@@ -46,7 +46,7 @@ sudo CONTROL_PLANE_URL=... REGISTER_TOKEN=... \
 | 字段 | 说明 |
 | --- | --- |
 | `enabled` | `true` 走 HTTP 直连 manage-service（**不建**旧 TCP 连接；插件、指标、运维任务、物料均可用） |
-| `base_url` | 控制面地址（18080 或 Nginx 同源入口） |
+| `base_url` | 控制面地址（8080 或 Nginx 同源入口） |
 | `register_token` | 共享注册令牌或一次性令牌 |
 | `ca_file` / `client_cert_file` / `client_key_file` | TLS/mTLS；注册成功后服务端签发的客户端证书自动落盘 `<data_dir>/client.crt\|key` |
 | `insecure_skip_verify` | 自签证书调试用 |

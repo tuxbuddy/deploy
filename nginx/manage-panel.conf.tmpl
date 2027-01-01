@@ -3,7 +3,7 @@
 # 两种形态都在 http 上下文展开（conf.d / http{} include），map 与 upstream 块可同文件。
 # 占位符由 scripts/install-panel.sh 替换：
 #   __LISTEN_PORT__    对外控制台端口（systemd: --port；docker: 80）
-#   __SERVICE_ADDR__   manage-service 上游地址（host:port，不含 scheme；如 127.0.0.1:18080）
+#   __SERVICE_ADDR__   manage-service 上游地址（host:port，不含 scheme；如 127.0.0.1:8080）
 #   __CONSOLE_ROOT__   前端静态目录（systemd: /usr/share/manage-console；docker: /usr/share/nginx/html）
 
 # 反代前端不应把入口 TLS 终止后的 X-Forwarded-Proto=https 覆盖成 $scheme=http：

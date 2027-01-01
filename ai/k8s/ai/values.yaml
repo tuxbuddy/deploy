@@ -10,7 +10,7 @@ image:
 # ai-service
 service:
   type: ClusterIP
-  port: 18000
+  port: 8080
 
 replicaCount: 1
 # SQLite 单写者：固定 1 副本 + Recreate（换 MySQL 后可放开）

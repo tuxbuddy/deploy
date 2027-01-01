@@ -12,7 +12,7 @@
 #   1. 停 manage-service（释放 SQLite / 数据卷写者）
 #   2. manage-data 卷解包覆盖（还原 SQLite + 物料 + 发布树）
 #   3. 备份里有 mysql-*.sql.gz 且 mysql 容器在跑时：重建 manage 库并导入 dump
-#   4. docker compose up -d 拉起，等待 /health 恢复
+#   4. docker compose up -d 拉起，等待 /readyz 恢复
 #
 # 校验必须发生在停服务/清卷之前：坏备份不得先把现有数据毁掉再发现救不回来
 # （现网曾有 113MB 损坏件 + 0 字节件混在交付目录，见 issue #13）。
@@ -30,7 +30,7 @@ COMPOSE=(docker compose -f "$ROOT/docker/compose.yaml")
 [ -n "${COMPOSE_PROJECT:-}" ] && COMPOSE+=(-p "$COMPOSE_PROJECT")
 # 卷名与 backup.sh 同规则：<compose 项目名>_manage-data，自定义项目名时传同名变量
 DATA_VOLUME="${MANAGE_DATA_VOLUME:-manage_manage-data}"
-SERVICE_PORT_HOST="${SERVICE_PORT:-18080}"
+SERVICE_PORT_HOST="${SERVICE_PORT:-8080}"
 
 usage() { echo "用法：$0 <备份目录> [时间戳] [--yes | --check-only]" >&2; exit 2; }
 
@@ -164,13 +164,13 @@ fi
 wait_healthy() {
     local _i
     for _i in $(seq 1 60); do
-        if curl -fsS "http://127.0.0.1:$SERVICE_PORT_HOST/health" >/dev/null 2>&1; then
-            echo "==> /health 正常"
+        if curl -fsS "http://127.0.0.1:$SERVICE_PORT_HOST/readyz" >/dev/null 2>&1; then
+            echo "==> /readyz 正常"
             return 0
         fi
         sleep 2
     done
-    echo "恢复后 120s 内 /health 未就绪" >&2
+    echo "恢复后 120s 内 /readyz 未就绪" >&2
     return 1
 }
 

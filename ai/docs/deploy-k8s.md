@@ -20,7 +20,7 @@ helm install ai k8s/ai \
 
 | 资源 | 说明 |
 |---|---|
-| Deployment `*-service` | ai-service :18000；SQLite 单写者 → 固定 1 副本 + Recreate（换 MySQL 后可放开） |
+| Deployment `*-service` | ai-service :8080；SQLite 单写者 → 固定 1 副本 + Recreate（换 MySQL 后可放开） |
 | Deployment `*-diaglite` | 诊断网关 :8787（同一镜像，command 切换） |
 | Deployment `*-site` | 产品站 nginx（静态文件来自 chart ConfigMap） |
 | Ingress | `/` → 产品站；`/api/` → ai-service；`/v1/` → diaglite（SSE 缓冲已关） |

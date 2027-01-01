@@ -286,6 +286,18 @@ Chrome 直接打开线上 HTTPS 登录页并校验入口脚本和 SSO 入口。�
 - 用真实终端复核 `--check`、`:hosts`、`:hosts 1 1` 和空项目。测试账号的可见结果为 7、7、7、0，其他账号按个人权限返回。无效会话被拒绝。普通 shell 不继承 Manage 令牌或 Kubernetes 服务账号令牌。测试终端退出后未留存 Job 或 Pod。
 - 请在 2027 年 3 月 21 日前完成终端证书更新，在 3 月 27 日前轮换 Ark 项目凭据与终端专用镜像拉取凭据。提前轮换时先更新实际有效期记录。
 
+## 2026-12-28 全组件升级最新 main（service e09a880 / frontend 9f238b4 / ai-service 48b1883 / ark c5567dd）
+
+- 合并：manage-service、manage-frontend、ai-service、deploy 四仓把 `feat/p1-incident-duty`（manage-service 另含 `feat/zeus-sdk-v020`）合并进 `main` 并推送；20 环境四个工作负载切到对应最新 main 的 arm64 镜像。
+- 镜像（Harbor `10.10.10.253:50080/tuxbuddy`，arm64；在升级前现网 digest 上追加新程序层，Entrypoint/Cmd/Env 其他字段保持不变）：
+  - manage-service：`manage-service:release-e09a880@sha256:4c9672b7f35fd06b6604f6c1632738210ca790c844f20c0da5a9cb406aa43d10`，`/version` = `v0.9.0+e09a880`（commit `e09a880`）。Recreate，启动期迁移 SQLite 成功，滚动后重启 0 次。
+  - manage-frontend：`manage-frontend:release-9f238b4@sha256:7f7a902545fb127f41ca2a7caf92b6e7e0949f59f32041d8321e49d23cde103f`，线上入口 `assets/index-4dfe9b59.js`（与发布包一致）。
+  - ai-service：`ai-service:release-48b1883@sha256:e4803d2b39983b1d8e5ab85f1cc8e7d6f5f2cdb791b0dff834ae982a6c3aa788`，`/api/v2/ai/health` 报 `commit=48b1883`。
+  - ark：`ark:release-c5567dd@sha256:be690984c2baa43090f6de6f0966d30db16fcf115eb0353edd3fb73d9d7e421d`，启动后 `host sync complete total=7 created=0 updated=0 unchanged=7`。
+- 快照：`.deploy-20/20-upgrade-20261228/`（manage 三个 Deployment 与 ark JSON、Pod 列表、manage-nginx ConfigMap）。
+- 未改动：manage-agent DaemonSet 仍 `release-740eb31`（0.6.0 之后只有文档/CI/插件兼容测试；本地无 arm64 cgo 工具链）；ai-agent 终端运行时仍 `ai-agent-runtime-bdc3e21-a376d271`。
+- 回滚：把镜像改回快照里的 digest（manage-service `a8d306ae…`、manage-frontend `576a3430…`、ai-service `bccf905c…`、ark `dcaca3d6…`）。
+
 ## 回滚与排查
 
 回退 Agent 镜像时保持 20 的隔离挂载、专用 Secret 和容器内路径。不要直接恢复分离之前的 DaemonSet 或套用 43 环境的默认清单。

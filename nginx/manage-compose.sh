@@ -9,15 +9,15 @@ esac
 
 render() {
     awk -v mode="$mode" '
-        /^[[:space:]]*server manage-service:18080;[[:space:]]*$/ {
+        /^[[:space:]]*server manage-service:8080;[[:space:]]*$/ {
             n++
             print "        resolver 127.0.0.11 valid=2s;"
             print "        resolver_timeout 1s;"
-            print "        server manage-service:18080 resolve max_fails=1 fail_timeout=3s;"
+            print "        server manage-service:8080 resolve max_fails=1 fail_timeout=3s;"
             next
         }
         mode == "without-ai" {
-            sub(/proxy_pass http:\/\/ai-service:18000\/;/, "return 503;")
+            sub(/proxy_pass http:\/\/ai-service:8080\/;/, "return 503;")
         }
         { print }
         END { if (n != 1) exit 1 }

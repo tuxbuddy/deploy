@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ai-service 发布守护：定时用 /health 里的构建指纹（build.commit）与基线对拍，
+# ai-service 发布守护：定时用 /version 里的 commit 与基线对拍，
 # 发现线上跑的不是我们发布的版本就用备份镜像重新导入并重启。
 #
 # 与前端守护的差别：前端看 index.html 的资源 hash，后端只能看构建指纹，
@@ -15,7 +15,6 @@ BACKUP_TAR="$STATE_DIR/ai-service-image.tgz"
 LOG="$STATE_DIR/guard.log"
 COOLDOWN_FILE="$STATE_DIR/ai-guard.last-rollback"
 FAIL_FILE="$STATE_DIR/ai-guard.failures"
-TOKEN_FILE="$STATE_DIR/ai.token"
 IMAGE="docker.io/tuxbuddy/ai-service:k3s43"
 NAMESPACE="${NAMESPACE:-manage}"
 CONTEXT="${CONTEXT:-k3s43}"
@@ -58,45 +57,16 @@ mtime() {
   if stat -f %m "$1" >/dev/null 2>&1; then stat -f %m "$1"; else stat -c %Y "$1"; fi
 }
 
-login() {
-  local pass token
-  pass="$(kubectl --context "$CONTEXT" -n "$NAMESPACE" get secret manage-secrets \
-    -o jsonpath='{.data.ADMIN_INITIAL_PASSWORD}' 2>/dev/null | base64 -d 2>/dev/null)"
-  if [ -z "$pass" ]; then
-    log "login skipped: cannot read admin password from secret"
-    return 1
-  fi
-  token="$(curl -fsS --max-time 10 -X POST "$HOST/api/v1/auth/login" \
-    -H "Content-Type: application/json" \
-    -d "{\"username\":\"admin\",\"password\":\"$pass\"}" 2>/dev/null \
-    | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
-  if [ -z "$token" ]; then
-    log "login failed"
-    return 1
-  fi
-  printf '%s' "$token" >"$TOKEN_FILE"
-  TOKEN="$token"
-}
-
-TOKEN="$(cat "$TOKEN_FILE" 2>/dev/null || true)"
-if [ -z "$TOKEN" ] || [ $(( $(date +%s) - $(mtime "$TOKEN_FILE" 2>/dev/null || echo 0) )) -gt 720 ]; then
-  login || { log "unreachable: no token"; exit 3; }
-fi
-
 # verify: 0 一致 / 1 漂移 / 2 不可达 / 4 鉴权失效
 verify() {
-  local health commit
-  health="$(curl -s --max-time 10 -H "Authorization: Bearer $TOKEN" "$HOST/api/v2/ai/health" 2>/dev/null)"
-  if [ -z "$health" ]; then
+  local resp commit
+  resp="$(curl -s --max-time 10 "$HOST/version" 2>/dev/null)"
+  if [ -z "$resp" ]; then
     return 2
   fi
-  case "$health" in
-    *'"status":"ok"'*) ;;
-    *'"code":1002'*|*"missing bearer token"*) return 4 ;;
-    *) LIVE_COMMIT=""; return 1 ;;
-  esac
-  commit="$(printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const d=j.data||j;process.stdout.write(String((d.build||{}).commit||""))}catch(e){}})')"
+  commit="$(printf '%s' "$resp" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);process.stdout.write(String(((j.data||{}).commit)||""))}catch(e){}})')."
   LIVE_COMMIT="$commit"
+  [ -n "$commit" ] || return 1
   [ "$commit" = "$EXPECT_COMMIT" ] || return 1
   return 0
 }
@@ -108,10 +78,6 @@ notify() {
 }
 
 verify; RC=$?
-if [ "$RC" -eq 4 ]; then
-  login || exit 3
-  verify; RC=$?
-fi
 
 if [ "$RC" -eq 0 ]; then
   log "ok   commit=$EXPECT_COMMIT"
@@ -161,7 +127,6 @@ kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout restart deploy/ai-service >
 kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status deploy/ai-service --timeout=300s >>"$LOG" 2>&1
 
 sleep 3
-login >/dev/null 2>&1 || true
 verify; RC=$?
 if [ "$RC" -eq 0 ]; then
   log "RECOVERED commit=$EXPECT_COMMIT"

@@ -31,7 +31,7 @@ scripts/release-service.sh                       # 交叉编译 → arm64 镜像
 kubectl -n manage rollout status sts/manage-service
 
 # 端点上线判据：返回「没有清单」的业务 404，而不是鉴权 401 或路由 404
-curl -s http://<控制面地址>:18080/api/v1/agent-releases/manifest?channel=stable
+curl -s http://<控制面地址>:8080/api/v1/agent-releases/manifest?channel=stable
 ```
 
 ## 3. 发布一个版本
@@ -40,7 +40,7 @@ curl -s http://<控制面地址>:18080/api/v1/agent-releases/manifest?channel=st
 cd deploy
 SELFUPDATE_ADMIN_PASSWORD=<admin口令> scripts/release-selfupdate.sh \
   --binary ../bin/manage-agent-linux-arm64 --version 0.3.0 --arch arm64 \
-  --base-url http://<控制面地址>:18080 \
+  --base-url http://<控制面地址>:8080 \
   --key ~/.agent-release/release.pem \
   --pubkey-out ../bin/release-keys.pem \
   --min-agent-version 0.2.0 --notes "M5 灰度"

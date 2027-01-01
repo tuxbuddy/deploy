@@ -7,7 +7,7 @@
                  └──────────┬──────────────────┘
                             ▼
                  ┌─────────────────────────────┐
-                 │ manage-service (:18080)      │
+                 │ manage-service (:8080)      │
                  │  /api/v1 控制台 REST         │
                  │  /repo/* 公开镜像源          │
                  │  可选监听器（见端口表）        │
@@ -60,8 +60,8 @@ A 无法直达 D 时，由各节点的 manage-agent relay 插件按层级前缀�
 
 | 端口 | 组件 | 开关 | 说明 |
 | --- | --- | --- | --- |
-| 18080 | manage-service | 总是 | 控制台 REST API + 公开镜像源 `/repo/<id>/current\|revisions/...`（无 JWT） |
-| 18000 | ai-service | 按需启用 | Manage 内网访问的诊断服务 |
+| 8080 | manage-service | 总是 | 控制台 REST API + 公开镜像源 `/repo/<id>/current\|revisions/...`（无 JWT） |
+| 8080 | ai-service | 按需启用 | Manage 内网访问的诊断服务 |
 | 80 | frontend (Nginx) | 开启控制台时 | 控制台静态资源，反代 `/api`、`/repo` |
 | 自定（如 18081） | service agent HTTP 监听 | `AGENT_HTTP_LISTEN_ADDR` | 专用 Agent 直连入口，建议配 mTLS（`AGENT_TLS_*`） |
 | 19090 | repository-node 被动模式 | `-listen` | 远程发布节点的 HTTP 服务（node-token 鉴权） |

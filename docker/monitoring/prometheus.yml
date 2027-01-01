@@ -10,7 +10,7 @@ scrape_configs:
   - job_name: manage-service
     metrics_path: /metrics
     static_configs:
-      - targets: ['manage-service:18080']
+      - targets: ['manage-service:8080']
 
   # Prometheus 自监控
   - job_name: prometheus

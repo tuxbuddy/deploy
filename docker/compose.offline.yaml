@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     environment:
       SERVER_HOST: 0.0.0.0
-      SERVER_PORT: "18080"
+      SERVER_PORT: "8080"
       SERVER_MODE: release
       MIGRATION_MODE: ${MIGRATION_MODE:-auto}
       CONFIG_PATH: /etc/manage/config.yaml
@@ -26,9 +26,9 @@ services:
       - manage-data:/data
       - ./manage-service.yaml:/etc/manage/config.yaml:ro
     ports:
-      - "127.0.0.1:${SERVICE_PORT:-18080}:18080"
+      - "127.0.0.1:${SERVICE_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18080/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
       interval: 5s
       timeout: 5s
       retries: 30

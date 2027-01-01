@@ -8,7 +8,7 @@ services:
     environment:
       SERVER_MODE: release
       SERVER_HOST: 0.0.0.0
-      SERVER_PORT: "18080"
+      SERVER_PORT: "8080"
       MIGRATION_MODE: ${MIGRATION_MODE:-auto}
       # Optional duty settings. Omit unconfigured switches so YAML defaults still apply.
       ALERT_CONSOLE_ORIGIN: ${ALERT_CONSOLE_ORIGIN:-}
@@ -44,10 +44,10 @@ services:
     volumes:
       - panel-data:/data
     ports:
-      - "127.0.0.1:${SERVICE_PORT:-18080}:18080"
+      - "127.0.0.1:${SERVICE_PORT:-8080}:8080"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18080/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
       interval: 30s
       timeout: 5s
       retries: 5

@@ -21,6 +21,8 @@
 #     变量一律用 ${VAR} 花括号界定；shellcheck 看不见这类吞名。
 #
 # 恢复用 scripts/restore.sh（文档说明见 docs/deploy-docker.md 第 7 节）。
+# 可选：设置 BACKUP_S3_TARGET（mc 的目标路径，如 myminio/tuxbuddy-backups/manage）
+# 后，本地校验并发布完成再把本轮产物上传到 S3 兼容对象存储（MinIO 客户端 mc）。
 set -euo pipefail
 umask 077
 
@@ -134,6 +136,27 @@ for f in "$FINAL_TGZ" "$FINAL_SQL"; do
     # 显式 if：缺 mysql 备份时不能因 set -e 中断（备份 tar 已成功）
     if [ -f "$f" ]; then du -h "$f" >&2; fi
 done
+
+# ---- 可选：上传到 S3 兼容对象存储 ----
+# BACKUP_S3_TARGET 是 mc 的目标路径（alias/bucket/prefix）。mc 是 MinIO 客户端：
+#   - 预配置别名：mc alias set myminio https://minio.example:9000 <ak> <sk>
+#   - 或 mc 原生的环境变量：MC_HOST_myminio=https://<ak>:<sk>@minio.example:9000
+# 只上传已通过本地校验并发布成功的本轮文件（归档、MySQL dump 及各自摘要）。
+# 上传失败会让脚本非零退出（本地备份已落盘可用）；不设置则行为与之前一致。
+if [ -n "${BACKUP_S3_TARGET:-}" ]; then
+    if ! command -v mc >/dev/null 2>&1; then
+        echo "设置了 BACKUP_S3_TARGET 但找不到 mc（MinIO 客户端）" >&2
+        exit 1
+    fi
+    log "==> 上传到 ${BACKUP_S3_TARGET}"
+    for f in "$FINAL_TGZ" "$FINAL_TGZ.sha256" "$FINAL_TGZ.batch.sha256" "$FINAL_SQL" "$FINAL_SQL.sha256"; do
+        # 显式 if：没有内建 MySQL 备份时 $FINAL_SQL 不存在
+        if [ -f "$f" ]; then
+            mc cp "$f" "${BACKUP_S3_TARGET%/}/" >&2
+        fi
+    done
+    log "已上传本轮备份到 ${BACKUP_S3_TARGET}"
+fi
 
 # stdout 纪律：唯一一行 = manage-data 归档路径
 echo "$FINAL_TGZ"

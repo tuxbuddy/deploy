@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 受管节点一键安装 manage-agent（HTTP 控制面模式）。
 # 在受管节点上执行：
-#   sudo CONTROL_PLANE_URL=https://manage.example.com:18080 \
+#   sudo CONTROL_PLANE_URL=https://manage.example.com:8080 \
 #        REGISTER_TOKEN=<AGENT_REGISTER_TOKEN> \
 #        ./install-agent.sh [二进制文件路径]
 #
@@ -13,7 +13,7 @@ set -euo pipefail
 
 DEST_DIR=/opt/manage-agent
 BIN="${1:-}"
-CONTROL_PLANE_URL="${CONTROL_PLANE_URL:?需要 CONTROL_PLANE_URL，如 https://manage.example.com:18080}"
+CONTROL_PLANE_URL="${CONTROL_PLANE_URL:?需要 CONTROL_PLANE_URL，如 https://manage.example.com:8080}"
 REGISTER_TOKEN="${REGISTER_TOKEN:-}"
 
 [ "$(id -u)" = 0 ] || { echo "请用 root/sudo 执行" >&2; exit 1; }

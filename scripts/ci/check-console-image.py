@@ -116,13 +116,13 @@ def compose(edge=False, ai_url="", manager_url=None):
 def verify_manager_url():
     for url in (None, "", "https://manage.example.test"):
         ai_env = compose(manager_url=url)["ai-service"]["environment"]
-        assert ai_env["MANAGER_BASE_URL"] == ("http://manage-service:18080" if url is None else url)
+        assert ai_env["MANAGER_BASE_URL"] == ("http://manage-service:8080" if url is None else url)
         assert ai_env["MANAGER_TOKEN"] == ""
 
 
 def verify_compose(image):
     verify_manager_url()
-    url = "http://ai-service:18000"
+    url = "http://ai-service:8080"
     for edge, ai_url in ((False, ""), (True, ""), (True, url)):
         services = compose(edge, ai_url)
         expected = ai_url if edge else url

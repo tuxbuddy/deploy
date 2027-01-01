@@ -21,6 +21,6 @@ data:
 {{- $upstream := printf "%s-service" (include "manage.fullname" .) }}
 {{- $console := .Files.Get "files/manage-console.conf" | replace "manage-service" $upstream }}
 {{- if not .Values.frontend.legacyAiProxy }}
-{{- $console = replace "proxy_pass http://ai-service:18000/;" "return 503;" $console }}
+{{- $console = replace "proxy_pass http://ai-service:8080/;" "return 503;" $console }}
 {{- end }}
 {{ $console | indent 4 }}

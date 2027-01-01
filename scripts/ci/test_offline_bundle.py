@@ -58,7 +58,7 @@ esac
         self.assertNotIn("http://ai-service:", (self.out / "manage-console.conf").read_text())
         console = (self.out / "manage-console.conf").read_text()
         self.assertIn("return 503;", console)
-        self.assertIn("server manage-service:18080 resolve ", console)
+        self.assertIn("server manage-service:8080 resolve ", console)
         self.assertIn("resolver 127.0.0.11 valid=2s;", console)
         self.assertEqual(self.verify().returncode, 0)
         stale = self.out / "images" / "ai-service-old.tar.gz"
@@ -80,19 +80,19 @@ esac
         config.parent.mkdir()
         shutil.copyfile(ROOT / "nginx/manage-compose.sh", config.parent / "manage-compose.sh")
         source = (ROOT / "nginx/manage-console.conf").read_text()
-        self.assertIn("server manage-service:18080;", source)
+        self.assertIn("server manage-service:8080;", source)
         for index, address in enumerate(("ku-service:9090", "kubuddy-service:9090",
                                          "KU-Service", "'ku-service:9090'", "ark:18086",
-                                         "ai-service:18000")):
+                                         "ai-service:8080")):
             with self.subTest(address=address):
                 self.out = self.tmp / f"out-{index}"
-                config.write_text(source.replace("server manage-service:18080;", f"server {address};"))
+                config.write_text(source.replace("server manage-service:8080;", f"server {address};"))
                 run = self.build("--no-images", root=tree)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn("离线 Nginx 配置仍依赖未打包的上游", run.stderr)
                 self.assertFalse((self.out / "sha256sums.txt").exists())
         self.out = self.tmp / "proxy"
-        config.write_text(source.replace("http://ai-service:18000/", "https://ku-service/"))
+        config.write_text(source.replace("http://ai-service:8080/", "https://ku-service/"))
         run = self.build("--no-images", root=tree)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("离线 Nginx 配置仍依赖未打包的上游", run.stderr)

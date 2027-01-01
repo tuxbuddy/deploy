@@ -64,7 +64,7 @@ export FAKE_API_STATE="$WORK/fake-api"
 mkdir -p "$FAKE_API_STATE"
 cat > "$SHIM/curl" <<'EOF'
 #!/usr/bin/env bash
-# fake curl：只识别 install-panel.sh 用到的 manage-service API 与 /health。
+# fake curl：只识别 install-panel.sh 用到的 manage-service API 与 /readyz。
 method="GET"; url=""; data=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -78,7 +78,7 @@ while [ $# -gt 0 ]; do
 done
 echo "$method $url" >> "$FAKE_API_STATE/requests.log"
 case "$url" in
-  */health)
+  */readyz)
     echo '{"code":0,"message":"success","data":{}}' ;;
   */api/v1/auth/login)
     echo '{"code":0,"message":"success","data":{"token":"jwt-test-token"}}' ;;
@@ -207,7 +207,7 @@ grep -q '^SERVICE_PORT=18081$' "$DOCKER_DIR/.env" && ok ".env SERVICE_PORT" || f
 grep -q '^PANEL_HOSTNAME=panel-test-host$' "$DOCKER_DIR/.env" && ok ".env PANEL_HOSTNAME" || fail ".env PANEL_HOSTNAME"
 [ -f "$DOCKER_DIR/compose.panel.yaml" ] && ok "compose.panel.yaml 已复制" || fail "compose.panel.yaml 缺失"
 [ -f "$DOCKER_DIR/manage-panel-container.conf" ] && ok "容器 nginx 配置已复制" || fail "容器 nginx 配置缺失"
-grep -q 'server manage-service:18080;' "$DOCKER_DIR/manage-panel-server.conf" \
+grep -q 'server manage-service:8080;' "$DOCKER_DIR/manage-panel-server.conf" \
     && ok "docker nginx upstream 地址" || fail "docker nginx upstream 地址"
 grep -q 'proxy_pass http://manage_service;' "$DOCKER_DIR/manage-panel-server.conf" \
     && ok "docker nginx upstream 反代" || fail "docker nginx upstream 反代"

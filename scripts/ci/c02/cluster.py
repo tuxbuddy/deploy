@@ -155,7 +155,7 @@ class Lab:
         for key in ("db", "cache"):
             self.create(service(key, {"role": key, "generation": "first"}, 5432 if key == "db" else 6379))
         for name in PORTS:
-            self.create(service(name, {"role": "app"} if name == "pool" else {"side": name}, 18080))
+            self.create(service(name, {"role": "app"} if name == "pool" else {"side": name}, 8080))
 
     def owned(self, node):
         require(self.owner and node in self.nodes and self.get("namespace", "kube-system")["metadata"]["uid"]
@@ -231,7 +231,7 @@ class Lab:
 
     def app(self, side, claim):
         env = dict(CONFIG_PATH="/etc/manage/config.yaml", SERVER_MODE="release", SERVER_HOST="0.0.0.0",
-            SERVER_PORT="18080", MIGRATION_MODE="auto", DB_DRIVER="postgres", DB_HOST="db", DB_PORT="5432",
+            SERVER_PORT="8080", MIGRATION_MODE="auto", DB_DRIVER="postgres", DB_HOST="db", DB_PORT="5432",
             DB_USER="bench", DB_NAME="bench", DB_SSL_MODE="disable", REDIS_ADDR="cache:6379", LOG_LEVEL="warn",
             ARTIFACT_ROOT="/data/artifacts", REPOSITORY_PUBLISH_ROOT="/data/publish", AI_ATTACHMENT_DIR="/data/ai-attachments",
             AI_SERVICE_BASE_URL="", AGENT_ONETIME_TOKEN_ONLY="true", GOMAXPROCS="2")
@@ -242,7 +242,7 @@ class Lab:
             # is 0700 and owned by the runner, as are the fresh local PVs.
             securityContext=dict(allowPrivilegeEscalation=False, capabilities={"drop": ["ALL"]},
                                  runAsNonRoot=True, runAsUser=os.getuid(), runAsGroup=os.getgid()),
-            readinessProbe=dict(httpGet=dict(path="/health", port=18080), periodSeconds=2, timeoutSeconds=1))
+            readinessProbe=dict(httpGet=dict(path="/readyz", port=8080), periodSeconds=2, timeoutSeconds=1))
 
     def cut(self, index, clock):
         node = self.nodes[index]

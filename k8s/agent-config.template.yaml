@@ -38,7 +38,7 @@ taskrunner:
 
 control_plane:
   enabled: true
-  base_url: "http://manage-service.manage.svc.cluster.local:18080"
+  base_url: "http://manage-service.manage.svc.cluster.local:8080"
   register_token: "__AGENT_REGISTER_TOKEN__"
   agent_token: ""
   ca_file: ""

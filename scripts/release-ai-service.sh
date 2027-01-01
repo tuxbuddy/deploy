@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ai-service 发布：交叉编译三件套（注入构建指纹）→ arm64 镜像 → 三节点导入 → 重启 → /health 校验 → 写守护基线。
+# ai-service 发布：交叉编译三件套（注入构建指纹）→ arm64 镜像 → 三节点导入 → 重启 → /readyz 校验 → 写守护基线。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -69,22 +69,18 @@ kubectl --context "$CONTEXT" -n "$NAMESPACE" apply -f "$ROOT/k8s/base/ai-service
 kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout restart deploy/ai-service
 kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status deploy/ai-service --timeout=300s
 
-echo "== 5/6 校验 /health 与构建指纹"
+echo "== 5/6 校验 /status 与构建指纹"
 HOST="${HOST:-http://10.60.226.43:30896}"
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-$(kubectl --context "$CONTEXT" -n "$NAMESPACE" get secret manage-secrets -o jsonpath='{.data.ADMIN_INITIAL_PASSWORD}' | base64 -d)}"
-TOKEN="$(curl -fsS -X POST "$HOST/api/v1/auth/login" -H "Content-Type: application/json" \
-  -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}" \
-  | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
-[ -n "$TOKEN" ] || { echo "   ✗ 登录失败"; exit 1; }
-HEALTH="$(curl -fsS -H "Authorization: Bearer $TOKEN" "$HOST/api/v2/ai/health")"
-grep -q '"status":"ok"' <<<"$HEALTH" || { echo "   ✗ health 非 ok: $HEALTH"; exit 1; }
-grep -q '"tools_catalog"' <<<"$HEALTH" || { echo "   ✗ 能力缺少 tools_catalog: $HEALTH"; exit 1; }
-LIVE_COMMIT="$(printf '%s' "$HEALTH" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const d=j.data||j;process.stdout.write(String((d.build||{}).commit||""))}catch(e){}})')"
+STATUS="$(curl -fsS "$HOST/status")"
+grep -q '"status":"ok"' <<<"$STATUS" || { echo "   ✗ status 非 ok: $STATUS"; exit 1; }
+grep -q '"tools_catalog"' <<<"$STATUS" || { echo "   ✗ capabilities 缺少 tools_catalog: $STATUS"; exit 1; }
+VERSION="$(curl -fsS "$HOST/version")"
+LIVE_COMMIT="$(printf '%s' "$VERSION" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);process.stdout.write(String(((j.data||{}).commit)||""))}catch(e){}})')"
 if [ "$LIVE_COMMIT" != "$commit" ]; then
   echo "   ✗ 线上构建指纹为 \"$LIVE_COMMIT\"，期望 \"$commit\"（可能被别的发布覆盖）"
   exit 1
 fi
-echo "   ✓ health ok，线上 commit=$LIVE_COMMIT"
+echo "   ✓ status ok，线上 commit=$LIVE_COMMIT"
 
 echo "== 6/6 记录发布基线（守护对拍用）"
 docker save "$IMAGE" | gzip -1 >"$STATE_DIR/ai-service-image.tgz"

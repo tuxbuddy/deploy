@@ -27,7 +27,7 @@
 #       plugin-conf/relay.yaml            可选：中继插件清单种子（enable: false，控制台下发后生效）
 #     compose.yaml                    离线专用，镜像与本次导出一致（.env 现场填写）
 #     .env.example                    密钥/端口模板
-#     install-offline.sh              离线一键部署：docker load → 写 .env → compose up → /health
+#     install-offline.sh              离线一键部署：docker load → 写 .env → compose up → /readyz
 #     verify.sh                       sha256sum -c 全量校验
 #     sha256sums.txt                  全部产物校验和清单
 #
@@ -243,7 +243,7 @@ sed -e "s|@REGISTRY@|$REGISTRY|g" -e "s|@TAG@|$TAG|g" \
     "$ROOT/docker/compose.offline.yaml" > "$OUT/compose.yaml"
 cp "$ROOT/configs/manage-service.yaml" "$OUT/manage-service.yaml"
 # No upstream DNS for optional AI services on an offline installation.
-sed 's|proxy_pass http://ai-service:18000/;|return 503;|' \
+sed 's|proxy_pass http://ai-service:8080/;|return 503;|' \
     "$ROOT/nginx/manage-console.conf" > "$OUT/manage-console.conf"
 # Check both names of the KuBuddy upstream, including URLs without a port.
 if grep -Eiq "^[^#]*([[:space:]\"'=]|://)(ai-service|ku(buddy)?-service|ark)([:;/.\"'[:space:]]|$)" "$OUT/manage-console.conf"; then
@@ -259,12 +259,12 @@ AUTH_JWT_SECRET=
 ADMIN_INITIAL_PASSWORD=
 AGENT_REGISTER_TOKEN=
 CONSOLE_PORT=80
-SERVICE_PORT=18080
+SERVICE_PORT=8080
 ENV_EOF
 
 cat > "$OUT/install-offline.sh" <<'INSTALL_EOF'
 #!/usr/bin/env bash
-# manage 离线一键部署（compose 路径）：docker load → 写 .env → compose up → /health。
+# manage 离线一键部署（compose 路径）：docker load → 写 .env → compose up → /readyz。
 # 在离线主机上解包后执行：bash install-offline.sh
 # Kubernetes 离线：先 ctr/crictl 导入 images/，再 helm install <chart tgz>（值里
 #   image.registry 指向内网仓库或依赖已导入的节点镜像 + IfNotPresent）。
@@ -296,18 +296,18 @@ grep -q '^AGENT_REGISTER_TOKEN=..\+' "$DIR/.env" || { echo ".env 缺 AGENT_REGIS
 echo "==> 拉起（compose 项目名固定 manage，与在线部署一致）"
 compose=(docker compose --project-directory "$DIR" -f "$DIR/compose.yaml")
 "${compose[@]}" up -d --pull never --no-build
-SERVICE_PORT=$("${compose[@]}" port manage-service 18080 | head -n1 | awk -F: '{print $NF}')
+SERVICE_PORT=$("${compose[@]}" port manage-service 8080 | head -n1 | awk -F: '{print $NF}')
 CONSOLE_PORT=$("${compose[@]}" port manage-frontend 80 | head -n1 | awk -F: '{print $NF}')
 
-echo "==> 等待 /health"
+echo "==> 等待 /readyz"
 for _i in $(seq 1 90); do
-    if curl -fsS "http://127.0.0.1:${SERVICE_PORT:-18080}/health" >/dev/null 2>&1; then
+    if curl -fsS "http://127.0.0.1:${SERVICE_PORT:-8080}/readyz" >/dev/null 2>&1; then
         echo "离线部署完成：控制台 http://127.0.0.1:${CONSOLE_PORT:-80}/manage/"
         exit 0
     fi
     sleep 2
 done
-echo "180s 内 /health 未就绪，排查：docker compose logs manage-service" >&2
+echo "180s 内 /readyz 未就绪，排查：docker compose logs manage-service" >&2
 exit 1
 INSTALL_EOF
 

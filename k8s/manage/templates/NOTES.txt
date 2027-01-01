@@ -25,8 +25,8 @@ Agent 的 control_plane.base_url 填 port-forward 地址（同源反代 /api）�
 {{- else }}
 Edge 模式（无控制台、无 ingress）：控制面 API 经 port-forward 访问：
 
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "manage.fullname" . }}-service 18080:18080
-  # http://127.0.0.1:18080/health
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "manage.fullname" . }}-service 8080:8080
+  # http://127.0.0.1:8080/readyz
 
 Agent 的 control_plane.base_url 填该地址（或经站点内网直连 Service/NodePort）；
 控制台需本地打开时：--set frontend.enabled=true --set ingress.enabled=true 后 helm upgrade。

@@ -1,0 +1,6 @@
+[
+  {"op":"test","path":"/spec/template/spec/containers/0/name","value":"manage-frontend"},
+  {"op":"test","path":"/spec/template/spec/containers/0/volumeMounts/0/name","value":"dist"},
+  {"op":"test","path":"/spec/template/spec/containers/0/volumeMounts/0/subPath","value":"releases/v0.6.0-counter-20261224-52541871/frontend"},
+  {"op":"replace","path":"/spec/template/spec/containers/0/volumeMounts/0/subPath","value":"releases/v0.4.0/frontend"}
+]

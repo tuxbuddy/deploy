@@ -7,7 +7,7 @@
 | 步骤 | 命令/检查 |
 | --- | --- |
 | 1. Pod 状态 | `kubectl get pods`（Compose: `docker compose ps`） |
-| 2. service 健康 | `curl http://<svc>:18080/health`（集群内：`kubectl exec` 进 frontend curl `manage-service:18080`） |
+| 2. service 健康 | `curl http://<svc>:8080/readyz`（集群内：`kubectl exec` 进 frontend curl `manage-service:8080`） |
 | 3. frontend nginx | ConfigMap `manage-nginx`（`/manage/` 前缀路由、`proxy_pass` 上游名是否与 release 前缀一致） |
 | 4. 处理 | `kubectl rollout restart deploy/manage-frontend` |
 
@@ -21,7 +21,7 @@
 
 ## Agent 不上线
 
-1. Agent 侧：`systemctl status manage-agent`、`/opt/manage-agent/config.yaml` 的 `base_url` 能否 `curl <base_url>/health`；
+1. Agent 侧：`systemctl status manage-agent`、`/opt/manage-agent/config.yaml` 的 `base_url` 能否 `curl <base_url>/readyz`；
 2. 令牌：注册用 `X-Agent-Token`（共享令牌 = `AGENT_REGISTER_TOKEN`，或控制台换发的一次性令牌）——401 多为令牌不一致；
 3. 主机时钟偏差过大导致 JWT 校验失败；
 4. 在线状态由 `last_seen_at` 推导（阈值 `agent.offline_threshold_sec`，默认 180s）——心跳到了但时间戳旧也会显示离线；
@@ -68,7 +68,7 @@
 
 ```bash
 # 全链路健康
-curl -s http://<入口>/api/v1/.../health && kubectl get pods
+curl -s http://<入口>/api/v1/.../readyz && kubectl get pods
 # 回滚
 helm -n manage history manage && helm -n manage rollback manage <rev>
 # 数据备份（Compose）

@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 MODE=systemd
 CONSOLE_PORT=80
-SERVICE_PORT=18080
+SERVICE_PORT=8080
 PACKAGE_DIR=""
 ADMIN_PASSWORD_ARG=""
 DATA_DIR=""
@@ -45,7 +45,7 @@ usage() {
 用法: install-panel.sh [选项]
   --mode systemd|docker     部署形态（默认 systemd）
   --port N                  控制台端口（默认 80）
-  --service-port N          manage-service 端口（默认 18080，仅绑定 127.0.0.1）
+  --service-port N          manage-service 端口（默认 8080，仅绑定 127.0.0.1）
   --data-dir DIR            docker 模式数据目录（默认 /opt/manage-panel）
   --package-dir DIR         本地产物目录（server、manage-agent、frontend/、compose.panel.yaml）
   --admin-password PASS     admin 初始密码（8+ 位字母数字._@%+-；缺省随机生成）
@@ -194,13 +194,13 @@ wait_health() {
     local i=0 max="$WAIT_SECONDS" hint="${LOG_HINT:-}"
     [ "$max" -ge 1 ] 2>/dev/null || max=1
     while [ "$i" -lt "$max" ]; do
-        if curl -fsS "http://127.0.0.1:${SERVICE_PORT}/health" >/dev/null 2>&1; then
+        if curl -fsS "http://127.0.0.1:${SERVICE_PORT}/readyz" >/dev/null 2>&1; then
             return 0
         fi
         sleep 1
         i=$((i+1))
     done
-    die "等待 manage-service 健康检查超时（http://127.0.0.1:${SERVICE_PORT}/health）${hint:+；排障: $hint}"
+    die "等待 manage-service 健康检查超时（http://127.0.0.1:${SERVICE_PORT}/readyz）${hint:+；排障: $hint}"
 }
 
 
@@ -480,7 +480,7 @@ write_docker_agent_config() { # path token
         printf 'log:\n  level: info\n  output: stdout\n'
         printf 'control_plane:\n'
         printf '  enabled: true\n'
-        printf '  base_url: "http://manage-service:18080"\n'
+        printf '  base_url: "http://manage-service:8080"\n'
         printf '  register_token: "%s"\n' "$token"
         printf '  ca_file: ""\n'
         printf '  insecure_skip_verify: false\n'
@@ -532,7 +532,7 @@ install_docker() {
 
     cp "$COMPOSE_PANEL_FILE" "$DATA_DIR/compose.panel.yaml"
     cp "$ROOT/nginx/manage-panel-container.conf" "$DATA_DIR/manage-panel-container.conf"
-    render_panel_nginx 80 "manage-service:18080" "/usr/share/nginx/html" \
+    render_panel_nginx 80 "manage-service:8080" "/usr/share/nginx/html" \
         | write_file_mode "$DATA_DIR/manage-panel-server.conf" 0644
 
     compose() { docker compose --project-name manage-panel --env-file "$env_file" \

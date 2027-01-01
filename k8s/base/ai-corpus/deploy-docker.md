@@ -36,14 +36,14 @@ cd docker
 docker compose build ai-service    # 已有可用镜像时可以跳过
 docker compose up -d
 docker compose ps
-curl -s http://127.0.0.1:18080/health
+curl -s http://127.0.0.1:8080/readyz
 ```
 
 控制台镜像使用 `Dockerfile.frontend`，预压缩带哈希的 JS、CSS 和 SVG。单独执行 `docker compose build manage-frontend` 前，在 `manage-frontend` 仓库执行 `npm ci && npm run build`。构建只读取生成的 `dist` 目录。接入 Ark 时，先按[单点登录手册](https://github.com/tuxbuddy/deploy/blob/main/docs/20-zeus-sso.md)配置 `VITE_ARK_CONSOLE_ORIGIN`。
 
 `./scripts/build-images.sh --push --multi-arch` 将控制面、控制台和主机 Agent 的 amd64 与 arm64 镜像推送到指定仓库。AI 服务单独构建。
 
-普通 Compose 内置 `ai-service`。控制台通过 Manage 校验 Cookie 会话，`AI_SERVICE_BASE_URL` 默认指向 `http://ai-service:18000`。模型上游配置和流式转发见[配置说明](https://github.com/tuxbuddy/deploy/blob/main/docs/config.md)。没有模型时仍可管理主机。弱网场景可用 [Edge 预设](https://github.com/tuxbuddy/deploy/blob/main/docs/deploy-edge.md)只启用控制台和控制面。
+普通 Compose 内置 `ai-service`。控制台通过 Manage 校验 Cookie 会话，`AI_SERVICE_BASE_URL` 默认指向 `http://ai-service:8080`。模型上游配置和流式转发见[配置说明](https://github.com/tuxbuddy/deploy/blob/main/docs/config.md)。没有模型时仍可管理主机。弱网场景可用 [Edge 预设](https://github.com/tuxbuddy/deploy/blob/main/docs/deploy-edge.md)只启用控制台和控制面。
 
 浏览器打开 `http://<主机>/` → 自动跳转 `/#/manage/workbench`，用 `admin` / `ADMIN_INITIAL_PASSWORD` 登录。**首次登录后请立即改密**（右上角 → 改密）。
 
@@ -72,7 +72,7 @@ cd ../../manage-service && make build-repository-node   # 产物 bin/repository-
 
 # 控制台或 API：为项目创建 enrollment，得到一次性 token
 # 远端节点：
-sudo ./repository-node -service-url https://manage.example.com:18080 \
+sudo ./repository-node -service-url https://manage.example.com:8080 \
     -enroll-token <一次性token> -root /srv/repository-node
 # token 交换成功后凭据持久化到 <root>/repository-node-state.json，重启自动复用
 ```
@@ -81,7 +81,7 @@ sudo ./repository-node -service-url https://manage.example.com:18080 \
 
 ## 5. Agent 接入
 
-见 [agent-install.md](https://github.com/tuxbuddy/deploy/blob/main/docs/agent-install.md)。内网直连时 Agent 的 `control_plane.base_url` 填 `http://<主机>:18080`；走 Nginx 80 端口亦可（同源反代 `/api`）。
+见 [agent-install.md](https://github.com/tuxbuddy/deploy/blob/main/docs/agent-install.md)。内网直连时 Agent 的 `control_plane.base_url` 填 `http://<主机>:8080`；走 Nginx 80 端口亦可（同源反代 `/api`）。
 
 ## 6. 升级
 
@@ -113,7 +113,7 @@ docker run --rm -v manage_manage-data:/data -v "$PWD":/backup alpine \
 tar -tzf manage-data-$(date +%F).tgz >/dev/null \
     || { rm -f manage-data-$(date +%F).tgz; echo "备份校验失败，已删除半成品" >&2; }
 
-# 一键恢复：停服务 → 还原卷 → （有 mysql dump 时）重建库导入 → 拉起并等 /health
+# 一键恢复：停服务 → 还原卷 → （有 mysql dump 时）重建库导入 → 拉起并等 /readyz
 # 非交互环境（CI / 脚本）必须带 --yes；交互执行会先确认
 ./scripts/restore.sh backups/                # 缺省取目录里最新的 manage-data-*.tgz
 ./scripts/restore.sh backups/ <时间戳> --yes

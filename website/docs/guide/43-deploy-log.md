@@ -2235,3 +2235,28 @@ commit `26a692d`，`ocm-agent → manage-agent` 符号链接保留 —— **与�
 | 隔离回放 | 使用同一发布镜像和独立的 PostgreSQL、ClickHouse，通过 Agent API 投递模拟样本和诊断回执。诊断成功后仍越界的告警保持打开。复测只统计原容器，A 未改善、B 按观测恢复、C 缺测，人工关闭与恢复分开记录。9 轮各覆盖 502 条规则，第 501 条只触发一次。 |
 
 现场没有启用的业务规则。测试规则、样本和任务只写入隔离库，测试 Pod 已清理。两类数据库的备份保存在同集群另一节点。三个节点都保留升级前后的镜像引用，回退命令已通过服务端预演。回退前须核对各节点本地镜像摘要和当前部署代次，仅回退 Deployment 历史无法恢复指向新镜像的滚动标签。
+
+## 2026-12-28 拉取最新 main 并全组件升级（service 8ca33a8 / frontend 8afbc8b / ai 1d5b72b / agent 6cbdcaa）
+
+- 同步：所有主业务仓与部署/根仓快进到远端最新 main（service `2ba7429` → `8ca33a8`：v0.9.0 后 6 个提交，含验证证据去重与跨节点诊断排除、原始样本清理批量上限、OpenAPI 错误 schema 与 SDK 发布契约校验；frontend `99c951d` → `8afbc8b`：v0.7.0 后补首次诊断离线任务卡、匿名计时与复测记录脚本及文档，无产品运行时改动；ai-service `2fe0e92` → `1d5b72b`：快速开始构建参数与 bash 3.2 变量修复，无运行时改动；manage-agent `d99c183` → `6cbdcaa`：采集器兼容测试与脚本变量修复，版本仍 0.6.0；deploy/根仓 `414fe06` → `58896d5`；manage-plugins 保持 v0.2.0 `b32677a`）。
+- 升级前状态：43 现网 manage-service 实际已在 12-27 单独升级到 v0.9.0（`2ba7429`），但 `.deploy-state/service-release.json` 仍为 `f016a2c`；manage-frontend 同日已升级 v0.7.0（`99c951d`），基线仍为 `c3ec964`，当日 11:20 前端守护因基线未更新把线上回滚到 `c3ec964`（入口 `assets/index-229abcff.js`）。本轮统一升级到最新 main 并刷新四组件基线。
+- 快照：升级前资源快照 `.deploy-state/43-upgrade-20261228/`（Deployment/DaemonSet/ConfigMap JSON 与 Pod 列表）；旧基线备份 `*-release-before-{8ca33a8,8afbc8b,1d5b72b,6cbdcaa}.json` 与镜像 `*-image-before-*.tgz`。
+- 验证：manage-service、manage-agent、ai-service 全量 `go test -count=1 ./...` 通过；前端 `npm run test`（107 文件 / 834 用例）与 `npm run typecheck` 通过。
+- 发布：
+  - manage-service `8ca33a8`：按干净 git archive 树 `make build-linux-arm64`（注入 Version/Commit 并 verify），arm64 镜像导入三节点后滚动重启现有 Deployment（保持 43 现有 Deployment 拓扑，不应用仓库已改为 StatefulSet 的清单）；image config `sha256:0a38cc1b…`、Pod imageID `sha256:ac068d95…`、`:30897/version=8ca33a8`；`service-release.json` 保留 `database=postgres` / `db_service=manage-postgres`。
+  - manage-frontend `8afbc8b`：`release-frontend.sh` 发布；image config `sha256:af762f3c…`，Pod imageID `sha256:656f5c9f…`，线上入口 `assets/index-71dfc427.js`、标记 chunk `ChatToastHost-67880889.js` 校验通过。
+  - ai-service `1d5b72b`：交叉编译三件套 `0.3.0+1d5b72b`，仅导入镜像并滚动 Deployment（未 apply 仓库 `ai-service.yaml`，现网 `ai-service-config` 逐字节未变）；image config `sha256:170b50e5…`，Pod imageID `sha256:0ee0b625…`，`/api/v2/ai/health` status=ok、build.commit=1d5b72b。
+  - manage-agent `6cbdcaa`（0.6.0）：`tuxbuddy/agent-builder:1.27-bash` 容器内从干净树编译静态主程序（Version=0.6.0 / Commit=6cbdcaa）与 manage-plugins v0.2.0 全部 10 插件，复用 Lynis 3.1.7；image config `sha256:f42513e1…`，三节点 Pod 同 imageID `sha256:8106c79a…`，`manage-agent -version`=0.6.0 (commit: 6cbdcaa)。
+- 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；admin 登录成功、`/api/v1/projects` total=1、`/api/v1/agents` total=35、三节点 `agent_version=0.6.0` online；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；`manage-service-config` / `ai-service-config` / `manage-nginx` 与升级前快照一致；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0；三项守护均 ok、failures=0。
+
+## 2026-12-29 拉取最新 main 并全组件升级（service 96a18e8 / frontend 732add8 / ai 594f317 / agent 5f96642）
+
+- 同步：所有主业务仓与部署/根仓快进到远端最新 main（service `8ca33a8` → `96a18e8`：33 个提交，含接警值班 incidents/duty/silence/delivery、Zeus SDK v0.2.0 统一登录与退出迁移、数据库连接预算、指标双层历史保留、仓库手工上传索引修复及 C04/C05/C06 回归测试；frontend `8afbc8b` → `732add8`：15 个提交，含接警队列/交班历史/目标对比、指标 rollup 清理延迟提示与 C06/C08 回放测试；ai-service `1d5b72b` → `594f317`：16 个提交，含 p1 接警建议与证据引用校验、B09 盲测校准及 MCP 配置保护/诊断临时文件清理；manage-agent `6cbdcaa` → `5f96642`：9 个提交，含原始制品下载守卫、打包配置替换校验与 C06/B02 测试；deploy/根仓 `762cfc7` → `d6a5f67`；manage-plugins 保持 v0.2.0）。
+- 升级前准备：快照 `.deploy-state/43-upgrade-20261229/`（Deployment/DaemonSet/ConfigMap/Secret/Pod 列表与旧基线 `*-release-before-{96a18e8,732add8,594f317,5f96642}.json`）；PostgreSQL `pg_dump` 压缩备份 `manage-db.sql.gz`（99 张表）；用最新代码对现网 `manage-service-config` / `ai-service-config` 跑 `TestLiveYAMLStrict` 通过；在隔离 PostgreSQL 16 上恢复备份并运行新镜像完成迁移预演（99→106 张表，新增 `incidents` / `incident_events` / `duty_policies` / `alert_silences` / `alert_deliveries` / `verification_attempts` / `edge_plan_runs`，启动无错误）。
+- 验证：manage-service、manage-agent、ai-service 全量 `go test -count=1 ./...` 通过（ai-service 四组件并行首轮出现一次未复现失败，单独复跑两轮全量通过）；前端 `npm run test`（112 文件 / 855 用例）与 `npm run typecheck` 通过。
+- 发布：
+  - manage-service `96a18e8`：干净 git archive 树 `make build-linux-arm64` 并 verify；arm64 镜像三节点导入后滚动重启现有 Deployment（保持 Deployment 拓扑）；image config `sha256:03fe030c…`、Pod imageID `sha256:763f5634…`、`:30897/version=96a18e8`；滚动迁移后 PG 表数 106，`service-release.json` 保留 `database=postgres` / `db_service=manage-postgres`。
+  - manage-frontend `732add8`：`release-frontend.sh` 发布；image config `sha256:d925f91b…`，Pod imageID `sha256:1aa6ba54…`，线上入口 `assets/index-47ff7f34.js`、标记 chunk `ChatToastHost-8b40c27a.js` 校验通过。
+  - ai-service `594f317`：交叉编译三件套 `0.3.0+594f317`，仅导入镜像并滚动 Deployment（未 apply 仓库清单）；image config `sha256:9bc292a9…`，Pod imageID `sha256:f4eb12c1…`，`/api/v2/ai/health` status=ok、build.commit=594f317。
+  - manage-agent `5f96642`（0.6.0）：`tuxbuddy/agent-builder:1.27-bash` 容器内从干净树编译静态主程序（Version=0.6.0 / Commit=5f96642）与 manage-plugins v0.2.0 全部 10 插件，复用 Lynis 3.1.7；image config `sha256:5cfaf773…`，三节点 Pod 同 imageID `sha256:f2720a0b…`，`manage-agent -version`=0.6.0 (commit: 5f96642)。
+- 验收：核心 Pod Running（manage-service 2/2、manage-agent 3/3、manage-frontend 1/1、ai-service 1/1）；admin 登录成功、`/api/v1/projects` 200、`/api/v1/agents` total=35、三节点 `agent_version=0.6.0` online；OIDC enabled=true（issuer `https://zeus.10.60.226.44.nip.io`）；`manage-service-config` / `ai-service-config` / `manage-nginx` 与升级前快照一致；近 3 分钟四组件日志 ERROR/FATAL/panic 均为 0；三项守护均 ok、failures=0。

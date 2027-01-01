@@ -30,7 +30,7 @@ stringData:
     control_plane:
       enabled: true
       # 集群内 Service DNS；release 名不同前缀会变（manage.fullname）
-      base_url: "http://{{ $fullname }}-service:18080"
+      base_url: "http://{{ $fullname }}-service:8080"
       register_token: "{{ $token }}"
       insecure_skip_verify: false
       heartbeat_interval_sec: 60
